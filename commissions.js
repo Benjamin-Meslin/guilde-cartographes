@@ -5,6 +5,9 @@
  * sac de l'arpenteur (trophées, revente), troisième miroir Overpass.
  * v0.2.4 : trouvailles de l'Atlas (gemmes et reliques uniques semées par le terrain),
  * messages de panne de la Guilde (grève ou sieste des employés).
+ * v0.2.5 : butin des chemins (pièces, coffres, curiosités revendables), boutique de Capucine
+ * (styles de cartographie, couleurs composables, lignes topographiques, ombrage), cinquième
+ * miroir Overpass avec délai de garde par tentative et relance automatique après une panne.
  */
 "use strict";
 
@@ -30,11 +33,14 @@ window.Commissions = (function () {
     itineraire: null,
     historique: [],
     inventaire: [],
-    trouvailles: { graine: 0, ramassees: [] }
+    trouvailles: { graine: 0, ramassees: [] },
+    butin: { ramasses: [] },
+    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false }
   };
 
   var derniereGeneration = 0;
   var generationEnCours = false;
+  var relancePanne = null; // après une panne totale, la Guilde retente d'elle-même une fois
   var dernierePosGeneration = null;
   var messageGeneration = null;
   var messageItineraire = null;
@@ -101,22 +107,36 @@ window.Commissions = (function () {
   // ------------------------------------------------------------------
   var SERVEURS_OVERPASS = [
     "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter"
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.osm.jp/api/interpreter"
   ];
+  var DELAI_TENTATIVE_OVERPASS_MS = 12000; // un serveur muet ne retient pas la cascade
+
+  function requeteOverpass(serveur, q) {
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var minuteur = ctrl ? setTimeout(function () { ctrl.abort(); }, DELAI_TENTATIVE_OVERPASS_MS) : null;
+    var promesse = fetch(serveur + "?data=" + encodeURIComponent(q), ctrl ? { signal: ctrl.signal } : undefined)
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      });
+    if (minuteur) {
+      promesse = promesse.finally(function () { clearTimeout(minuteur); });
+    }
+    return promesse;
+  }
 
   function overpass(lat, lon, categories, rayon) {
-    var q = "[out:json][timeout:25];(";
+    var q = "[out:json][timeout:20];(";
     for (var i = 0; i < categories.length; i++) {
       var cat = H.CATEGORIES[categories[i]];
       q += "nwr(around:" + rayon + "," + lat.toFixed(5) + "," + lon.toFixed(5) + ")" + cat.filtre + ";";
     }
     q += ");out center 60;";
     var requete = function (serveur) {
-      return fetch(serveur + "?data=" + encodeURIComponent(q)).then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
-      });
+      return requeteOverpass(serveur, q);
     };
     var suite = Promise.reject(new Error("Aucun serveur essayé"));
     for (var s = 0; s < SERVEURS_OVERPASS.length; s++) {
@@ -387,12 +407,27 @@ window.Commissions = (function () {
     for (var i = latMin; i <= latMax; i++) {
       for (var j = lonMin; j <= lonMax; j++) {
         var t = trouvailleCellule(i, j);
-        if (!t) continue;
-        features.push({
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [t.lon, t.lat] },
-          properties: { lettre: t.type.lettre, couleur: t.type.couleur, titre: t.type.nom }
-        });
+        if (t) {
+          features.push({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [t.lon, t.lat] },
+            properties: { lettre: t.type.lettre, couleur: t.type.couleur, titre: t.type.nom }
+          });
+        }
+        for (var f = 0; f < FAMILLES_BUTIN.length; f++) {
+          var b = butinCellule(FAMILLES_BUTIN[f], i, j);
+          if (!b) continue;
+          var cfg = BUTIN[b.famille];
+          features.push({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [b.lon, b.lat] },
+            properties: {
+              lettre: b.famille === "curiosite" ? b.type.lettre : cfg.lettre,
+              couleur: b.famille === "curiosite" ? b.type.couleur : cfg.couleur,
+              titre: b.famille === "curiosite" ? b.type.nom : cfg.titre
+            }
+          });
+        }
       }
     }
     carte.getSource("trouvailles").setData({ type: "FeatureCollection", features: features });
@@ -402,24 +437,98 @@ window.Commissions = (function () {
     var i0 = Math.round(lat / TROUVAILLE_DLAT);
     var j0 = Math.round(lon / TROUVAILLE_DLON);
     var prise = false;
+    var trouvePrise = null;
     for (var di = -1; di <= 1; di++) {
       for (var dj = -1; dj <= 1; dj++) {
         var t = trouvailleCellule(i0 + di, j0 + dj);
-        if (!t) continue;
-        if (Core.distanceMetres(lat, lon, t.lat, t.lon) > TROUVAILLE_RAYON_M) continue;
-        etat.trouvailles.ramassees.push(t.type.id);
-        etat.inventaire.push({ nom: t.type.nom, emoji: t.type.emoji, valeur: t.type.valeur, quand: Date.now(), trouvaille: true });
-        Core.statut("Trouvaille ! " + t.type.nom + " " + t.type.emoji + " rejoint ton sac : pièce unique, la Guilde la paie " + t.type.valeur + " fl.");
-        prise = true;
+        if (t && Core.distanceMetres(lat, lon, t.lat, t.lon) <= TROUVAILLE_RAYON_M) {
+          etat.trouvailles.ramassees.push(t.type.id);
+          etat.inventaire.push({ nom: t.type.nom, emoji: t.type.emoji, valeur: t.type.valeur, quand: Date.now(), trouvaille: true });
+          trouvePrise = t.type;
+          prise = true;
+        }
+        // le butin des chemins : pièces, coffres, curiosités. Leurs messages
+        // passent d'abord ; une trouvaille, plus rare, les écrase à la fin.
+        for (var f = 0; f < FAMILLES_BUTIN.length; f++) {
+          var b = butinCellule(FAMILLES_BUTIN[f], i0 + di, j0 + dj);
+          if (!b) continue;
+          if (Core.distanceMetres(lat, lon, b.lat, b.lon) > TROUVAILLE_RAYON_M) continue;
+          ramasserButinCellule(b);
+          prise = true;
+        }
       }
     }
     if (prise) {
+      if (trouvePrise) {
+        Core.statut("Trouvaille ! " + trouvePrise.nom + " " + trouvePrise.emoji + " rejoint ton sac : pièce unique, la Guilde la paie " + trouvePrise.valeur + " fl.");
+      }
       Core.sauver();
       majTrouvailles();
       if ($("volet-inventaire") && !$("volet-inventaire").classList.contains("cache")) majInventaire();
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     }
     return prise;
+  }
+
+  // ------------------------------------------------------------------
+  // Butin des chemins : pièces, coffres, curiosités. Contrairement aux
+  // trouvailles (pièces uniques), le butin est semé partout et chaque
+  // exemplaire, une fois ramassé, ne repousse pas dans SA cellule ; mais
+  // le monde en cache d'autres. Les curiosités se revendent au sac, les
+  // pièces et coffres versent leurs florins sur-le-champ.
+  // ------------------------------------------------------------------
+  var BUTIN = {
+    piece: { lettre: "ƒ", couleur: "#C09A2E", densite: 3, titre: "Pièce de florin" },
+    coffre: { lettre: "V", couleur: "#6B4226", densite: 12, titre: "Coffre de la Guilde" },
+    curiosite: {
+      lettre: "", couleur: "", densite: 4, titre: "",
+      types: [
+        { nom: "Clou de charrette", emoji: "🔩", lettre: "N", couleur: "#7A6A5A", valeur: 3 },
+        { nom: "Plume de corbeau", emoji: "🪶", lettre: "P", couleur: "#4A4A54", valeur: 5 },
+        { nom: "Bille d'argile", emoji: "🧿", lettre: "F", couleur: "#3A6A7A", valeur: 4 },
+        { nom: "Grenat brut", emoji: "♦️", lettre: "Q", couleur: "#8A2A3A", valeur: 8 }
+      ]
+    }
+  };
+  var FAMILLES_BUTIN = ["piece", "coffre", "curiosite"];
+
+  function hashButin(famille, i, j) {
+    // sous-hash indépendant du hash des trouvailles, propre à chaque famille
+    return hashTrouvaille(i * 3 + famille.length * 7, j * 11 + famille.charCodeAt(0) * 5, etat.trouvailles.graine + famille.charCodeAt(0) * 17);
+  }
+
+  function butinCellule(famille, i, j) {
+    if (!etat.trouvailles || !etat.trouvailles.graine) return null;
+    if (!etat.butin) etat.butin = { ramasses: [] };
+    var h = hashButin(famille, i, j);
+    var cfg = BUTIN[famille];
+    if (h % cfg.densite !== 0) return null;
+    var cle = famille + ":" + i + "|" + j;
+    if (etat.butin.ramasses.indexOf(cle) !== -1) return null;
+    var b = {
+      famille: famille,
+      cle: cle,
+      lat: (i + 0.15 + ((h >>> 8) % 100) / 140) * TROUVAILLE_DLAT,
+      lon: (j + 0.15 + ((h >>> 20) % 100) / 140) * TROUVAILLE_DLON
+    };
+    if (famille === "piece") b.valeur = 5 + ((h >>> 4) % 11);
+    else if (famille === "coffre") b.valeur = 25 + ((h >>> 4) % 36);
+    else b.type = cfg.types[(h >>> 3) % cfg.types.length];
+    return b;
+  }
+
+  function ramasserButinCellule(b) {
+    etat.butin.ramasses.push(b.cle);
+    if (b.famille === "piece") {
+      Core.ajouterFlorins(b.valeur);
+      Core.statut("Une pièce de florin ! +" + b.valeur + " fl : la Guilde note tout.");
+    } else if (b.famille === "coffre") {
+      Core.ajouterFlorins(b.valeur);
+      Core.statut("Un coffre oublié ! +" + b.valeur + " fl dedans, l'encre était libre.");
+    } else {
+      etat.inventaire.push({ nom: b.type.nom, emoji: b.type.emoji, valeur: b.type.valeur, quand: Date.now() });
+      Core.statut("Curiosité ! " + b.type.nom + " " + b.type.emoji + " rejoint ton sac (la Guilde rachète " + b.type.valeur + " fl).");
+    }
   }
 
   function titreCommission(type, params, palier) {
@@ -468,6 +577,12 @@ window.Commissions = (function () {
         generationEnCours = false;
         messageGeneration = messagePanne("les commissions attendront un peu, retente dans un instant.");
         Core.statut(messageGeneration);
+        if (!relancePanne) {
+          relancePanne = setTimeout(function () {
+            relancePanne = null;
+            if (etat.actives.length < NB_MAX_ACTIVES) generer(true);
+          }, 15000);
+        }
       });
   }
 
@@ -1130,6 +1245,233 @@ window.Commissions = (function () {
   }
 
   // ------------------------------------------------------------------
+  // Boutique de Capucine Rey : styles de cartographie, couleurs composables,
+  // lignes topographiques, ombrage du relief. Les styles complets coûtent
+  // cher, les couleurs moins, le terrain un prix moyen.
+  // ------------------------------------------------------------------
+  var STYLES_CARTO = {
+    parchemin: { nom: "Parchemin de la Guilde", prix: 0, palette: null },
+    fantasy: {
+      nom: "Atlas féerique", prix: 500,
+      palette: { papier: "#F2E8F8", papierVierge: "#EDE0F0", viergeTrait: "#D8C6E0", encre: "#2A1F3D",
+        foret: "#6B8F6B", herbe: "#9CC08A", parc: "#90B080", ferme: "#E8D8A8", residentiel: "#E4D8EC",
+        eau: "#6F8FC9", route: "#B08AC9", chemin: "#A892B8", routeMajeure: "#7A5A9A", autoroute: "#5A3A78",
+        rail: "#8A7A9A", batiment: "#DCC8E8", accent: "#7A3078", trace: "#1A0F24" }
+    },
+    sf: {
+      nom: "Atlas sidéral", prix: 500,
+      palette: { papier: "#E8ECF2", papierVierge: "#DEE4EC", viergeTrait: "#C0C8D4", encre: "#1A2430",
+        foret: "#4A6A5A", herbe: "#7A9A8A", parc: "#708E78", ferme: "#C8CCA8", residentiel: "#D4DCE4",
+        eau: "#3A5A8C", route: "#7A8AA0", chemin: "#6A7A90", routeMajeure: "#4A5A74", autoroute: "#2A3A54",
+        rail: "#6A7484", batiment: "#C8D0DC", accent: "#2A6A9A", trace: "#0A0E14" }
+    },
+    urbain: {
+      nom: "Atlas des villes", prix: 400,
+      palette: { papier: "#F0F0EA", papierVierge: "#E6E6E0", viergeTrait: "#C8C8C0", encre: "#222222",
+        foret: "#7A9A6A", herbe: "#A0B888", parc: "#98B078", ferme: "#E0D8B0", residentiel: "#E8E8E2",
+        eau: "#5A8AA8", route: "#909090", chemin: "#808080", routeMajeure: "#5A5A5A", autoroute: "#3A3A3A",
+        rail: "#707070", batiment: "#D8D8D2", accent: "#C0502A", trace: "#111111" }
+    },
+    militaire: {
+      nom: "Atlas de campagne", prix: 450,
+      palette: { papier: "#E8E4D0", papierVierge: "#DED8C0", viergeTrait: "#C0B898", encre: "#2A2E18",
+        foret: "#5A6E3A", herbe: "#8A9A50", parc: "#7E8E48", ferme: "#D0C080", residentiel: "#D8D4BE",
+        eau: "#6A88A0", route: "#9A8A50", chemin: "#8A7A48", routeMajeure: "#6A5E38", autoroute: "#4A4428",
+        rail: "#7A7458", batiment: "#C8C0A0", accent: "#7A2820", trace: "#14140A" }
+    }
+  };
+
+  var COULEURS_CARTO = [
+    { id: "encre-pourpre", nom: "Encre pourpre", prix: 35, touches: { encre: "#4A1F3A" } },
+    { id: "papier-rose", nom: "Papier rosé", prix: 40, touches: { papier: "#F6E8E0" } },
+    { id: "eau-turquoise", nom: "Eau turquoise", prix: 30, touches: { eau: "#4FB8B0" } },
+    { id: "foret-automne", nom: "Forêts d'automne", prix: 30, touches: { foret: "#B0763A" } },
+    { id: "routes-ardoise", nom: "Routes d'ardoise", prix: 35, touches: { route: "#607088", routeMajeure: "#46505E", autoroute: "#2E3642" } },
+    { id: "accent-azur", nom: "Accent azur", prix: 30, touches: { accent: "#2A6AA0" } }
+  ];
+
+  var TERRAIN_BOUTIQUE = [
+    { id: "topo", nom: "Lignes topographiques", prix: 150, note: "courbes de niveau sur ta carte" },
+    { id: "ombrage", nom: "Ombrage du relief", prix: 180, note: "le relief se dessine en creux et en lumière" }
+  ];
+
+  function possedeArticle(idArticle) {
+    return idArticle === "parchemin" || etat.boutique.achats.indexOf(idArticle) !== -1;
+  }
+
+  function descripteurBoutique() {
+    var st = STYLES_CARTO[etat.boutique.style] || STYLES_CARTO.parchemin;
+    var couleurs = [];
+    for (var i = 0; i < etat.boutique.couleurs.length; i++) {
+      for (var c = 0; c < COULEURS_CARTO.length; c++) {
+        if (COULEURS_CARTO[c].id === etat.boutique.couleurs[i]) couleurs.push(COULEURS_CARTO[c]);
+      }
+    }
+    return { palette: st.palette, couleurs: couleurs, topo: !!etat.boutique.topo, ombrage: !!etat.boutique.ombrage };
+  }
+
+  function appliquerBoutiqueCarte() {
+    if (Core && typeof Core.appliquerHabillage === "function") {
+      Core.appliquerHabillage(descripteurBoutique());
+    }
+  }
+
+  function acheterArticle(idArticle) {
+    var article = null, famille = "";
+    if (STYLES_CARTO[idArticle] && idArticle !== "parchemin") { article = STYLES_CARTO[idArticle]; famille = "style"; }
+    else {
+      for (var c = 0; c < COULEURS_CARTO.length; c++) {
+        if (COULEURS_CARTO[c].id === idArticle) { article = COULEURS_CARTO[c]; famille = "couleur"; break; }
+      }
+    }
+    if (!article) {
+      for (var t = 0; t < TERRAIN_BOUTIQUE.length; t++) {
+        if (TERRAIN_BOUTIQUE[t].id === idArticle) { article = TERRAIN_BOUTIQUE[t]; famille = "terrain"; break; }
+      }
+    }
+    if (!article || possedeArticle(idArticle)) return false;
+    if (Core.data.florins < article.prix) {
+      Core.statut("Capucine soupire : « " + article.nom + " coûte " + article.prix + " fl, arpenteur. Les coffres des chemins t'attendent. »");
+      return false;
+    }
+    Core.ajouterFlorins(-article.prix);
+    etat.boutique.achats.push(idArticle);
+    if (famille === "couleur") etat.boutique.couleurs.push(idArticle);
+    if (famille === "terrain") etat.boutique[idArticle] = true;
+    if (famille === "style") etat.boutique.style = idArticle;
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majBoutique();
+    Core.statut("Capucine Rey : « " + article.nom + ", emballé ! Fais-en bon usage, arpenteur. » −" + article.prix + " fl.");
+    return true;
+  }
+
+  function basculerStyle(idStyle) {
+    if (!possedeArticle(idStyle) || !STYLES_CARTO[idStyle]) return;
+    etat.boutique.style = idStyle;
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majBoutique();
+    Core.statut("Style en usage : " + STYLES_CARTO[idStyle].nom + ".");
+  }
+
+  function basculerCouleur(idCouleur) {
+    if (!possedeArticle(idCouleur)) return;
+    var ix = etat.boutique.couleurs.indexOf(idCouleur);
+    if (ix === -1) etat.boutique.couleurs.push(idCouleur);
+    else etat.boutique.couleurs.splice(ix, 1);
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majBoutique();
+  }
+
+  function basculerTerrain(idTerrain) {
+    if (!possedeArticle(idTerrain)) return;
+    etat.boutique[idTerrain] = !etat.boutique[idTerrain];
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majBoutique();
+  }
+
+  function ligneBoutique(texte, boutons) {
+    var ligne = document.createElement("div");
+    ligne.className = "sac-ligne";
+    var identite = document.createElement("span");
+    identite.className = "sac-objet";
+    identite.textContent = texte;
+    ligne.appendChild(identite);
+    for (var i = 0; i < boutons.length; i++) ligne.appendChild(boutons[i]);
+    return ligne;
+  }
+
+  function boutonBoutique(texte, action) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn-secondaire";
+    b.textContent = texte;
+    b.addEventListener("click", action);
+    return b;
+  }
+
+  function majBoutique() {
+    var corps = $("corps-boutique");
+    if (!corps) return;
+    corps.textContent = "";
+    var intro = document.createElement("div");
+    intro.className = "journal-info";
+    intro.innerHTML = "<strong>Capucine Rey</strong> · fournitures et styles · <strong>" + Core.data.florins + " fl</strong> en bourse. « Les couleurs, arpenteur, ça s'achète comme ça se gagne : en marchant. »";
+    corps.appendChild(intro);
+
+    var styles = blocDeplie("◆ Styles de cartographie (complets)", true, "boutique-styles");
+    for (var sid in STYLES_CARTO) {
+      (function (idStyle) {
+        var st = STYLES_CARTO[idStyle];
+        var possede = possedeArticle(idStyle);
+        var enUsage = etat.boutique.style === idStyle;
+        var texte = st.nom + (possede ? "" : " · " + st.prix + " fl");
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + st.prix + " fl)", function () { acheterArticle(idStyle); }));
+        } else if (!enUsage) {
+          boutons.push(boutonBoutique("Utiliser", function () { basculerStyle(idStyle); }));
+        } else {
+          var usage = document.createElement("span");
+          usage.className = "sac-valeur";
+          usage.textContent = "en usage";
+          boutons.push(usage);
+        }
+        styles.appendChild(ligneBoutique(texte, boutons));
+      })(sid);
+    }
+    styles.appendChild(texteBloc("Un style complet recolore toute la carte : papier, encre, terrains, routes et accent."));
+    corps.appendChild(styles);
+
+    var couleurs = blocDeplie("◆ Couleurs libres (composer sa carte)", false, "boutique-couleurs");
+    for (var c = 0; c < COULEURS_CARTO.length; c++) {
+      (function (col) {
+        var possede = possedeArticle(col.id);
+        var active = etat.boutique.couleurs.indexOf(col.id) !== -1;
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + col.prix + " fl)", function () { acheterArticle(col.id); }));
+        } else {
+          boutons.push(boutonBoutique(active ? "Replier" : "Déplier", function () { basculerCouleur(col.id); }));
+        }
+        couleurs.appendChild(ligneBoutique(col.nom + (possede ? "" : " · " + col.prix + " fl"), boutons));
+      })(COULEURS_CARTO[c]);
+    }
+    couleurs.appendChild(texteBloc("Chaque couleur achetée se plaque par-dessus le style en usage : compose ta propre cartographie, tu peux déplier et replier à volonté."));
+    corps.appendChild(couleurs);
+
+    var terrain = blocDeplie("◆ Éléments de terrain", false, "boutique-terrain");
+    for (var t = 0; t < TERRAIN_BOUTIQUE.length; t++) {
+      (function (art) {
+        var possede = possedeArticle(art.id);
+        var actif = !!etat.boutique[art.id];
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + art.prix + " fl)", function () { acheterArticle(art.id); }));
+        } else {
+          boutons.push(boutonBoutique(actif ? "Replier" : "Déplier", function () { basculerTerrain(art.id); }));
+        }
+        terrain.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note : " · " + art.note + " · " + art.prix + " fl"), boutons));
+      })(TERRAIN_BOUTIQUE[t]);
+    }
+    terrain.appendChild(texteBloc("Les lignes topographiques tracent les courbes de niveau ; l'ombrage dessine le relief en creux et en lumière. (Modèle d'élévation Mapzen, tuiles AWS.)"));
+    corps.appendChild(terrain);
+
+    var colophon = document.createElement("p");
+    colophon.className = "mini-jeu-note";
+    colophon.textContent = "La messagerie par pigeon voyageur (trois jours de vol pour proposer un échange à un autre arpenteur) et les alliances de cartographes attendront le mode en ligne : Capucine garde déjà la plume.";
+    corps.appendChild(colophon);
+  }
+
+  function ouvrirBoutique() {
+    majBoutique();
+    afficherVolet("volet-boutique");
+  }
+
+  // ------------------------------------------------------------------
   // Journal : le menu des quêtes (principale, secondaires, accomplies)
   // ------------------------------------------------------------------
   function blocDeplie(titre, ouvert, idBloc) {
@@ -1429,6 +1771,17 @@ window.Commissions = (function () {
     trouve.appendChild(texteBloc("Des gemmes et reliques sont semées sur le territoire, invisibles sur le papier vierge : elles ne se révèlent que sur les terres que tu as déjà cartographiées. Approche-toi pour les ramasser ; chacune n'existe qu'en un exemplaire par arpenteur."));
     corps.appendChild(trouve);
 
+    // Butin des chemins
+    var butin = blocDeplie("◆ Butin des chemins", false, "leg-butin");
+    butin.appendChild(ligneLegendeTrouvaille("ƒ", "#C09A2E", "Pièce de florin", "5 à 15 fl, en passant dessus"));
+    butin.appendChild(ligneLegendeTrouvaille("V", "#6B4226", "Coffre de la Guilde", "25 à 60 fl, un employé l'a oublié là"));
+    butin.appendChild(ligneLegendeTrouvaille("N", "#7A6A5A", "Clou de charrette", "curiosité, la Guilde la rachète 3 fl"));
+    butin.appendChild(ligneLegendeTrouvaille("P", "#4A4A54", "Plume de corbeau", "curiosité, la Guilde la rachète 5 fl"));
+    butin.appendChild(ligneLegendeTrouvaille("F", "#3A6A7A", "Bille d'argile", "curiosité, la Guilde la rachète 4 fl"));
+    butin.appendChild(ligneLegendeTrouvaille("Q", "#8A2A3A", "Grenat brut", "curiosité, la Guilde la rachète 8 fl"));
+    butin.appendChild(texteBloc("Pièces et coffres versent leurs florins sur-le-champ (30 m à l'approche), les curiosités rejoignent le sac pour être revendues. Chaque exemplaire ramassé ne repousse pas dans sa cellule, mais les chemins en cachent d'autres : c'est le gagne-pain de la boutique de Capucine."));
+    corps.appendChild(butin);
+
     // Terrains
     var terrains = blocDeplie("◆ Terrains de la carte", false, "leg-terrains");
     terrains.appendChild(ligneLegendeCouleur(couleurs.foret || "#8A9A5B", "Forêts et bois", "vert mousse"));
@@ -1569,6 +1922,18 @@ window.Commissions = (function () {
       if (lu.trouvailles && typeof lu.trouvailles.graine === "number") {
         etat.trouvailles = { graine: lu.trouvailles.graine, ramassees: Array.isArray(lu.trouvailles.ramassees) ? lu.trouvailles.ramassees : [] };
       }
+      if (lu.butin && Array.isArray(lu.butin.ramasses)) {
+        etat.butin = { ramasses: lu.butin.ramasses };
+      }
+      if (lu.boutique && Array.isArray(lu.boutique.achats)) {
+        etat.boutique = {
+          style: lu.boutique.style || "parchemin",
+          achats: lu.boutique.achats,
+          couleurs: Array.isArray(lu.boutique.couleurs) ? lu.boutique.couleurs : [],
+          topo: !!lu.boutique.topo,
+          ombrage: !!lu.boutique.ombrage
+        };
+      }
     }
     // La graine des trouvailles, propre à cet arpenteur, naît au premier lancement
     if (!etat.trouvailles.graine) {
@@ -1577,6 +1942,7 @@ window.Commissions = (function () {
 
     $("btn-journal").addEventListener("click", ouvrirJournal);
     $("btn-inventaire").addEventListener("click", ouvrirInventaire);
+    $("btn-boutique").addEventListener("click", ouvrirBoutique);
     $("btn-legende").addEventListener("click", ouvrirLegende);
     $("voile").addEventListener("click", fermerVolets);
     var fermers = document.querySelectorAll("[data-fermer]");
@@ -1585,6 +1951,7 @@ window.Commissions = (function () {
     }
 
     majMarqueurs();
+    appliquerBoutiqueCarte(); // le style acheté reprend ses droits dès le lancement
     if (!etat.lettreLue && etat.chapitre === 1) {
       Core.statut("Une missive de la Guilde t'attend : ouvre le Journal (📜).");
     }
@@ -1604,6 +1971,7 @@ window.Commissions = (function () {
     ouvrirJournal: ouvrirJournal,
     ouvrirLegende: ouvrirLegende,
     ouvrirInventaire: ouvrirInventaire,
+    ouvrirBoutique: ouvrirBoutique,
     majInventaire: majInventaire,
     tracerItineraire: tracerItineraire,
     effacerItineraire: effacerItineraire,
@@ -1625,6 +1993,14 @@ window.Commissions = (function () {
       trouvailleCellule: trouvailleCellule,
       majTrouvailles: majTrouvailles,
       ramasserTrouvailles: ramasserTrouvailles,
+      butinCellule: butinCellule,
+      descripteurBoutique: descripteurBoutique,
+      acheterArticle: acheterArticle,
+      basculerStyle: basculerStyle,
+      basculerCouleur: basculerCouleur,
+      basculerTerrain: basculerTerrain,
+      stylesCarto: function () { return STYLES_CARTO; },
+      couleursCarto: function () { return COULEURS_CARTO; },
       messagePanne: messagePanne
     }
   };

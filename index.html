@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script defer src="https://unpkg.com/maplibre-contour@0.1.0/dist/index.min.js"></script>
 </head>
 <body>
   <div id="map" aria-label="Carte de la guilde"></div>
@@ -37,11 +38,13 @@
   <div id="barre-outils">
     <button id="btn-journal" type="button" title="Quêtes et commissions de la guilde : histoire, commissions, sac">📜 Commissions</button>
     <button id="btn-inventaire" type="button" title="Sac de l'arpenteur : trophées gagnés en mission, à vendre ou à garder">🎒 Sac</button>
+    <button id="btn-boutique" type="button" title="Boutique de Capucine Rey : styles de cartographie, couleurs, lignes topographiques, ombrage du relief">🕯 Boutique</button>
     <button id="btn-legende" type="button" title="Signification des symboles et des terrains">🗺 Légende</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-cap" type="button" title="Vue subjective : la carte tourne dans le sens où tu regardes (boussole du téléphone, ou direction de marche en secours)" aria-pressed="false">🧭 Regard</button>
+    <button id="btn-visee" type="button" title="Triangulation : vise au loin dans le sens de ton regard ; trois visées dessinent un triangle dont le cœur rejoint la carte (la portée augmente avec l'altitude)">🔭 Visée</button>
     <button id="btn-export" type="button" title="Télécharger ma sauvegarde">💾 Sauvegarde</button>
-    <button id="btn-reset" type="button" title="Effacer ma progression">🧹 Repartir de zéro</button>
+    <button id="btn-import" type="button" title="Charger un fichier de sauvegarde exporté : reprends une progression d'arpenteur sans rien perdre">📂 Charger</button>
   </div>
 
   <div id="statut" role="status"></div>
@@ -59,6 +62,12 @@
     <button type="button" class="fermer" data-fermer>✕</button>
     <h2>🎒 Sac de l'arpenteur</h2>
     <div id="corps-inventaire"></div>
+  </section>
+
+  <section id="volet-boutique" class="volet cache" aria-label="Boutique de Capucine Rey">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>🕯 Boutique de Capucine</h2>
+    <div id="corps-boutique"></div>
   </section>
 
   <section id="volet-legende" class="volet cache" aria-label="Légende de la carte">

@@ -1,6 +1,8 @@
 /* La Guilde des Cartographes, v0.1.
  * Cur : carte parchemin (OpenFreeMap + MapLibre), brouillard-papier, GPS, HUD de guilde,
  * persistance, API Core partagée avec le moteur de commissions (commissions.js).
+ * v0.2.5 : triangulation (visées au cap + altitude), import de sauvegarde,
+ * habillage achetable (palettes, couleurs, courbes de niveau, ombrage).
  */
 "use strict";
 
@@ -45,6 +47,10 @@
         data: { type: "FeatureCollection", features: [] }
       },
       trouvailles: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      },
+      triangulation: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] }
       },
@@ -143,6 +149,11 @@
       { id: "brouillard-traits", type: "line", source: "brouillard",
         paint: { "line-color": ENC.viergeTrait, "line-width": 0.6 } },
 
+      // ---------- Visées de triangulation : visibles même sur le papier vierge ----------
+      { id: "triangulation-lignes", type: "line", source: "triangulation",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ENC.accent, "line-width": 2, "line-dasharray": [6, 3], "line-opacity": 0.85 } },
+
       // ---------- Itinéraire de la Guilde : tirets de pirate, visibles même sur le papier vierge ----------
       { id: "itineraire", type: "line", source: "itineraire",
         layout: { "line-cap": "round", "line-join": "round" },
@@ -174,6 +185,16 @@
   var GRAVIER_GROS = 0.004;
   var RAYON_REVELATION_M = 120;
   var RAYON_GUILDE_M = 100;
+
+  // ---------- Triangulation : chaque mètre d'altitude d'allonge la visée ----------
+  var VISEE_PORTEE_MIN_M = 400;
+  var VISEE_PORTEE_MAX_M = 2500;
+  var VISEE_ALTITUDE_M_PAR_METRE = 4;
+  var TRIANGLE_AIRE_MIN_M2 = 15000;
+  var TRIANGLE_RAYON_MAX_M = 400;
+
+  // ---------- Terrain achetable : modèle numérique d'élévation (DEM) gratuit ----------
+  var DEM_URL = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png";
   var TITRES = [
     { titre: "Apprenti", xp: 0 },
     { titre: "Compagnon", xp: 100 },
@@ -184,7 +205,7 @@
   ];
 
   // ---------- État ----------
-  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null };
+  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] } };
   var feuilles = new Set();
   var guilde = new Set();
   var carte = null;
@@ -192,6 +213,9 @@
   var dernierePosition = null;
   var dernierRang = 0;
   var moduleCommissionsInit = false;
+  var visees = [];
+  var dernierCap = null;
+  var derniereAltitude = null;
 
   // ---------- Utilitaires ----------
   function $(id) { return document.getElementById(id); }
@@ -239,9 +263,9 @@
     return revelerEnsemble(lat, lon, RAYON_REVELATION_M, feuilles);
   }
 
-  // Papier pré-cartographié par la Guilde (destinations de commissions, rendez-vous) : sans XP.
-  function revelerGuilde(lat, lon) {
-    return revelerEnsemble(lat, lon, RAYON_GUILDE_M, guilde);
+  // Papier pré-cartographié par la Guilde (destinations de commissions, rendez-vous, triangulation) : sans XP.
+  function revelerGuilde(lat, lon, rayon) {
+    return revelerEnsemble(lat, lon, rayon || RAYON_GUILDE_M, guilde);
   }
 
   // ---------- Brouillard (papier vierge) ----------
@@ -342,6 +366,7 @@
   function sauver() {
     data.feuilles = Array.from(feuilles);
     data.guilde = Array.from(guilde);
+    data.triangulation = { rayons: visees };
     if (window.Commissions && typeof window.Commissions.etatPourSauvegarde === "function") {
       data.commissions = window.Commissions.etatPourSauvegarde();
     }
@@ -362,6 +387,7 @@
       if (typeof lu.xp === "number") data.xp = lu.xp;
       if (typeof lu.florins === "number") data.florins = lu.florins;
       if (lu.commissions) data.commissions = lu.commissions;
+      if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
     } catch (err) {
       statut("Sauvegarde illisible, départ à zéro");
     }
@@ -373,13 +399,14 @@
     data.guilde = Array.from(guilde);
     var contenu = {
       jeu: "guilde-cartographes",
-      version: 3,
+      version: 4,
       date: new Date().toISOString(),
       xp: data.xp,
       florins: data.florins,
       feuilles: data.feuilles,
       guilde: data.guilde,
-      commissions: data.commissions
+      commissions: data.commissions,
+      triangulation: data.triangulation
     };
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
     var a = document.createElement("a");
@@ -400,11 +427,15 @@
     var lon = pos.coords.longitude;
     var precision = pos.coords.accuracy || 0;
     dernierePosition = [lon, lat];
+    if (pos.coords.altitude !== null && pos.coords.altitude !== undefined && isFinite(pos.coords.altitude)) {
+      derniereAltitude = pos.coords.altitude;
+    }
     if (marqueur) marqueur.setLngLat(dernierePosition);
     // Sans boussole capteur, la direction de marche oriente la vue subjective
     if (capActif && !capRecu && pos.coords.heading !== null && pos.coords.heading !== undefined && isFinite(pos.coords.heading) &&
         pos.coords.speed !== undefined && pos.coords.speed !== null && pos.coords.speed > 0.8) {
       var cap = ((pos.coords.heading % 360) + 360) % 360;
+      dernierCap = cap;
       flecheRegard(cap);
       orienterCarte(cap);
     }
@@ -480,6 +511,7 @@
     if (cap === null || !isFinite(cap)) return;
     capRecu = true;
     cap = ((cap % 360) + 360) % 360;
+    dernierCap = cap;
     flecheRegard(cap);
     orienterCarte(cap);
   }
@@ -539,6 +571,234 @@
     statut("Vue subjective : la carte tourne dans le sens où tu regardes.");
   }
 
+  // ---------- Triangulation : trois visées, un triangle, son cœur sur la carte ----------
+  function destination(lat, lon, cap, dist) {
+    var R = 6371000;
+    var d = dist / R;
+    var br = cap * Math.PI / 180;
+    var l1 = lat * Math.PI / 180, g1 = lon * Math.PI / 180;
+    var l2 = Math.asin(Math.sin(l1) * Math.cos(d) + Math.cos(l1) * Math.sin(d) * Math.cos(br));
+    var g2 = g1 + Math.atan2(Math.sin(br) * Math.sin(d) * Math.cos(l1), Math.cos(d) - Math.sin(l1) * Math.sin(l2));
+    return { lat: l2 * 180 / Math.PI, lon: ((g2 * 180 / Math.PI + 540) % 360) - 180 };
+  }
+
+  function majTriangulation() {
+    if (!carte || !carte.getSource("triangulation")) return;
+    var features = [];
+    for (var i = 0; i < visees.length; i++) {
+      var v = visees[i];
+      features.push({
+        type: "Feature",
+        properties: {},
+        geometry: { type: "LineString", coordinates: [[v.lon, v.lat], [v.finLon, v.finLat]] }
+      });
+    }
+    carte.getSource("triangulation").setData({ type: "FeatureCollection", features: features });
+  }
+
+  function tenterTriangulation() {
+    if (visees.length < 3) return false;
+    var a = visees[0], b = visees[1], c = visees[2];
+    var latMoy = (a.finLat + b.finLat + c.finLat) / 3;
+    var kx = 111320 * Math.max(0.2, Math.cos(latMoy * Math.PI / 180)), ky = 111320;
+    var ax = a.finLon * kx, ay = a.finLat * ky;
+    var bx = b.finLon * kx, by = b.finLat * ky;
+    var cx = c.finLon * kx, cy = c.finLat * ky;
+    var aire = Math.abs(ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)) / 2;
+    if (aire < TRIANGLE_AIRE_MIN_M2) {
+      statut("Ces trois visées se ressemblent trop : varie les caps pour dessiner un vrai triangle.");
+      return false;
+    }
+    var rayon = Math.min(TRIANGLE_RAYON_MAX_M, Math.sqrt(aire) / 1.6);
+    revelerGuilde(latMoy, (a.finLon + b.finLon + c.finLon) / 3, rayon);
+    visees = [];
+    majTriangulation();
+    majBrouillard();
+    sauver();
+    statut("Triangulation réussie ! Le cœur du triangle, " + Math.round(rayon) + " m de rayon, rejoint la carte de la Guilde.");
+    return true;
+  }
+
+  function viser() {
+    if (!dernierePosition) {
+      statut("Position inconnue : la Guilde ne peut pas viser. Active la localisation.");
+      return;
+    }
+    if (dernierCap === null) {
+      statut("Une visée a besoin d'un cap : active la boussole (🧭 Regard) ou marche un peu.");
+      return;
+    }
+    var altitude = derniereAltitude || 0;
+    var portee = Math.max(VISEE_PORTEE_MIN_M, Math.min(VISEE_PORTEE_MAX_M, VISEE_PORTEE_MIN_M + altitude * VISEE_ALTITUDE_M_PAR_METRE));
+    var fin = destination(dernierePosition[1], dernierePosition[0], dernierCap, portee);
+    var visee = { lat: dernierePosition[1], lon: dernierePosition[0], cap: dernierCap, portee: portee, finLat: fin.lat, finLon: fin.lon };
+    if (visees.length >= 3) visees.shift(); // la plus ancienne visée s'envole
+    visees.push(visee);
+    sauver();
+    majTriangulation();
+    if (visees.length === 3) {
+      tenterTriangulation();
+    } else {
+      statut("Visée " + visees.length + "/3 posée, portée " + Math.round(portee) + " m" +
+        (altitude > 2 ? " (depuis " + Math.round(altitude) + " m d'altitude)" : "") + ".");
+    }
+  }
+
+  // ---------- Import de sauvegarde : reprendre un parchemin exporté ----------
+  function chargerContenuSauvegarde(texte) {
+    var lu = null;
+    try { lu = JSON.parse(texte); } catch (err) { return false; }
+    if (!lu || lu.jeu !== "guilde-cartographes" || !Array.isArray(lu.feuilles)) return false;
+    feuilles = new Set(lu.feuilles);
+    guilde = new Set(Array.isArray(lu.guilde) ? lu.guilde : []);
+    if (typeof lu.xp === "number") data.xp = lu.xp;
+    if (typeof lu.florins === "number") data.florins = lu.florins;
+    data.commissions = lu.commissions || null;
+    visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
+    dernierRang = rangIndex();
+    sauver();
+    majHud();
+    majBrouillard();
+    majTriangulation();
+    statut("Sauvegarde" + (lu.date ? " du " + new Date(lu.date).toLocaleDateString("fr-FR") : "") +
+      " chargée : la carte reprend où l'encre s'était arrêtée.");
+    return true;
+  }
+
+  function importerSauvegarde() {
+    var input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        if (!chargerContenuSauvegarde(fr.result)) {
+          statut("Ce parchemin n'est pas une sauvegarde de la Guilde : rien n'a changé.");
+          return;
+        }
+        setTimeout(function () { location.reload(); }, 900);
+      };
+      fr.readAsText(f);
+    });
+    input.click();
+  }
+
+  // ---------- Habillage achetable : palettes, couleurs, terrain ----------
+  var PROPRIETES_HABILLAGE = [
+    ["fond", "background-color", "papier"],
+    ["foret", "fill-color", "foret"],
+    ["herbe", "fill-color", "herbe"],
+    ["parc", "fill-color", "parc"],
+    ["fermes", "fill-color", "ferme"],
+    ["residentiel", "fill-color", "residentiel"],
+    ["eau", "fill-color", "eau"],
+    ["cours-deau", "line-color", "eau"],
+    ["batiments", "fill-color", "batiment"],
+    ["chemins", "line-color", "chemin"],
+    ["routes-mineures", "line-color", "route"],
+    ["routes-majeures", "line-color", "routeMajeure"],
+    ["autoroutes", "line-color", "autoroute"],
+    ["rails", "line-color", "rail"],
+    ["frontieres", "line-color", "accent"],
+    ["noms-lieux", "text-color", "encre"],
+    ["noms-lieux", "text-halo-color", "papier"],
+    ["brouillard", "fill-color", "papierVierge"],
+    ["brouillard-traits", "line-color", "viergeTrait"],
+    ["itineraire", "line-color", "trace"],
+    ["triangulation-lignes", "line-color", "accent"]
+  ];
+
+  function majOmbrage(actif) {
+    if (!carte) return;
+    if (actif && !carte.getSource("relief")) {
+      carte.addSource("relief", { type: "raster-dem", tiles: [DEM_URL], encoding: "terrarium", tileSize: 256, maxzoom: 13 });
+    }
+    if (actif && !carte.getLayer("ombrage")) {
+      carte.addLayer({
+        id: "ombrage", type: "hillshade", source: "relief",
+        paint: {
+          "hillshade-exaggeration": 0.35,
+          "hillshade-shadow-color": "#6B5C44",
+          "hillshade-highlight-color": "#FFFDF4",
+          "hillshade-accent-color": "#8A7A5B",
+          "hillshade-illumination-direction": 315
+        }
+      }, "foret");
+    }
+    if (carte.getLayer("ombrage")) {
+      carte.setLayoutProperty("ombrage", "visibility", actif ? "visible" : "none");
+    }
+  }
+
+  function majTopo(actif) {
+    if (!carte) return;
+    if (actif && !carte.getSource("contour-source")) {
+      if (!window.mlcontour || typeof window.mlcontour.DemSource !== "function") {
+        statut("Les lignes topographiques attendent leur outil (connexion ?) : elles apparaîtront au prochain lancement.");
+        return;
+      }
+      var dem = new window.mlcontour.DemSource({ url: DEM_URL, encoding: "terrarium", maxzoom: 13, timeoutMs: 10000 });
+      if (typeof dem.setupMaplibre === "function") dem.setupMaplibre(maplibregl);
+      carte.addSource("contour-source", {
+        type: "vector",
+        tiles: [dem.contourProtocolUrl({
+          thresholds: { 11: [200, 1000], 12: [100, 500], 14: [50, 200], 15: [20, 100] },
+          contourLayer: "contours",
+          elevationKey: "ele",
+          levelKey: "level"
+        })],
+        maxzoom: 15
+      });
+    }
+    if (actif && !carte.getLayer("contour-lines")) {
+      carte.addLayer({
+        id: "contour-lines", type: "line", source: "contour-source", "source-layer": "contours",
+        paint: { "line-color": "rgba(46,38,24,0.45)", "line-width": ["match", ["get", "level"], 1, 1.1, 0.6] }
+      }, "brouillard");
+      carte.addLayer({
+        id: "contour-labels", type: "symbol", source: "contour-source", "source-layer": "contours",
+        filter: [">", ["get", "level"], 0],
+        layout: {
+          "symbol-placement": "line",
+          "text-size": 10,
+          "text-field": ["concat", ["number-format", ["get", "ele"], {}], " m"],
+          "text-font": ["Noto Sans Regular"]
+        },
+        paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1 }
+      }, "brouillard");
+    }
+    if (carte.getLayer("contour-lines")) {
+      carte.setLayoutProperty("contour-lines", "visibility", actif ? "visible" : "none");
+      carte.setLayoutProperty("contour-labels", "visibility", actif ? "visible" : "none");
+    }
+  }
+
+  function appliquerHabillage(desc) {
+    if (!carte) return;
+    var pal = Object.assign({}, ENC, (desc && desc.palette) || {});
+    var couleurs = (desc && desc.couleurs) || [];
+    for (var i = 0; i < couleurs.length; i++) {
+      var touches = couleurs[i] && couleurs[i].touches;
+      if (!touches) continue;
+      for (var cle in touches) pal[cle] = touches[cle];
+    }
+    for (var p = 0; p < PROPRIETES_HABILLAGE.length; p++) {
+      var conf = PROPRIETES_HABILLAGE[p];
+      if (carte.getLayer(conf[0])) {
+        carte.setPaintProperty(conf[0], conf[1], pal[conf[2]]);
+      }
+    }
+    if (carte.getLayer("marqueurs-commission")) {
+      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, pal.accent]);
+      carte.setPaintProperty("marqueurs-commission", "circle-stroke-color", pal.encre);
+      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, pal.papier]);
+    }
+    majTopo(!!(desc && desc.topo));
+    majOmbrage(!!(desc && desc.ombrage));
+  }
+
   // ---------- API Core (consommée par commissions.js) ----------
   var Core = {
     get data() { return data; },
@@ -556,7 +816,18 @@
     couleurs: function () { return ENC; },
     majHud: majHud,
     majBrouillard: majBrouillard,
-    revelerGuilde: revelerGuilde
+    revelerGuilde: revelerGuilde,
+    viser: viser,
+    appliquerHabillage: appliquerHabillage,
+    _test: {
+      chargerContenuSauvegarde: chargerContenuSauvegarde,
+      visees: function () { return visees; },
+      tenterTriangulation: tenterTriangulation,
+      destination: destination,
+      dernierCap: function () { return dernierCap; },
+      fixerCap: function (cap) { dernierCap = cap; },
+      fixerAltitude: function (alt) { derniereAltitude = alt; }
+    }
   };
   window.Core = Core;
 
@@ -614,22 +885,13 @@
       }
     });
     $("btn-cap").addEventListener("click", basculerCap);
+    $("btn-visee").addEventListener("click", viser);
     $("btn-export").addEventListener("click", exporter);
-    $("btn-reset").addEventListener("click", function () {
-      if (window.confirm("Effacer toute ta progression d'arpenteur ?")) {
-        feuilles = new Set();
-        guilde = new Set();
-        data.xp = 0;
-        data.florins = 0;
-        data.commissions = null;
-        dernierRang = 0;
-        sauver();
-        statut("Nouveau départ, Apprenti. Recharge la page pour réinitialiser l'histoire.");
-      }
-    });
+    $("btn-import").addEventListener("click", importerSauvegarde);
 
     demarrerGps();
     majHud();
+    majTriangulation(); // les visées d'une sauvegarde chargée reprennent leur tracé
   }
 
   if (document.readyState === "loading") {
