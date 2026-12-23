@@ -419,6 +419,116 @@ html, body {
 
 .croquis-trace { touch-action: none; cursor: crosshair; }
 
+/* ---------- Légende (volet dépliant) ---------- */
+#corps-legende details,
+#corps-journal details {
+  border: 1px solid var(--encre-claire);
+  border-radius: 6px;
+  margin: 8px 0;
+  padding: 0 10px;
+  background: rgba(248, 242, 226, 0.6);
+}
+
+#corps-legende summary,
+#corps-journal summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 14px;
+  color: var(--accent);
+  list-style: none;
+}
+
+#corps-legende summary::-webkit-details-marker,
+#corps-journal summary::-webkit-details-marker { display: none; }
+
+#corps-legende summary::before,
+#corps-journal summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  transition: transform 0.15s ease;
+}
+
+#corps-legende details[open] summary::before,
+#corps-journal details[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.leg-ligne {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.leg-pastille {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--encre);
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 11px;
+  background: var(--accent);
+  color: var(--papier);
+}
+
+.leg-pastille.histoire { background: var(--papier); color: var(--accent); width: 26px; height: 26px; font-size: 13px; }
+
+.leg-pastille.joueur { background: var(--accent); border-color: var(--papier); box-shadow: 0 0 0 2px var(--encre); }
+
+.leg-swatch {
+  flex: none;
+  width: 18px;
+  height: 13px;
+  border: 1px solid rgba(46, 38, 24, 0.4);
+  border-radius: 3px;
+}
+
+.leg-libelle { font-size: 13px; color: var(--encre-claire); }
+
+/* ---------- Menu quêtes ---------- */
+.quete {
+  padding: 7px 0 8px;
+  border-bottom: 1px dashed var(--encre-claire);
+  font-size: 14px;
+}
+
+.quete:last-child { border-bottom: none; }
+
+.quete-titre { margin: 0; font-weight: 600; }
+
+.quete-etat {
+  display: inline-block;
+  min-width: 20px;
+  font-size: 13px;
+}
+
+.quete-etat.fini { color: #6a7f43; }
+
+.quete-etat.encours { color: var(--accent); }
+
+.quete-etat.voile { color: var(--encre-claire); }
+
+.quete-detail { margin: 4px 0 0; font-size: 13px; color: var(--encre-claire); }
+
+.quete-recompense { font-size: 13px; color: var(--encre-claire); }
+
+.quete button { margin: 6px 6px 0 0; }
+
+.journal-info {
+  padding: 6px 0;
+  font-size: 14px;
+  border-bottom: 1px solid var(--encre-claire);
+}
+
+.historique-vide { font-size: 13px; color: var(--encre-claire); font-style: italic; }
+
 /* ---------- Téléphone ---------- */
 @media (max-width: 600px) {
   #hud {

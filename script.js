@@ -403,6 +403,7 @@
     rangTitre: rangTitre,
     palier: palier,
     TITRES: function () { return TITRES; },
+    couleurs: function () { return ENC; },
     majHud: majHud
   };
   window.Core = Core;

@@ -8,6 +8,17 @@
   <meta name="theme-color" content="#2E2618">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="La Guilde">
+  <meta name="application-name" content="La Guilde">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="La Guilde">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -29,8 +40,9 @@
   </header>
 
   <div id="barre-outils">
-    <button id="btn-journal" type="button" title="Journal de bord de la guilde">📜 Journal</button>
+    <button id="btn-journal" type="button" title="Quêtes de la guilde : histoire et commissions">📜 Quêtes</button>
     <button id="btn-commissions" type="button" title="Chercher des commissions autour de toi">🎯 Commissions</button>
+    <button id="btn-legende" type="button" title="Signification des symboles et des terrains">🗺 Légende</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-export" type="button" title="Télécharger ma sauvegarde">💾 Sauvegarde</button>
     <button id="btn-reset" type="button" title="Effacer ma progression">🧹 Repartir de zéro</button>
@@ -41,10 +53,16 @@
   <!-- ---------- Volets ---------- -->
   <div id="voile" class="cache"></div>
 
-  <section id="volet-journal" class="volet cache" aria-label="Journal de bord">
+  <section id="volet-journal" class="volet cache" aria-label="Quêtes de la guilde">
     <button type="button" class="fermer" data-fermer>✕</button>
-    <h2>Journal de bord</h2>
+    <h2>Quêtes de la Guilde</h2>
     <div id="corps-journal"></div>
+  </section>
+
+  <section id="volet-legende" class="volet cache" aria-label="Légende de la carte">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>Légende de la carte</h2>
+    <div id="corps-legende"></div>
   </section>
 
   <section id="volet-lettre" class="volet cache" aria-label="Lettre de la guilde">

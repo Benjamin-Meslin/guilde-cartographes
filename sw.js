@@ -1,7 +1,7 @@
 /* Service worker de La Guilde des Cartographes : coquille en cache, tuiles en direct. */
 "use strict";
 
-var CACHE = "guilde-cartographes-v0-1";
+var CACHE = "guilde-cartographes-v0-2";
 var ASSETS = [
   "./",
   "./index.html",
@@ -11,7 +11,10 @@ var ASSETS = [
   "./mini-jeux.js",
   "./commissions.js",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-maskable-512.png"
 ];
 
 self.addEventListener("install", function (e) {

@@ -23,7 +23,8 @@ window.Commissions = (function () {
     lettreLue: false,
     rendezVous: null,
     chapitreSurPlace: false,
-    itineraire: null
+    itineraire: null,
+    historique: []
   };
 
   var derniereGeneration = 0;
@@ -470,6 +471,8 @@ window.Commissions = (function () {
       case "carteDechiree": return "Reconstitue la carte en échangeant les fragments.";
       case "messageChiffre": return "Déchiffre le message et tape la réponse.";
       case "croquis": return "Prends une photo du paysage et croque ses contours.";
+      case "itineraire": return "Suis les étapes : l'arrivée sur place valide chacune.";
+      case "reperage": return "Arrive sur place, le repère se confirme de lui-même.";
       default: return "";
     }
   }
@@ -514,6 +517,11 @@ window.Commissions = (function () {
     }
   }
 
+  function consigner(titre, xp, florins) {
+    etat.historique.push({ titre: titre, xp: xp, florins: florins, quand: Date.now() });
+    if (etat.historique.length > 60) etat.historique.splice(0, etat.historique.length - 60);
+  }
+
   function terminerCommission(c, score) {
     var index = etat.actives.indexOf(c);
     if (index !== -1) etat.actives.splice(index, 1);
@@ -521,6 +529,7 @@ window.Commissions = (function () {
     var pnj = H.PNJ[c.pnj];
     Core.ajouterXp(c.xp);
     Core.ajouterFlorins(c.florins);
+    consigner(c.titre, c.xp, c.florins);
     Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + c.xp + " XP, +" + c.florins + " fl.");
     Core.sauver();
     majMarqueurs();
@@ -783,6 +792,7 @@ window.Commissions = (function () {
     var pnj = H.PNJ[ch.pnj];
     Core.ajouterXp(ch.xp);
     Core.ajouterFlorins(ch.florins);
+    consigner("Chapitre " + ch.id + " : " + ch.titre, ch.xp, ch.florins);
     etat.chapitresFinis.push(ch.id);
     etat.chapitre++;
     etat.lettreLue = false;
@@ -806,81 +816,249 @@ window.Commissions = (function () {
   }
 
   // ------------------------------------------------------------------
-  // Journal
+  // Journal : le menu des quêtes (principale, secondaires, accomplies)
   // ------------------------------------------------------------------
+  function blocDeplie(titre, ouvert, idBloc) {
+    var d = document.createElement("details");
+    d.open = !!ouvert;
+    if (idBloc) d.id = idBloc;
+    var s = document.createElement("summary");
+    s.textContent = titre;
+    d.appendChild(s);
+    return d;
+  }
+
+  function ligneLegendePastille(lettre, classe, libelle, note) {
+    var ligne = document.createElement("div");
+    ligne.className = "leg-ligne";
+    var pastille = document.createElement("span");
+    pastille.className = "leg-pastille" + (classe ? " " + classe : "");
+    pastille.textContent = lettre;
+    ligne.appendChild(pastille);
+    var texte = document.createElement("span");
+    texte.innerHTML = "<strong>" + libelle + "</strong>" + (note ? " · <span class=\"leg-libelle\">" + note + "</span>" : "");
+    ligne.appendChild(texte);
+    return ligne;
+  }
+
+  function ligneLegendeCouleur(couleur, libelle, note) {
+    var ligne = document.createElement("div");
+    ligne.className = "leg-ligne";
+    var swatch = document.createElement("span");
+    swatch.className = "leg-swatch";
+    swatch.style.background = couleur;
+    ligne.appendChild(swatch);
+    var texte = document.createElement("span");
+    texte.innerHTML = "<strong>" + libelle + "</strong>" + (note ? " · <span class=\"leg-libelle\">" + note + "</span>" : "");
+    ligne.appendChild(texte);
+    return ligne;
+  }
+
   function majJournal() {
     var corps = $("corps-journal");
     corps.textContent = "";
 
     // Progression
     var info = document.createElement("div");
-    info.className = "journal-bloc";
+    info.className = "journal-info";
     var t = Core.rangTitre();
     info.innerHTML = "<strong>" + t + "</strong> · " + Core.data.xp + " XP · " + Core.data.florins + " florins · " +
       etat.faites + " commission(s) rendue(s) · " + etat.chapitresFinis.length + "/" + H.CHAPITRES.length + " chapitre(s)";
     corps.appendChild(info);
 
-    // Histoire
-    var hist = document.createElement("div");
-    hist.className = "journal-bloc";
-    var titreH = document.createElement("h3");
-    titreH.textContent = "📜 L'histoire de la Guilde";
-    hist.appendChild(titreH);
-    var ch = chapitreCourant();
-    if (!ch) {
-      hist.appendChild(texteBloc("L'Atlas aux pages manquantes est une histoire finie. Le monde, lui, reste à cartographier : les commissions continuent."));
-    } else if (Core.rangIndex() < ch.requisRang) {
-      hist.appendChild(texteBloc("Le récit attend que tu gagnes le titre de " + rangNecessaire(ch) + ". (Rends des commissions pour monter de rang.)"));
-    } else {
-      var ligne = document.createElement("p");
-      ligne.textContent = "Chapitre " + ch.id + " : " + ch.titre + " — " + H.PNJ[ch.pnj].nom;
-      hist.appendChild(ligne);
-      var et = etat;
-      if (!et.lettreLue) {
-        hist.appendChild(boutonBloc("Lire la lettre", "btn-principal", function () { lireLettre(); }));
-      } else if (ch.type === "itineraire" && et.itineraire) {
-        hist.appendChild(texteBloc("Étape " + (et.itineraire.etape + 1) + "/" + et.itineraire.etapes.length + " : " + et.itineraire.etapes[et.itineraire.etape].nom + " (" + versChaine(distanceVers(et.itineraire.etapes[et.itineraire.etape])) + ")"));
-        hist.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
-      } else if (ch.type === "reperage" || ch.type === "itineraire") {
-        hist.appendChild(texteBloc(ch.consigne));
-        hist.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
-      } else if (et.chapitreSurPlace) {
-        hist.appendChild(boutonBloc("Ouvrir le dialogue", "btn-principal", function () { ouvrirDialogueHistoire(); }));
-      } else if (et.rendezVous) {
-        hist.appendChild(texteBloc("Rendez-vous : " + et.rendezVous.nom + " (" + versChaine(distanceVers(et.rendezVous)) + ")"));
-        hist.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
+    // ----- Aventure principale : tous les chapitres, découverts ou voilés -----
+    var hist = blocDeplie("📜 Aventure principale", true, "quetes-principale");
+    var courant = chapitreCourant();
+    var rangIdx = Core.rangIndex();
+    for (var c = 0; c < H.CHAPITRES.length; c++) {
+      var ch = H.CHAPITRES[c];
+      var quete = document.createElement("div");
+      quete.className = "quete";
+      var etatSpan = document.createElement("span");
+      var titreP = document.createElement("p");
+      titreP.className = "quete-titre";
+
+      var finie = etat.chapitresFinis.indexOf(ch.id) !== -1;
+      if (finie) {
+        etatSpan.className = "quete-etat fini";
+        etatSpan.textContent = "✓";
+        titreP.textContent = "Chapitre " + ch.id + " : " + ch.titre + " — " + H.PNJ[ch.pnj].nom;
+        var rec = document.createElement("p");
+        rec.className = "quete-recompense";
+        rec.textContent = "Accompli. Récompense : " + ch.xp + " XP, " + ch.florins + " florins.";
+        titreP.insertBefore(etatSpan, titreP.firstChild);
+        quete.appendChild(titreP);
+        quete.appendChild(rec);
+      } else if (courant && ch.id === courant.id) {
+        etatSpan.className = "quete-etat encours";
+        etatSpan.textContent = "▶";
+        titreP.textContent = "Chapitre " + ch.id + " : " + ch.titre + " — " + H.PNJ[ch.pnj].nom;
+        titreP.insertBefore(etatSpan, titreP.firstChild);
+        quete.appendChild(titreP);
+        if (rangIdx < ch.requisRang) {
+          var verrou = document.createElement("p");
+          verrou.className = "quete-detail";
+          verrou.textContent = "🔒 Le récit attend que tu gagnes le titre de " + rangNecessaire(ch) + ". Rends des commissions pour monter de rang.";
+          quete.appendChild(verrou);
+        } else if (!etat.lettreLue) {
+          quete.appendChild(texteBloc(ch.consigne));
+          quete.appendChild(boutonBloc("Lire la lettre", "btn-principal", function () { lireLettre(); }));
+        } else if (ch.type === "itineraire" && etat.itineraire) {
+          quete.appendChild(texteBloc("Étape " + (etat.itineraire.etape + 1) + "/" + etat.itineraire.etapes.length + " : " + etat.itineraire.etapes[etat.itineraire.etape].nom + " (" + versChaine(distanceVers(etat.itineraire.etapes[etat.itineraire.etape])) + ")"));
+          quete.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
+        } else if (etat.chapitreSurPlace) {
+          quete.appendChild(texteBloc("Tu es sur place : le dialogue t'attend."));
+          quete.appendChild(boutonBloc("Ouvrir le dialogue", "btn-principal", function () { ouvrirDialogueHistoire(); }));
+        } else if (etat.rendezVous) {
+          quete.appendChild(texteBloc("Rendez-vous : " + etat.rendezVous.nom + " (" + versChaine(distanceVers(etat.rendezVous)) + ")"));
+          quete.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
+        } else {
+          quete.appendChild(texteBloc(ch.consigne));
+          quete.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
+        }
       } else {
-        hist.appendChild(texteBloc(ch.consigne));
-        hist.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
+        etatSpan.className = "quete-etat voile";
+        etatSpan.textContent = "🔒";
+        titreP.textContent = "Chapitre " + ch.id + " : " + (ch.id <= etat.chapitre ? ch.titre : "voilé");
+        titreP.insertBefore(etatSpan, titreP.firstChild);
+        quete.appendChild(titreP);
+        var mystere = document.createElement("p");
+        mystere.className = "quete-detail";
+        mystere.textContent = ch.id <= etat.chapitre
+          ? "Requiert le titre de " + rangNecessaire(ch) + "."
+          : "Le récit garde ce chapitre sous l'encre.";
+        quete.appendChild(mystere);
       }
+      hist.appendChild(quete);
+    }
+    if (!courant) {
+      hist.appendChild(texteBloc("L'Atlas aux pages manquantes est une histoire finie. Le monde, lui, reste à cartographier : les commissions continuent."));
     }
     corps.appendChild(hist);
 
-    // Commissions
-    var com = document.createElement("div");
-    com.className = "journal-bloc";
-    var titreC = document.createElement("h3");
-    titreC.textContent = "🎯 Commissions de la Guilde (" + etat.actives.length + "/" + NB_MAX_ACTIVES + ")";
-    com.appendChild(titreC);
+    // ----- Commissions suivies -----
+    var com = blocDeplie("🎯 Commissions suivies (" + etat.actives.length + "/" + NB_MAX_ACTIVES + ")", true, "quetes-suivies");
     if (!etat.actives.length) {
       com.appendChild(texteBloc("Aucune commission en cours. Appuie sur « Chercher des commissions »."));
     }
     for (var i = 0; i < etat.actives.length; i++) {
-      (function (c) {
+      (function (cc) {
         var item = document.createElement("div");
-        item.className = "journal-commission";
-        var cible = cibleCommission(c);
+        item.className = "quete";
+        var cible = cibleCommission(cc);
         var d = distanceVers(cible);
-        var distTxt = c.surPlace ? "tu es sur place !" : "à " + versChaine(d);
-        var etapeTxt = c.type === "itineraire" ? " · étape " + (c.etape + 1) + "/" + c.etapes.length : "";
+        var distTxt = cc.surPlace ? "tu es sur place !" : "à " + versChaine(d);
+        var etapeTxt = cc.type === "itineraire" ? " · étape " + (cc.etape + 1) + "/" + cc.etapes.length : "";
+        var pastille = document.createElement("span");
+        pastille.className = "leg-pastille";
+        pastille.textContent = cc.lettre;
         var ligne1 = document.createElement("p");
-        ligne1.textContent = "[" + c.lettre + "] " + c.titre + " — " + (cible ? cible.nom : "?") + " (" + distTxt + ")" + etapeTxt;
+        ligne1.className = "quete-titre";
+        ligne1.textContent = cc.titre + " — " + (cible ? cible.nom : "?") + " (" + distTxt + ")" + etapeTxt;
+        ligne1.insertBefore(pastille, ligne1.firstChild);
         item.appendChild(ligne1);
+        var detail = document.createElement("p");
+        detail.className = "quete-detail";
+        detail.textContent = consigneType(cc) + " Récompense : " + cc.xp + " XP, " + cc.florins + " florins.";
+        item.appendChild(detail);
         com.appendChild(item);
       })(etat.actives[i]);
     }
     com.appendChild(boutonBloc("Chercher des commissions", "btn-secondaire", function () { generer(true); setTimeout(majJournal, 1500); }));
     corps.appendChild(com);
+
+    // ----- Quêtes accomplies (historique) -----
+    var acc = blocDeplie("🏆 Accomplies (" + etat.historique.length + ")", false, "quetes-accomplies");
+    if (!etat.historique.length) {
+      var vide = document.createElement("p");
+      vide.className = "historique-vide";
+      vide.textContent = "Le registre de la Guilde est encore vierge : toute première commission y laissera une trace.";
+      acc.appendChild(vide);
+    }
+    for (var h = etat.historique.length - 1; h >= 0 && h >= etat.historique.length - 30; h--) {
+      var entree = etat.historique[h];
+      var itemH = document.createElement("div");
+      itemH.className = "quete";
+      var ligneH = document.createElement("p");
+      ligneH.className = "quete-titre";
+      ligneH.textContent = entree.titre;
+      var etatH = document.createElement("span");
+      etatH.className = "quete-etat fini";
+      etatH.textContent = "✓";
+      ligneH.insertBefore(etatH, ligneH.firstChild);
+      itemH.appendChild(ligneH);
+      var gains = document.createElement("p");
+      gains.className = "quete-recompense";
+      gains.textContent = "+" + entree.xp + " XP, +" + entree.florins + " florins";
+      itemH.appendChild(gains);
+      acc.appendChild(itemH);
+    }
+    corps.appendChild(acc);
+  }
+
+  // ------------------------------------------------------------------
+  // Légende de la carte
+  // ------------------------------------------------------------------
+  function ouvrirLegende() {
+    var corps = $("corps-legende");
+    corps.textContent = "";
+    var couleurs = (Core && typeof Core.couleurs === "function") ? Core.couleurs() : {};
+
+    // Marqueurs de la Guilde
+    var marqueurs = blocDeplie("◆ Marqueurs de la Guilde", true, "leg-marqueurs");
+    var descriptions = {
+      reperage: "Repérage de terrain : à valider en arrivant sur place",
+      grimoire: "Grimoire de chiffres : sudoku à remplir",
+      messageChiffre: "Message chiffré : énigme à déchiffrer",
+      croquis: "Croquis sur le vif : photo + tracé au doigt",
+      carteDechiree: "Carte déchirée : puzzle à reconstituer",
+      itineraire: "Itinéraire de l'arpenteur : étapes à suivre"
+    };
+    for (var type in TITRES_TYPES) {
+      marqueurs.appendChild(ligneLegendePastille(TITRES_TYPES[type].lettre, "", titreCommission(type, parametresType(type, 0), 0).replace(/ \(.*\)$/, ""), descriptions[type]));
+    }
+    marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
+    marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre"));
+    corps.appendChild(marqueurs);
+
+    // Terrains
+    var terrains = blocDeplie("◆ Terrains de la carte", false, "leg-terrains");
+    terrains.appendChild(ligneLegendeCouleur(couleurs.foret || "#8A9A5B", "Forêts et bois", "vert mousse"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.herbe || "#A9B26A", "Prairies et herbes", "vert clair"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.parc || "#A3B06B", "Parcs et cimetières", "vert tendre"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.ferme || "#D8C68F", "Terres agricoles", "blé"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.residentiel || "#EAE0C8", "Zones bâties", "parchemin soutenu"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.batiment || "#D9C7A9", "Bâtiments", "visibles de près"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.eau || "#7FA8C9", "Eau", "rivières, lacs, mers"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.route || "#C08A3E", "Rues et chemins", "tirets : sentiers"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.routeMajeure || "#8A5A2B", "Grandes routes", "jaune sombre"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.autoroute || "#7A4218", "Autoroutes", "brun profond"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.rail || "#8A7A5B", "Voies ferrées", "tirets réguliers"));
+    terrains.appendChild(ligneLegendeCouleur(couleurs.accent || "#A03027", "Frontières", "tirets vermillon"));
+    corps.appendChild(terrains);
+
+    // Brouillard et encre
+    var brouillard = blocDeplie("◆ Papier vierge et encre", false, "leg-brouillard");
+    brouillard.appendChild(ligneLegendeCouleur(couleurs.papierVierge || "#EFE6D0", "Papier vierge", "terres non encore arpentées"));
+    brouillard.appendChild(ligneLegendeCouleur(couleurs.papier || "#F3EAD8", "Papier cartographié", "révélé en marchant (120 m autour de toi)"));
+    brouillard.appendChild(texteBloc("Marcher pose l'encre : chaque feuille de papier vierge traversée rejoint ta carte. Les marqueurs de la Guilde restent visibles même sur le papier vierge."));
+    corps.appendChild(brouillard);
+
+    // Rangs
+    var rangs = blocDeplie("◆ Rangs de la Guilde", false, "leg-rangs");
+    var titres = Core.TITRES();
+    for (var r = 0; r < titres.length; r++) {
+      rangs.appendChild(ligneLegendePastille(String(r), "", titres[r].titre, "à partir de " + titres[r].xp + " XP"));
+    }
+    rangs.appendChild(texteBloc("Ton rang fixe la difficulté des commissions : palier 1 pour Apprenti, jusqu'au palier 4 pour Cartographe et au-delà. L'itinéraire paie double."));
+    corps.appendChild(rangs);
+
+    afficherVolet("volet-legende");
+  }
+
+  function ouvrirJournal() {
+    majJournal();
+    afficherVolet("volet-journal");
   }
 
   function texteBloc(t) {
@@ -896,11 +1074,6 @@ window.Commissions = (function () {
     b.textContent = t;
     b.addEventListener("click", action);
     return b;
-  }
-
-  function ouvrirJournal() {
-    majJournal();
-    afficherVolet("volet-journal");
   }
 
   // ------------------------------------------------------------------
@@ -920,6 +1093,7 @@ window.Commissions = (function () {
       etat.rendezVous = lu.rendezVous || null;
       etat.chapitreSurPlace = !!lu.chapitreSurPlace;
       etat.itineraire = lu.itineraire || null;
+      etat.historique = lu.historique || [];
     }
 
     $("btn-journal").addEventListener("click", ouvrirJournal);
@@ -927,6 +1101,7 @@ window.Commissions = (function () {
       generer(true);
       ouvrirJournal();
     });
+    $("btn-legende").addEventListener("click", ouvrirLegende);
     $("voile").addEventListener("click", fermerVolets);
     var fermers = document.querySelectorAll("[data-fermer]");
     for (var i = 0; i < fermers.length; i++) {
@@ -951,6 +1126,7 @@ window.Commissions = (function () {
     },
     majMarqueurs: majMarqueurs,
     ouvrirJournal: ouvrirJournal,
+    ouvrirLegende: ouvrirLegende,
     _test: {
       lireLettre: lireLettre,
       organiserMission: organiserMission,

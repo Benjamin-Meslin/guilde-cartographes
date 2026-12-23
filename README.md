@@ -42,15 +42,34 @@ puis ouvrir http://localhost:8000 (ou `npx serve .` si Node est installé). Inte
 
 Astuce test : dans les outils de dev du navigateur, « Sensors > Location » permet de simuler des positions GPS pour voir les commissions s'activer en marchant virtuellement.
 
+## Installer sur téléphone (PWA)
+
+L'app est une PWA complète (manifest, icônes 192/512/maskable, service worker) : une fois le site publié en HTTPS (GitHub Pages par exemple), elle s'installe en deux gestes, sans passer par un magasin d'applications.
+
+- **Android (Chrome)** : ouvrir le site, menu ⋮ puis « Installer l'app » (ou « Ajouter à l'écran d'accueil »). L'app s'ouvre en plein écran, sans barre d'adresse, avec son icône de rose des vents.
+- **iPhone/iPad (Safari)** : ouvrir le site, bouton Partager (carré avec flèche), puis « Sur l'écran d'accueil ». C'est la seule voie sur iOS : Apple ne permet pas d'installer une app hors App Store, la PWA écran d'accueil en est l'équivalent officiel.
+- **Ordinateur (Chrome/Edge)** : icône d'installation dans la barre d'adresse.
+
+En mode installé, le service worker sert la coquille même hors connexion (les tuiles et requêtes Overpass exigent le réseau).
+
+## En faire un APK Android
+
+L'APK n'est pas nécessaire pour jouer (la PWA suffit), mais si une version Play Store ou un APK signé est voulu : le site étant en HTTPS, l'app est directement éligible à une Trusted Web Activity.
+
+- **PWABuilder** (pwabuilder.com) : donner l'URL du site publié, télécharger le « Android package », un projet Android Studio complet avec l'APK signé générable. Signature à faire soi-même avant publication.
+- **Bubblewrap** (Google) : `npm i -g @bubblewrap/cli && bubblewrap init --manifest https://.../manifest.webmanifest && bubblewrap build`. Exige le JDK et Android SDK.
+- **Play Store** : publier le package généré (compte développeur Google à 25 USD, vérification de propriété du site via Digital Asset Links).
+- **iOS** : pas d'APK possible ; la PWA écran d'accueil est la voie officielle, une version App Store exigerait un compte développeur Apple (99 USD/an) et un conteneur natif (WKWebView), ce qui n'apporte rien au jeu pour l'instant.
+
 ## Structure
 
-- `index.html` : coquille de l'app (HUD, outils, volets : journal, lettres, commissions, mini-jeux)
-- `style.css` : charte parchemin complète (HUD, volets, PNJ, sudoku, puzzle, croquis)
+- `index.html` : coquille de l'app (HUD, outils, volets : quêtes, légende, lettres, commissions, mini-jeux)
+- `style.css` : charte parchemin complète (HUD, volets, PNJ, menu quêtes, légende, sudoku, puzzle, croquis)
 - `histoire.js` : contenu narratif (PNJ, chapitres, énigmes, catégories OSM)
 - `mini-jeux.js` : les quatre mini-jeux jouables (sudoku généré unique, puzzle procédural, énigmes, croquis avec score de ressemblance)
-- `commissions.js` : moteur (Overpass, génération des 3 commissions, proximité, journal, histoire chapitre par chapitre, marqueurs)
+- `commissions.js` : moteur (Overpass, génération des 3 commissions, proximité, menu des quêtes avec historique, légende, histoire chapitre par chapitre, marqueurs)
 - `script.js` : cur (carte MapLibre parchemin, brouillard-papier, GPS, HUD, persistance, API Core)
-- `manifest.webmanifest` + `sw.js` + `icon.svg` : PWA installable
+- `manifest.webmanifest` + `sw.js` + `icon.svg` + `icon-192.png` + `icon-512.png` + `icon-maskable-512.png` : PWA installable (Android, iOS, bureau)
 
 ## Publier sur GitHub Pages
 
@@ -58,7 +77,7 @@ Astuce test : dans les outils de dev du navigateur, « Sensors > Location » per
 cd ~\Documents\guilde-cartographes
 git init
 git add .
-git commit -m "v0.1 : histoire de la Guilde, 6 commissions, PNJ, moteur POI Overpass, XP et florins"
+git commit -m "v0.2 : menu des quêtes, légende, PWA installable téléphone (icônes PNG, meta iOS)"
 git branch -M main
 git remote add origin https://github.com/Benjamin-Meslin/guilde-cartographes.git
 git push -u origin main
@@ -70,9 +89,10 @@ Puis sur GitHub : Settings > Pages > Source : Deploy from a branch > `main` / ro
 
 - **v0 (fait)** : socle exploration (brouillard-papier persistant, GPS, HUD de guilde, PWA)
 - **v0.1 (fait)** : histoire en 7 chapitres avec PNJ caractérisés, 6 commissions, POI Overpass, journal, XP et florins
-- **v0.2** : boutique de Capucine (lanterne, encre fine, fragments, longue-vue), fragments qui révèlent des zones, prime hebdomadaire
-- **v0.3** : charte finalisée (symboles de guilde, ornements, habillage complet des marqueurs)
-- **v1** : mode en ligne (comptes, groupes d'amis, échange de fragments par rencontre)
+- **v0.2 (fait)** : menu des quêtes (principale/secondaires/accomplies avec historique), légende dépliante de la carte, PWA installable sur téléphone (icônes PNG 192/512/maskable, meta iOS), PWA vers APK documenté
+- **v0.3** : boutique de Capucine (lanterne, encre fine, fragments, longue-vue), fragments qui révèlent des zones, prime hebdomadaire
+- **v0.4** : charte finalisée (symboles de guilde, ornements, habillage complet des marqueurs)
+- **v1** : mode en ligne (comptes, groupes d'amis, échange de fragments par rencontre), package APK si demandé
 
 ## Attributions
 
