@@ -89,7 +89,7 @@ window.HISTOIRE = (function () {
       xp: 20,
       florins: 15,
       requisRang: 0,
-      lettre: "Arpenteur,\n\nLa Guilde vous ouvre ses portes, et le monde vous ouvre le sien. La coutume veut qu'un apprenti confirme son premier repère de terrain : trouvez un banc public et allez vous asseoir dessus comme si le monde entier vous regardait.\n\nQuand la Guilde saura que vous savez marcher, elle saura que vous saurez cartographier.\n\nAu registre,\nMaître Aurel Vasseur, Grand Maître de la Guilde des Cartographes",
+      lettre: "Arpenteur,\n\nLa Guilde vous ouvre ses portes, et le monde vous ouvre la sienne. La coutume veut qu'un apprenti confirme son premier repère de terrain : trouvez un banc public et allez vous asseoir dessus comme si le monde entier vous regardait.\n\nQuand la Guilde saura que vous savez marcher, elle saura que vous saurez cartographier.\n\nAu registre,\nMaître Aurel Vasseur, Grand Maître de la Guilde des Cartographes",
       surPlace: "Voici votre premier repère. Confirmez-le, et le registre portera votre nom.",
       succes: "Net, propre, précis. Retournez au journal : une missive vous attend.",
       consigne: "Rejoins le repère indiqué sur la carte (banc public). L'arrivée sur place confirme le repère."
