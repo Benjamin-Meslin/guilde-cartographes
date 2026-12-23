@@ -42,6 +42,10 @@
       commissions: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] }
+      },
+      itineraire: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
       }
     },
     layers: [
@@ -114,6 +118,11 @@
         paint: { "fill-color": ENC.papierVierge, "fill-opacity": 1 } },
       { id: "brouillard-traits", type: "line", source: "brouillard",
         paint: { "line-color": ENC.viergeTrait, "line-width": 0.6 } },
+
+      // ---------- Itinéraire de la Guilde : tirets de pirate, visibles même sur le papier vierge ----------
+      { id: "itineraire", type: "line", source: "itineraire",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ENC.accent, "line-width": 2.6, "line-dasharray": [1, 1], "line-opacity": 0.9 } },
 
       // ---------- Marqueurs de la Guilde (au-dessus du papier vierge) ----------
       { id: "marqueurs-commission", type: "circle", source: "commissions",
@@ -447,6 +456,9 @@
     marqueur = new maplibregl.Marker({ element: elJoueur })
       .setLngLat([2.4, 46.5])
       .addTo(carte);
+
+    // Boussole de guilde : la rose des vents, remise au nord d'un appui
+    carte.addControl(new maplibregl.NavigationControl({ showZoom: false, showCompass: true, visualizePitch: false }), "bottom-left");
 
     carte.on("moveend", function () {
       majBrouillard();

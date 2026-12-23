@@ -529,6 +529,36 @@ html, body {
 
 .historique-vide { font-size: 13px; color: var(--encre-claire); font-style: italic; }
 
+/* ---------- Boussole de guilde (contrôle MapLibre) ---------- */
+.maplibregl-ctrl-bottom-left {
+  bottom: 34px;
+  left: 8px;
+}
+
+.maplibregl-ctrl-group {
+  background: var(--papier);
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+  box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.25);
+}
+
+.maplibregl-ctrl-group button {
+  width: 34px;
+  height: 34px;
+  background: var(--papier);
+}
+
+.maplibregl-ctrl-group button:hover { background: var(--papier-fonce); }
+
+.maplibregl-ctrl-compass .maplibregl-ctrl-compass-arrow {
+  width: 22px;
+  height: 22px;
+  margin: 6px;
+  background-image: url("icon.svg");
+  background-size: 22px 22px;
+  background-position: center;
+}
+
 /* ---------- Téléphone ---------- */
 @media (max-width: 600px) {
   #hud {
@@ -542,4 +572,5 @@ html, body {
   #barre-outils { bottom: 34px; right: 8px; }
   #barre-outils button { font-size: 12px; padding: 7px 10px; }
   .volet { padding: 14px 14px 16px; }
+  .maplibregl-ctrl-bottom-left { bottom: 52px; }
 }

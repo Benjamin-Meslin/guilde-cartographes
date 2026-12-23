@@ -31,6 +31,8 @@ window.Commissions = (function () {
   var generationEnCours = false;
   var dernierePosGeneration = null;
   var messageGeneration = null;
+  var messageItineraire = null;
+  var trace = null; // { ref: id de commission ou "histoire", lat, lon, nom }
 
   // ------------------------------------------------------------------
   // Utilitaires
@@ -145,6 +147,89 @@ window.Commissions = (function () {
       if (d < dMin) { dMin = d; meilleur = pool[i]; }
     }
     return meilleur;
+  }
+
+  // ------------------------------------------------------------------
+  // Itinéraires : chemin réel (OSRM piéton + secours), tirets de pirate
+  // ------------------------------------------------------------------
+  var SERVEURS_ITINERAIRE = [
+    "https://routing.openstreetmap.de/routed-foot/route/v1/foot/",
+    "https://router.project-osrm.org/route/v1/driving/"
+  ];
+
+  function itineraireOSRM(de, vers) {
+    var coords = de[0].toFixed(6) + "," + de[1].toFixed(6) + ";" + vers.lon.toFixed(6) + "," + vers.lat.toFixed(6);
+    var requete = function (base) {
+      return fetch(base + coords + "?overview=full&geometries=geojson").then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      });
+    };
+    var suite = Promise.reject(new Error("Aucun serveur essayé"));
+    for (var s = 0; s < SERVEURS_ITINERAIRE.length; s++) {
+      (function (base) {
+        suite = suite.catch(function () { return requete(base); });
+      })(SERVEURS_ITINERAIRE[s]);
+    }
+    return suite.then(function (data) {
+      if (!data.routes || !data.routes.length || !data.routes[0].geometry) {
+        throw new Error("Chemin introuvable");
+      }
+      return { coordinates: data.routes[0].geometry.coordinates, distance: data.routes[0].distance };
+    });
+  }
+
+  function dessinerItineraire(coordinates) {
+    var carte = Core.carte();
+    if (!carte || !carte.getSource("itineraire")) return false;
+    carte.getSource("itineraire").setData({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "LineString", coordinates: coordinates }
+    });
+    return true;
+  }
+
+  function effacerItineraire() {
+    trace = null;
+    var carte = Core.carte();
+    if (carte && carte.getSource("itineraire")) {
+      carte.getSource("itineraire").setData({ type: "FeatureCollection", features: [] });
+    }
+  }
+
+  function tracerItineraire(ref, cible) {
+    if (!cible) return Promise.resolve();
+    if (trace && trace.ref === ref && trace.lat === cible.lat && trace.lon === cible.lon) {
+      effacerItineraire();
+      messageItineraire = "Itinéraire effacé de la carte.";
+      Core.statut(messageItineraire);
+      return Promise.resolve();
+    }
+    var p = Core.position();
+    if (!p) {
+      messageItineraire = "Position inconnue : la Guilde ne peut tracer d'itinéraire. Active la localisation.";
+      Core.statut(messageItineraire);
+      return Promise.resolve();
+    }
+    trace = { ref: ref, lat: cible.lat, lon: cible.lon, nom: cible.nom || "la destination" };
+    messageItineraire = "La Guilde trace l'itinéraire vers " + trace.nom + "...";
+    Core.statut(messageItineraire);
+    return itineraireOSRM(p, cible)
+      .then(function (route) {
+        if (!trace || trace.ref !== ref) return; // une autre destination a été demandée entre-temps
+        dessinerItineraire(route.coordinates);
+        messageItineraire = "Itinéraire tracé vers " + trace.nom + " : " + versChaine(route.distance) + ".";
+        Core.statut(messageItineraire);
+      })
+      .catch(function () {
+        if (!trace || trace.ref !== ref) return;
+        // dernier recours : la ligne à vol d'oiseau, comme sur les cartes de pirates
+        dessinerItineraire([[p[0], p[1]], [cible.lon, cible.lat]]);
+        var d = Core.distanceMetres(p[1], p[0], cible.lat, cible.lon);
+        messageItineraire = "Chemin introuvable : cap à vol d'oiseau, " + versChaine(d) + " vers " + trace.nom + ".";
+        Core.statut(messageItineraire);
+      });
   }
 
   // ------------------------------------------------------------------
@@ -408,6 +493,7 @@ window.Commissions = (function () {
             Core.statut("Étape " + c.etape + "/" + c.etapes.length + " validée. Encre sèche, cap sur la suivante.");
             Core.sauver();
             majMarqueurs();
+            if (trace && trace.ref === c.id) tracerItineraire(c.id, c.etapes[c.etape]);
           }
           changements = true;
         }
@@ -439,6 +525,7 @@ window.Commissions = (function () {
             Core.statut("Étape " + (it.etape + 1) + "/" + it.etapes.length + " des pas de Théodore validée.");
             Core.sauver();
             majMarqueurs();
+            if (trace && trace.ref === "histoire") tracerItineraire("histoire", it.etapes[it.etape]);
           }
           changements = true;
         }
@@ -568,6 +655,10 @@ window.Commissions = (function () {
   function terminerCommission(c, score) {
     var index = etat.actives.indexOf(c);
     if (index !== -1) etat.actives.splice(index, 1);
+    if (trace && trace.ref === c.id) {
+      effacerItineraire();
+      messageItineraire = "Destination atteinte : itinéraire effacé de la carte.";
+    }
     etat.faites++;
     var pnj = H.PNJ[c.pnj];
     Core.ajouterXp(c.xp);
@@ -833,6 +924,10 @@ window.Commissions = (function () {
 
   function terminerChapitre(ch, score) {
     var pnj = H.PNJ[ch.pnj];
+    if (trace && trace.ref === "histoire") {
+      effacerItineraire();
+      messageItineraire = "Destination atteinte : itinéraire effacé de la carte.";
+    }
     Core.ajouterXp(ch.xp);
     Core.ajouterFlorins(ch.florins);
     consigner("Chapitre " + ch.id + " : " + ch.titre, ch.xp, ch.florins);
@@ -949,12 +1044,22 @@ window.Commissions = (function () {
         } else if (ch.type === "itineraire" && etat.itineraire) {
           quete.appendChild(texteBloc("Étape " + (etat.itineraire.etape + 1) + "/" + etat.itineraire.etapes.length + " : " + etat.itineraire.etapes[etat.itineraire.etape].nom + " (" + versChaine(distanceVers(etat.itineraire.etapes[etat.itineraire.etape])) + ")"));
           quete.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
+          quete.appendChild(boutonBloc(trace && trace.ref === "histoire" ? "🧭 Effacer l'itinéraire" : "🧭 Tracer l'itinéraire", "btn-secondaire", function () {
+            var attente = tracerItineraire("histoire", etat.itineraire.etapes[etat.itineraire.etape]);
+            majJournal();
+            attente.then(function () { majJournal(); });
+          }));
         } else if (etat.chapitreSurPlace) {
           quete.appendChild(texteBloc("Tu es sur place : le dialogue t'attend."));
           quete.appendChild(boutonBloc("Ouvrir le dialogue", "btn-principal", function () { ouvrirDialogueHistoire(); }));
         } else if (etat.rendezVous) {
           quete.appendChild(texteBloc("Rendez-vous : " + etat.rendezVous.nom + " (" + versChaine(distanceVers(etat.rendezVous)) + ")"));
           quete.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
+          quete.appendChild(boutonBloc(trace && trace.ref === "histoire" ? "🧭 Effacer l'itinéraire" : "🧭 Tracer l'itinéraire", "btn-secondaire", function () {
+            var attente = tracerItineraire("histoire", etat.rendezVous);
+            majJournal();
+            attente.then(function () { majJournal(); });
+          }));
         } else {
           quete.appendChild(texteBloc(ch.consigne));
           quete.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
@@ -976,6 +1081,12 @@ window.Commissions = (function () {
     }
     if (!courant) {
       hist.appendChild(texteBloc("L'Atlas aux pages manquantes est une histoire finie. Le monde, lui, reste à cartographier : les commissions continuent."));
+    }
+    if (trace && trace.ref === "histoire" && messageItineraire) {
+      var msgHist = document.createElement("p");
+      msgHist.className = "quete-detail";
+      msgHist.textContent = messageItineraire;
+      hist.appendChild(msgHist);
     }
     corps.appendChild(hist);
 
@@ -1004,6 +1115,18 @@ window.Commissions = (function () {
         detail.className = "quete-detail";
         detail.textContent = consigneType(cc) + " Récompense : " + cc.xp + " XP, " + cc.florins + " florins.";
         item.appendChild(detail);
+        var actions = document.createElement("div");
+        actions.className = "mini-jeu-actions";
+        actions.appendChild(boutonBloc(
+          trace && trace.ref === cc.id ? "🧭 Effacer l'itinéraire" : "🧭 Tracer l'itinéraire",
+          "btn-secondaire",
+          function () {
+            var attente = tracerItineraire(cc.id, cibleCommission(cc));
+            majJournal();
+            attente.then(function () { majJournal(); });
+          }
+        ));
+        item.appendChild(actions);
         com.appendChild(item);
       })(etat.actives[i]);
     }
@@ -1012,6 +1135,12 @@ window.Commissions = (function () {
       msg.className = "quete-detail";
       msg.textContent = messageGeneration;
       com.appendChild(msg);
+    }
+    if (messageItineraire) {
+      var msgI = document.createElement("p");
+      msgI.className = "quete-detail";
+      msgI.textContent = messageItineraire;
+      com.appendChild(msgI);
     }
     var btnChercher = boutonBloc(
       generationEnCours ? "Recherche en cours..." : "Chercher des commissions",
@@ -1078,6 +1207,8 @@ window.Commissions = (function () {
     }
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre"));
+    marqueurs.appendChild(ligneLegendeCouleur(couleurs.accent || "#A03027", "Itinéraire de la Guilde", "petits tirets vermillon vers la destination tracée, visibles même sur le papier vierge"));
+    marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit."));
     corps.appendChild(marqueurs);
 
     // Terrains
@@ -1186,6 +1317,8 @@ window.Commissions = (function () {
     majMarqueurs: majMarqueurs,
     ouvrirJournal: ouvrirJournal,
     ouvrirLegende: ouvrirLegende,
+    tracerItineraire: tracerItineraire,
+    effacerItineraire: effacerItineraire,
     _test: {
       lireLettre: lireLettre,
       organiserMission: organiserMission,
@@ -1194,6 +1327,9 @@ window.Commissions = (function () {
       chapitreCourant: chapitreCourant,
       generer: generer,
       composer: composer,
+      tracerItineraire: tracerItineraire,
+      effacerItineraire: effacerItineraire,
+      trace: function () { return trace; },
       etat: function () { return etat; }
     }
   };

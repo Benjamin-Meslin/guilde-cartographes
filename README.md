@@ -27,6 +27,7 @@ Les chapitres sont jalonnés de rangs (il faut être Compagnon pour le chapitre 
 - **Six commissions** : croquis sur le vif (photo + tracé au doigt, score de ressemblance, seuils 50/70/85 %), repérage de terrain (arrivée sur un POI OSM : banc, fontaine, arbre, point de vue selon palier), itinéraire de l'arpenteur (chaîne d'étapes, paie double), grimoire de chiffres (sudoku 4x4/6x6/9x9 généré), carte déchirée (puzzle), message chiffré (énigmes).
 - **Économie** : XP par palier 10/25/50/100, florins 10/20/35/60 (double pour les itinéraires). Le fournisseur vendra lanterne (25 fl), encre fine (15 fl), fragments de carte (40-80 fl), longue-vue (200 fl), sceaux.
 - **Fragments de carte** : révéleront des zones non arpentées ; le mode en ligne à terme n'autorisera l'échange que de fragments découverts ou achetés soi-même.
+- **Itinéraires de la Guilde** : depuis le journal, chaque commission et chaque rendez-vous de l'histoire peut recevoir un itinéraire, tracé en petits tirets vermillon comme sur une carte de pirates, visible même sur le papier vierge. Le chemin réel vient d'OSRM (profil piéton, serveur de secours), la ligne à vol d'oiseau en dernier recours. Une boussole (rose des vents) vit en bas à gauche de la carte.
 - **Noms réels conservés**, habillage parchemin : papier `#F3EAD8`, encre `#2E2618`, accent vermillon `#A03027`. Typographie Cinzel + Cormorant.
 
 ## Lancer en local
@@ -91,6 +92,7 @@ Puis sur GitHub : Settings > Pages > Source : Deploy from a branch > `main` / ro
 - **v0.1 (fait)** : histoire en 7 chapitres avec PNJ caractérisés, 6 commissions, POI Overpass, journal, XP et florins
 - **v0.2 (fait)** : menu des quêtes (principale/secondaires/accomplies avec historique), légende dépliante de la carte, PWA installable sur téléphone (icônes PNG 192/512/maskable, meta iOS), PWA vers APK documenté
 - **v0.2.1 (fait)** : recherche de commissions visible dans le journal (état en cours, bouton désactivé, message de résultat), serveur Overpass de secours, destinations des commissions pré-cartographiées même hors territoire découvert (encre de la Guilde, sans XP)
+- **v0.2.2 (fait)** : itinéraires en petits tirets vers commissions et rendez-vous de l'histoire (OSRM piéton + secours, ligne à vol d'oiseau en dernier recours, visible même sur papier vierge), boussole de guilde (rose des vents, remise au nord)
 - **v0.3** : boutique de Capucine (lanterne, encre fine, fragments, longue-vue), fragments qui révèlent des zones, prime hebdomadaire
 - **v0.4** : charte finalisée (symboles de guilde, ornements, habillage complet des marqueurs)
 - **v1** : mode en ligne (comptes, groupes d'amis, échange de fragments par rencontre), package APK si demandé
