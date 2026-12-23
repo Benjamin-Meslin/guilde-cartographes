@@ -149,6 +149,28 @@ html, body {
   box-shadow: 0 0 0 2px var(--encre), 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
+/* Flèche de regard (vue subjective) : pointe dans le sens où l'on regarde */
+.marqueur-joueur-fleche {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  width: 0;
+  height: 0;
+  margin-left: -7px;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 14px solid var(--encre);
+  transform-origin: 50% 12px; /* le pivot reste sur le point du joueur */
+  transition: transform 0.2s ease-out;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+
+#barre-outils button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--papier);
+}
+
 /* ---------- Volets (overlays) ---------- */
 .cache { display: none !important; }
 

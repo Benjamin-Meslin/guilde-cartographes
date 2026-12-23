@@ -3,6 +3,8 @@
  * monde partagé), chapitres de l'histoire principale, PNJ, journal, marqueurs.
  * v0.2.3 : fresque urbaine (graffiti sans marqueur, privilégiée en ville via Nominatim),
  * sac de l'arpenteur (trophées, revente), troisième miroir Overpass.
+ * v0.2.4 : trouvailles de l'Atlas (gemmes et reliques uniques semées par le terrain),
+ * messages de panne de la Guilde (grève ou sieste des employés).
  */
 "use strict";
 
@@ -27,7 +29,8 @@ window.Commissions = (function () {
     chapitreSurPlace: false,
     itineraire: null,
     historique: [],
-    inventaire: []
+    inventaire: [],
+    trouvailles: { graine: 0, ramassees: [] }
   };
 
   var derniereGeneration = 0;
@@ -44,6 +47,15 @@ window.Commissions = (function () {
 
   function choisir(tableau) {
     return tableau[Math.floor(Math.random() * tableau.length)];
+  }
+
+  // Quand les serveurs du monde réel lâchent, la Guilde trouve toujours
+  // une excuse : grève ou sieste, tirée au sort.
+  function messagePanne(suite) {
+    return choisir([
+      "Les employés de la Guilde semblent être en grève",
+      "Les employés de la Guilde dorment encore"
+    ]) + " : " + suite;
   }
 
   function distanceVers(poi) {
@@ -316,6 +328,100 @@ window.Commissions = (function () {
     graffiti: { nom: "Pochoir d'artiste", emoji: "🎨", valeur: 15 }
   };
 
+  // ------------------------------------------------------------------
+  // Trouvailles de l'Atlas : gemmes et reliques uniques semées sur le
+  // terrain. Chaque pièce n'existe qu'en un exemplaire par arpenteur ;
+  // elles n'apparaissent sur la carte que sur les terres déjà
+  // cartographiées (le brouillard-papier les cache), et se ramassent à
+  // l'approche. La Guilde les paie cher.
+  // ------------------------------------------------------------------
+  var TROUVAILLES = [
+    { id: "saphir",    nom: "Saphir de Marcheval",     emoji: "💎", lettre: "S", couleur: "#2B4C8C", valeur: 60 },
+    { id: "braise",    nom: "Braise de Théodore",      emoji: "🔴", lettre: "B", couleur: "#9A2436", valeur: 70 },
+    { id: "emeraude",  nom: "Émeraude d'Ysolt",        emoji: "🟢", lettre: "E", couleur: "#1E7A3C", valeur: 80 },
+    { id: "ambre",     nom: "Larme d'ambre d'Anselme", emoji: "🟠", lettre: "L", couleur: "#B5721A", valeur: 55 },
+    { id: "opale",     nom: "Opale d'Aurel",           emoji: "⚪", lettre: "O", couleur: "#9C93B8", valeur: 90 },
+    { id: "topaze",    nom: "Topaze de Capucine",      emoji: "🟡", lettre: "T", couleur: "#8A6A1E", valeur: 65 },
+    { id: "scarabee",  nom: "Scarabée d'argent",       emoji: "🪲", lettre: "X", couleur: "#5E5E68", valeur: 100 },
+    { id: "solitaire", nom: "Solitaire de la Guilde",  emoji: "💠", lettre: "J", couleur: "#3E6E8C", valeur: 120 }
+  ];
+  var TROUVAILLE_DLAT = 0.004; // ~444 m nord-sud
+  var TROUVAILLE_DLON = 0.006; // ~460 m est-ouest aux latitudes de France
+  var TROUVAILLE_RAYON_M = 30;
+  var DENSITE_TROUVAILLES = 6; // une cellule sur six, en moyenne
+
+  function hashTrouvaille(iLat, iLon, graine) {
+    var s = iLat + "|" + iLon + "|" + graine;
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+      h = h ^ s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  // La trouvaille d'une cellule de la grille, ou null. Déterministe :
+  // même graine, même terrain ; la graine, propre à chaque arpenteur,
+  // empêche de lire la carte du monde à l'avance.
+  function trouvailleCellule(iLat, iLon) {
+    if (!etat.trouvailles || !etat.trouvailles.graine) return null;
+    var h = hashTrouvaille(iLat, iLon, etat.trouvailles.graine);
+    if (h % DENSITE_TROUVAILLES !== 0) return null;
+    var type = TROUVAILLES[(h >>> 8) % TROUVAILLES.length];
+    if (etat.trouvailles.ramassees.indexOf(type.id) !== -1) return null; // collection déjà complète pour ce type
+    var lat = (iLat + 0.1 + ((h >>> 16) % 100) / 125) * TROUVAILLE_DLAT;
+    var lon = (iLon + 0.1 + ((h >>> 24) % 100) / 125) * TROUVAILLE_DLON;
+    return { type: type, lat: lat, lon: lon };
+  }
+
+  function majTrouvailles() {
+    var carte = Core.carte();
+    if (!carte || !carte.getSource("trouvailles")) return;
+    var b = carte.getBounds();
+    var features = [];
+    var latMin = Math.floor(b.getSouth() / TROUVAILLE_DLAT) - 1;
+    var latMax = Math.ceil(b.getNorth() / TROUVAILLE_DLAT) + 1;
+    var lonMin = Math.floor(b.getWest() / TROUVAILLE_DLON) - 1;
+    var lonMax = Math.ceil(b.getEast() / TROUVAILLE_DLON) + 1;
+    if (latMax - latMin > 400 || lonMax - lonMin > 400) return; // dézoomé : on épargne le téléphone
+    for (var i = latMin; i <= latMax; i++) {
+      for (var j = lonMin; j <= lonMax; j++) {
+        var t = trouvailleCellule(i, j);
+        if (!t) continue;
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [t.lon, t.lat] },
+          properties: { lettre: t.type.lettre, couleur: t.type.couleur, titre: t.type.nom }
+        });
+      }
+    }
+    carte.getSource("trouvailles").setData({ type: "FeatureCollection", features: features });
+  }
+
+  function ramasserTrouvailles(lat, lon) {
+    var i0 = Math.round(lat / TROUVAILLE_DLAT);
+    var j0 = Math.round(lon / TROUVAILLE_DLON);
+    var prise = false;
+    for (var di = -1; di <= 1; di++) {
+      for (var dj = -1; dj <= 1; dj++) {
+        var t = trouvailleCellule(i0 + di, j0 + dj);
+        if (!t) continue;
+        if (Core.distanceMetres(lat, lon, t.lat, t.lon) > TROUVAILLE_RAYON_M) continue;
+        etat.trouvailles.ramassees.push(t.type.id);
+        etat.inventaire.push({ nom: t.type.nom, emoji: t.type.emoji, valeur: t.type.valeur, quand: Date.now(), trouvaille: true });
+        Core.statut("Trouvaille ! " + t.type.nom + " " + t.type.emoji + " rejoint ton sac : pièce unique, la Guilde la paie " + t.type.valeur + " fl.");
+        prise = true;
+      }
+    }
+    if (prise) {
+      Core.sauver();
+      majTrouvailles();
+      if ($("volet-inventaire") && !$("volet-inventaire").classList.contains("cache")) majInventaire();
+      if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+    }
+    return prise;
+  }
+
   function titreCommission(type, params, palier) {
     switch (type) {
       case "reperage": return "Repérage : " + H.CATEGORIES[params.cat].libelle;
@@ -360,7 +466,7 @@ window.Commissions = (function () {
     })
       .catch(function () {
         generationEnCours = false;
-        messageGeneration = "Overpass injoignable : les commissions attendront un peu. Vérifie ta connexion et réessaie.";
+        messageGeneration = messagePanne("les commissions attendront un peu, retente dans un instant.");
         Core.statut(messageGeneration);
       });
   }
@@ -505,6 +611,7 @@ window.Commissions = (function () {
       if (Core.majBrouillard) Core.majBrouillard();
     }
     carte.getSource("commissions").setData({ type: "FeatureCollection", features: features });
+    majTrouvailles();
   }
 
   function rendezVousActif() {
@@ -597,12 +704,17 @@ window.Commissions = (function () {
         }
       }
     }
+    // trouvailles de l'Atlas (ramassage à l'approche, en dernier pour que
+    // le message de trouvaille reste affiché)
+    if (ramasserTrouvailles(lat, lon)) changements = true;
+
     if (changements && $("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
   }
 
   function surMoveend() {
     var p = Core.position();
     if (!p) return;
+    majTrouvailles(); // les trouvailles suivent la fenêtre de la carte
     if (etat.actives.length >= NB_MAX_ACTIVES) return;
     if (dernierePosGeneration) {
       var d = Core.distanceMetres(p[1], p[0], dernierePosGeneration[1], dernierePosGeneration[0]);
@@ -812,7 +924,7 @@ window.Commissions = (function () {
           majJournal();
         })
         .catch(function () {
-          Core.statut("Overpass injoignable : le repère attendra un meilleur moment.");
+          Core.statut(messagePanne("le repère attendra un meilleur moment."));
         });
       return;
     }
@@ -841,7 +953,7 @@ window.Commissions = (function () {
           majJournal();
         })
         .catch(function () {
-          Core.statut("Overpass injoignable : l'itinéraire attendra.");
+          Core.statut(messagePanne("l'itinéraire attendra."));
         });
       return;
     }
@@ -1053,6 +1165,14 @@ window.Commissions = (function () {
     var texte = document.createElement("span");
     texte.innerHTML = "<strong>" + libelle + "</strong>" + (note ? " · <span class=\"leg-libelle\">" + note + "</span>" : "");
     ligne.appendChild(texte);
+    return ligne;
+  }
+
+  function ligneLegendeTrouvaille(lettre, couleur, libelle, note) {
+    var ligne = ligneLegendePastille(lettre, "", libelle, note);
+    var pastille = ligne.firstChild;
+    pastille.style.background = couleur;
+    pastille.style.borderColor = "rgba(46,38,24,0.5)";
     return ligne;
   }
 
@@ -1295,10 +1415,19 @@ window.Commissions = (function () {
       marqueurs.appendChild(ligneLegendePastille(TITRES_TYPES[type].lettre, "", titreCommission(type, parametresType(type, 0), 0).replace(/ \(.*\)$/, ""), descriptions[type]));
     }
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
-    marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre"));
-    marqueurs.appendChild(ligneLegendeCouleur(couleurs.accent || "#A03027", "Itinéraire de la Guilde", "petits tirets vermillon vers la destination tracée, visibles même sur le papier vierge"));
-    marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit."));
+    marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; la flèche montre ton regard en vue subjective"));
+    marqueurs.appendChild(ligneLegendeCouleur(couleurs.trace || "#1A1408", "Itinéraire de la Guilde", "petits tirets d'encre noire vers la destination tracée, visibles même sur le papier vierge"));
+    marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit. Le bouton « 🧭 Regard » allume la vue subjective : la carte tourne dans le sens où tu regardes."));
     corps.appendChild(marqueurs);
+
+    // Trouvailles de l'Atlas
+    var trouve = blocDeplie("◆ Trouvailles de l'Atlas", false, "leg-trouvailles");
+    for (var ti = 0; ti < TROUVAILLES.length; ti++) {
+      var tr = TROUVAILLES[ti];
+      trouve.appendChild(ligneLegendeTrouvaille(tr.lettre, tr.couleur, tr.nom, "pièce unique, la Guilde la paie " + tr.valeur + " fl."));
+    }
+    trouve.appendChild(texteBloc("Des gemmes et reliques sont semées sur le territoire, invisibles sur le papier vierge : elles ne se révèlent que sur les terres que tu as déjà cartographiées. Approche-toi pour les ramasser ; chacune n'existe qu'en un exemplaire par arpenteur."));
+    corps.appendChild(trouve);
 
     // Terrains
     var terrains = blocDeplie("◆ Terrains de la carte", false, "leg-terrains");
@@ -1375,7 +1504,7 @@ window.Commissions = (function () {
     if (!ordre.length) {
       var vide = document.createElement("p");
       vide.className = "historique-vide";
-      vide.textContent = "Ton sac est vide. Les commissions payent en XP et en florins, et glissent parfois un trophée dedans.";
+      vide.textContent = "Ton sac est vide. Les commissions payent en XP et en florins et glissent parfois un trophée dedans ; les trouvailles de l'Atlas (gemmes et reliques) s'y glissent aussi, au fil de tes pas sur des terres cartographiées.";
       corps.appendChild(vide);
       return;
     }
@@ -1397,7 +1526,7 @@ window.Commissions = (function () {
         corps.appendChild(ligne);
       })(groupes[ordre[g]]);
     }
-    corps.appendChild(texteBloc("La boutique de Capucine Rey (v0.3) achètera aussi, et les échanges entre arpenteurs attendront le mode en ligne : garde ce qui te plaît."));
+    corps.appendChild(texteBloc("Les trouvailles de l'Atlas sont des pièces uniques : vends-la et elle ne repoussera nulle part. La boutique de Capucine Rey (v0.3) achètera aussi, et les échanges entre arpenteurs attendront le mode en ligne : garde ce qui te plaît."));
   }
 
   function vendreObjet(nom) {
@@ -1437,6 +1566,13 @@ window.Commissions = (function () {
       etat.itineraire = lu.itineraire || null;
       etat.historique = lu.historique || [];
       etat.inventaire = lu.inventaire || [];
+      if (lu.trouvailles && typeof lu.trouvailles.graine === "number") {
+        etat.trouvailles = { graine: lu.trouvailles.graine, ramassees: Array.isArray(lu.trouvailles.ramassees) ? lu.trouvailles.ramassees : [] };
+      }
+    }
+    // La graine des trouvailles, propre à cet arpenteur, naît au premier lancement
+    if (!etat.trouvailles.graine) {
+      etat.trouvailles.graine = 1 + Math.floor(Math.random() * 2147483646);
     }
 
     $("btn-journal").addEventListener("click", ouvrirJournal);
@@ -1484,7 +1620,12 @@ window.Commissions = (function () {
       trace: function () { return trace; },
       etat: function () { return etat; },
       vendreObjet: vendreObjet,
-      estEnVille: estEnVille
+      estEnVille: estEnVille,
+      trouvailles: function () { return TROUVAILLES; },
+      trouvailleCellule: trouvailleCellule,
+      majTrouvailles: majTrouvailles,
+      ramasserTrouvailles: ramasserTrouvailles,
+      messagePanne: messagePanne
     }
   };
 })();

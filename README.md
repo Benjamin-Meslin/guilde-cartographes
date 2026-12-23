@@ -26,9 +26,11 @@ Les chapitres sont jalonnés de rangs (il faut être Compagnon pour le chapitre 
 - **Difficulté liée au joueur** : les commissions secondaires suivent le rang (Apprenti, Compagnon, Arpenteur, Cartographe, Maître cartographe, Grand Maître), la proximité choisit le lieu. 3 commissions actives simultanées, rayon d'action 1,5 km.
 - **Sept commissions** : croquis sur le vif (photo + tracé au doigt, score de ressemblance, seuils 50/70/85 %), repérage de terrain (arrivée sur un POI OSM : banc, fontaine, arbre, point de vue selon palier), itinéraire de l'arpenteur (chaîne d'étapes, paie double), grimoire de chiffres (sudoku 4x4/6x6/9x9 généré), carte déchirée (puzzle), message chiffré (énigmes), fresque urbaine (graffiti : photo + reproduction au doigt, seuils 40/55/70 % ; sans marqueur ni POI, les graffitis n'étant pas référencés dans OSM, elle se joue au moment où l'on en trouve un, et la Guilde ne la propose qu'en ville).
 - **Sac de l'arpenteur** : chaque commission rendue glisse un trophée dans le sac (pochoir d'artiste, plume de cygne, fragment de carte, boussole ébréchée...). La Guilde rachète chaque objet à sa valeur ; la boutique de Capucine (v0.3) en fera plus, et les échanges entre arpenteurs attendent le mode en ligne.
+- **Trouvailles de l'Atlas** : huit gemmes et reliques uniques (saphir de Marcheval, braise de Théodore, émeraude d'Ysolt, larme d'ambre, opale, topaze, scarabée d'argent, solitaire) sont semées aléatoirement sur le territoire, environ une par tranche de terrain. Elles n'apparaissent que sur les terres déjà cartographiées (le papier vierge les cache), se ramassent à l'approche (30 m), et chacune n'existe qu'en un exemplaire par arpenteur. La Guilde les paie cher (55 à 120 florins).
+- **Vue subjective** : le bouton « 🧭 Regard » fait tourner la carte dans le sens où l'on regarde (boussole du téléphone, direction de marche en secours), avec une flèche de regard sur le marqueur du joueur.
 - **Économie** : XP par palier 10/25/50/100, florins 10/20/35/60 (double pour les itinéraires). Le fournisseur vendra lanterne (25 fl), encre fine (15 fl), fragments de carte (40-80 fl), longue-vue (200 fl), sceaux.
 - **Fragments de carte** : révéleront des zones non arpentées ; le mode en ligne à terme n'autorisera l'échange que de fragments découverts ou achetés soi-même.
-- **Itinéraires de la Guilde** : depuis le journal, chaque commission et chaque rendez-vous de l'histoire peut recevoir un itinéraire, tracé en petits tirets vermillon comme sur une carte de pirates, visible même sur le papier vierge. Le chemin réel vient d'OSRM (profil piéton, serveur de secours), la ligne à vol d'oiseau en dernier recours. Une boussole (rose des vents) vit en bas à gauche de la carte.
+- **Itinéraires de la Guilde** : depuis le journal, chaque commission et chaque rendez-vous de l'histoire peut recevoir un itinéraire, tracé en petits tirets d'encre noire comme sur une carte de pirates (elle ne se confond avec aucune route), visible même sur le papier vierge. Le chemin réel vient d'OSRM (profil piéton, serveur de secours), la ligne à vol d'oiseau en dernier recours. Une boussole (rose des vents) vit en bas à gauche de la carte.
 - **Noms réels conservés**, habillage parchemin : papier `#F3EAD8`, encre `#2E2618`, accent vermillon `#A03027`. Typographie Cinzel + Cormorant.
 
 ## Lancer en local
@@ -69,8 +71,8 @@ L'APK n'est pas nécessaire pour jouer (la PWA suffit), mais si une version Play
 - `style.css` : charte parchemin complète (HUD, volets, PNJ, menu quêtes, sac, légende, sudoku, puzzle, croquis)
 - `histoire.js` : contenu narratif (PNJ, chapitres, énigmes, catégories OSM)
 - `mini-jeux.js` : les cinq mini-jeux jouables (sudoku généré unique, puzzle procédural, énigmes, croquis avec score de ressemblance, fresque urbaine sur le même moteur photo + tracé)
-- `commissions.js` : moteur (Overpass, génération des 3 commissions, proximité, menu des quêtes avec historique, sac de l'arpenteur, légende, histoire chapitre par chapitre, marqueurs)
-- `script.js` : cur (carte MapLibre parchemin, brouillard-papier, GPS, HUD, persistance, API Core)
+- `commissions.js` : moteur (Overpass, génération des 3 commissions, proximité, menu des quêtes avec historique, sac de l'arpenteur, trouvailles de l'Atlas, légende, histoire chapitre par chapitre, marqueurs)
+- `script.js` : cur (carte MapLibre parchemin, brouillard-papier, GPS, vue subjective, HUD, persistance, API Core)
 - `manifest.webmanifest` + `sw.js` + `icon.svg` + `icon-192.png` + `icon-512.png` + `icon-maskable-512.png` : PWA installable (Android, iOS, bureau)
 
 ## Publier sur GitHub Pages
@@ -95,6 +97,7 @@ Puis sur GitHub : Settings > Pages > Source : Deploy from a branch > `main` / ro
 - **v0.2.1 (fait)** : recherche de commissions visible dans le journal (état en cours, bouton désactivé, message de résultat), serveur Overpass de secours, destinations des commissions pré-cartographiées même hors territoire découvert (encre de la Guilde, sans XP)
 - **v0.2.2 (fait)** : itinéraires en petits tirets vers commissions et rendez-vous de l'histoire (OSRM piéton + secours, ligne à vol d'oiseau en dernier recours, visible même sur papier vierge), boussole de guilde (rose des vents, remise au nord)
 - **v0.2.3 (fait)** : un seul bouton « 📜 Commissions » ouvre le journal (quêtes, commissions, sac), sac de l'arpenteur (trophées remportés en mission, revente à la Guilde), fresque urbaine (mini-jeu graffiti : photo + reproduction au doigt, sans POI, proposée en ville via Nominatim), troisième serveur Overpass de secours
+- **v0.2.4 (fait)** : vue subjective (la carte suit le regard via la boussole du téléphone, bouton « 🧭 Regard »), trouvailles de l'Atlas (8 gemmes et reliques uniques, visibles seulement sur terres cartographiées), itinéraire en encre noire, messages de panne de la Guilde (grève ou sieste des employés)
 - **v0.3** : boutique de Capucine (lanterne, encre fine, fragments, longue-vue), fragments qui révèlent des zones, prime hebdomadaire
 - **v0.4** : charte finalisée (symboles de guilde, ornements, habillage complet des marqueurs)
 - **v1** : mode en ligne (comptes, groupes d'amis, échange de fragments par rencontre), package APK si demandé

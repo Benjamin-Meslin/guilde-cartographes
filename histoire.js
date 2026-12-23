@@ -118,7 +118,7 @@ window.HISTOIRE = (function () {
       florins: 25,
       requisRang: 0,
       lettre: "On me murmure que vous avez recomposé la page de Marcheval.\n\nJ'en ai lu des copies plus propres, mais rarement d'aussi intrigantes : une énigme y dort. Et les archives, je vous le confie, détestent dormir.\n\nRéveillez-la.\n\nFrère Anselme, archiviste (et chiffreur à ses heures perdues)",
-      surPlace: "Voici l'énigme de la page. Réflissez, puis écrivez. L'orthographe, je m'en fiche : le sens, jamais.",
+      surPlace: "Voici l'énigme de la page. Réfléchissez, puis écrivez. L'orthographe, je m'en fiche : le sens, jamais.",
       succes: "Magnifique ! J'en fais une note de bas de page immédiatement. Et cette note dit : Marcheval cherchait un point de vue.",
       consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
     },

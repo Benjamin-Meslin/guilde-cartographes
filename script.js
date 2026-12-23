@@ -23,7 +23,8 @@
     autoroute: "#7A4218",
     rail: "#8A7A5B",
     batiment: "#D9C7A9",
-    accent: "#A03027"
+    accent: "#A03027",
+    trace: "#1A1408" // itinéraire : encre noire, ne se confond avec aucune route
   };
 
   var TUILES_URL = "https://tiles.openfreemap.org/planet";
@@ -40,6 +41,10 @@
         data: { type: "FeatureCollection", features: [] }
       },
       commissions: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      },
+      trouvailles: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] }
       },
@@ -113,6 +118,25 @@
         },
         paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1.2 } },
 
+      // ---------- Trouvailles de l'Atlas : sous le papier vierge ----------
+      // Les gemmes et reliques ne se révèlent que sur les terres déjà
+      // cartographiées : le brouillard-papier les cache naturellement.
+      { id: "trouvailles-points", type: "circle", source: "trouvailles",
+        paint: {
+          "circle-color": ["get", "couleur"],
+          "circle-stroke-color": ENC.papier,
+          "circle-stroke-width": 2,
+          "circle-radius": 9,
+          "circle-opacity": 0.95
+        } },
+      { id: "trouvailles-lettres", type: "symbol", source: "trouvailles",
+        layout: {
+          "text-field": ["get", "lettre"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11
+        },
+        paint: { "text-color": "#F8F2E4" } },
+
       // ---------- Brouillard : papier vierge ----------
       { id: "brouillard", type: "fill", source: "brouillard",
         paint: { "fill-color": ENC.papierVierge, "fill-opacity": 1 } },
@@ -122,7 +146,7 @@
       // ---------- Itinéraire de la Guilde : tirets de pirate, visibles même sur le papier vierge ----------
       { id: "itineraire", type: "line", source: "itineraire",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": ENC.accent, "line-width": 2.6, "line-dasharray": [1, 1], "line-opacity": 0.9 } },
+        paint: { "line-color": ENC.trace, "line-width": 3, "line-dasharray": [1, 1], "line-opacity": 0.95 } },
 
       // ---------- Marqueurs de la Guilde (au-dessus du papier vierge) ----------
       { id: "marqueurs-commission", type: "circle", source: "commissions",
@@ -377,6 +401,13 @@
     var precision = pos.coords.accuracy || 0;
     dernierePosition = [lon, lat];
     if (marqueur) marqueur.setLngLat(dernierePosition);
+    // Sans boussole capteur, la direction de marche oriente la vue subjective
+    if (capActif && !capRecu && pos.coords.heading !== null && pos.coords.heading !== undefined && isFinite(pos.coords.heading) &&
+        pos.coords.speed !== undefined && pos.coords.speed !== null && pos.coords.speed > 0.8) {
+      var cap = ((pos.coords.heading % 360) + 360) % 360;
+      flecheRegard(cap);
+      orienterCarte(cap);
+    }
     var nouvelles = reveler(lat, lon);
     if (nouvelles > 0) {
       sauver();
@@ -409,6 +440,103 @@
       maximumAge: 5000,
       timeout: 20000
     });
+  }
+
+  // ---------- Vue subjective : la carte suit ton regard ----------
+  // Le cap du haut de l'écran (boussole du téléphone, degrés, 0 = nord,
+  // sens horaire) oriente la carte : ce que tu as devant toi est en haut.
+  var capActif = false;
+  var capRecu = false;
+  var dernierBearingCarte = null;
+  var veilleCap = null;
+
+  function flecheRegard(cap) {
+    var fleche = document.querySelector(".marqueur-joueur-fleche");
+    if (!fleche) return;
+    fleche.style.display = "block";
+    fleche.style.transform = "rotate(" + cap + "deg)";
+  }
+
+  function orienterCarte(cap) {
+    if (!carte) return;
+    var cible = ((-cap % 360) + 360) % 360;
+    if (dernierBearingCarte !== null) {
+      var ecart = Math.abs(((cible - dernierBearingCarte) % 360 + 540) % 360 - 180);
+      if (ecart < 5) return; // on ne secoue pas la carte pour un frémissement
+    }
+    dernierBearingCarte = cible;
+    carte.easeTo({ bearing: cible, duration: 250 });
+  }
+
+  function surCap(evenement) {
+    var cap = null;
+    // iOS : webkitCompassHeading est déjà le cap (0 = nord, sens horaire)
+    if (evenement.webkitCompassHeading !== undefined && evenement.webkitCompassHeading !== null) {
+      cap = evenement.webkitCompassHeading;
+    } else if (evenement.absolute === true && evenement.alpha !== null && evenement.alpha !== undefined) {
+      // Android (deviceorientationabsolute) : alpha est anti-horaire
+      cap = (360 - evenement.alpha) % 360;
+    }
+    if (cap === null || !isFinite(cap)) return;
+    capRecu = true;
+    cap = ((cap % 360) + 360) % 360;
+    flecheRegard(cap);
+    orienterCarte(cap);
+  }
+
+  function ecouterOrientation() {
+    if ("ondeviceorientationabsolute" in window) {
+      window.addEventListener("deviceorientationabsolute", surCap);
+    } else {
+      window.addEventListener("deviceorientation", surCap);
+    }
+    // Si aucun cap ne arrive, le GPS prendra le relais en marchant.
+    veilleCap = setTimeout(function () {
+      if (!capRecu) statut("Pas de boussole ici : la carte suivra ta direction de marche en bougeant.");
+    }, 3000);
+  }
+
+  function arreterEcouteCap() {
+    window.removeEventListener("deviceorientationabsolute", surCap);
+    window.removeEventListener("deviceorientation", surCap);
+    if (veilleCap) { clearTimeout(veilleCap); veilleCap = null; }
+  }
+
+  function basculerCap() {
+    var bouton = $("btn-cap");
+    if (capActif) {
+      capActif = false;
+      arreterEcouteCap();
+      flecheRegard(0);
+      var fleche = document.querySelector(".marqueur-joueur-fleche");
+      if (fleche) fleche.style.display = "none";
+      dernierBearingCarte = null;
+      if (carte) carte.easeTo({ bearing: 0, duration: 300 });
+      if (bouton) bouton.setAttribute("aria-pressed", "false");
+      statut("Vue subjective coupée : le nord reprend sa place en haut de la carte.");
+      return;
+    }
+    capActif = true;
+    if (bouton) bouton.setAttribute("aria-pressed", "true");
+    var DOE = window.DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === "function") {
+      // iOS 13+ : la permission capteur se demande dans un geste utilisateur
+      DOE.requestPermission().then(function (rep) {
+        if (rep === "granted") ecouterOrientation();
+        else {
+          capActif = false;
+          if (bouton) bouton.setAttribute("aria-pressed", "false");
+          statut("Capteur refusé : la vue subjective ne peut pas suivre ton regard.");
+        }
+      }).catch(function () {
+        ecouterOrientation();
+      });
+    } else if (DOE || "ondeviceorientation" in window) {
+      ecouterOrientation();
+    } else {
+      ecouterOrientation();
+    }
+    statut("Vue subjective : la carte tourne dans le sens où tu regardes.");
   }
 
   // ---------- API Core (consommée par commissions.js) ----------
@@ -453,6 +581,10 @@
 
     var elJoueur = document.createElement("div");
     elJoueur.className = "marqueur-joueur";
+    // Flèche de regard : elle pointe dans le sens où tu regardes (vue subjective)
+    var elFleche = document.createElement("div");
+    elFleche.className = "marqueur-joueur-fleche";
+    elJoueur.appendChild(elFleche);
     marqueur = new maplibregl.Marker({ element: elJoueur })
       .setLngLat([2.4, 46.5])
       .addTo(carte);
@@ -481,6 +613,7 @@
         statut("Position encore inconnue, active la localisation");
       }
     });
+    $("btn-cap").addEventListener("click", basculerCap);
     $("btn-export").addEventListener("click", exporter);
     $("btn-reset").addEventListener("click", function () {
       if (window.confirm("Effacer toute ta progression d'arpenteur ?")) {
