@@ -18,7 +18,7 @@ Chapitres (quêtes principales) :
 
 Les chapitres sont jalonnés de rangs (il faut être Compagnon pour le chapitre 4, Arpenteur pour le 5, Cartographe pour le 7) : l'histoire pousse à rendre des commissions secondaires.
 
-**Les PNJ** : Maître Aurel Vasseur (Grand Maître, austère, parle en maximes), Frère Anselme (archiviste pointilleux et chiffreur), Ysolt la vagabonde (cartographe de terrain, directe), Capucine Rey (fournisseuse taquine, sa boutique ouvrira en v0.2), Théodore Marcheval (le disparu, n'apparaît qu'en lettres).
+**Les PNJ** : Maître Aurel Vasseur (Grand Maître, austère, parle en maximes), Frère Anselme (archiviste pointilleux et chiffreur), Ysolt la vagabonde (cartographe de terrain, directe), Capucine Rey (fournisseuse taquine, sa boutique ouvrira en v0.3), Théodore Marcheval (le disparu, n'apparaît qu'en lettres).
 
 ## Mécaniques (décisions validées)
 
@@ -90,6 +90,7 @@ Puis sur GitHub : Settings > Pages > Source : Deploy from a branch > `main` / ro
 - **v0 (fait)** : socle exploration (brouillard-papier persistant, GPS, HUD de guilde, PWA)
 - **v0.1 (fait)** : histoire en 7 chapitres avec PNJ caractérisés, 6 commissions, POI Overpass, journal, XP et florins
 - **v0.2 (fait)** : menu des quêtes (principale/secondaires/accomplies avec historique), légende dépliante de la carte, PWA installable sur téléphone (icônes PNG 192/512/maskable, meta iOS), PWA vers APK documenté
+- **v0.2.1 (fait)** : recherche de commissions visible dans le journal (état en cours, bouton désactivé, message de résultat), serveur Overpass de secours, destinations des commissions pré-cartographiées même hors territoire découvert (encre de la Guilde, sans XP)
 - **v0.3** : boutique de Capucine (lanterne, encre fine, fragments, longue-vue), fragments qui révèlent des zones, prime hebdomadaire
 - **v0.4** : charte finalisée (symboles de guilde, ornements, habillage complet des marqueurs)
 - **v1** : mode en ligne (comptes, groupes d'amis, échange de fragments par rencontre), package APK si demandé

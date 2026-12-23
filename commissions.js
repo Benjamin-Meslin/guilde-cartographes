@@ -30,6 +30,7 @@ window.Commissions = (function () {
   var derniereGeneration = 0;
   var generationEnCours = false;
   var dernierePosGeneration = null;
+  var messageGeneration = null;
 
   // ------------------------------------------------------------------
   // Utilitaires
@@ -79,8 +80,13 @@ window.Commissions = (function () {
   }
 
   // ------------------------------------------------------------------
-  // Overpass : le monde partagé
+  // Overpass : le monde partagé (serveur principal + miroir de secours)
   // ------------------------------------------------------------------
+  var SERVEURS_OVERPASS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter"
+  ];
+
   function overpass(lat, lon, categories, rayon) {
     var q = "[out:json][timeout:25];(";
     for (var i = 0; i < categories.length; i++) {
@@ -88,11 +94,19 @@ window.Commissions = (function () {
       q += "nwr(around:" + rayon + "," + lat.toFixed(5) + "," + lon.toFixed(5) + ")" + cat.filtre + ";";
     }
     q += ");out center 60;";
-    var url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
-    return fetch(url).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).then(function (data) {
+    var requete = function (serveur) {
+      return fetch(serveur + "?data=" + encodeURIComponent(q)).then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      });
+    };
+    var suite = Promise.reject(new Error("Aucun serveur essayé"));
+    for (var s = 0; s < SERVEURS_OVERPASS.length; s++) {
+      (function (serveur) {
+        suite = suite.catch(function () { return requete(serveur); });
+      })(SERVEURS_OVERPASS[s]);
+    }
+    return suite.then(function (data) {
       var res = {};
       for (var a = 0; a < categories.length; a++) res[categories[a]] = [];
       for (var b = 0; b < (data.elements || []).length; b++) {
@@ -187,14 +201,24 @@ window.Commissions = (function () {
   function generer(force) {
     var p = Core.position();
     if (!p && Core.carte()) p = [Core.carte().getCenter().lng, Core.carte().getCenter().lat];
-    if (!p) { Core.statut("Aucune position : la Guilde ne sait où t'envoyer."); return; }
-    if (etat.actives.length >= NB_MAX_ACTIVES && !force) return;
-    if (!force && Date.now() - derniereGeneration < 60000) return;
-    if (generationEnCours) return;
+    if (!p) {
+      messageGeneration = "Aucune position : la Guilde ne sait où t'envoyer.";
+      Core.statut(messageGeneration);
+      return Promise.resolve();
+    }
+    if (etat.actives.length >= NB_MAX_ACTIVES && !force) return Promise.resolve();
+    if (!force && Date.now() - derniereGeneration < 60000) return Promise.resolve();
+    if (generationEnCours) {
+      messageGeneration = "La Guilde fouille déjà ses registres, un instant...";
+      Core.statut(messageGeneration);
+      return Promise.resolve();
+    }
     generationEnCours = true;
+    messageGeneration = "La Guilde consulte ses registres autour de toi...";
+    Core.statut(messageGeneration);
 
     var palier = palierCourant();
-    overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYON_ACTION_M)
+    return overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYON_ACTION_M)
       .then(function (pools) {
         derniereGeneration = Date.now();
         dernierePosGeneration = p;
@@ -203,7 +227,8 @@ window.Commissions = (function () {
       })
       .catch(function () {
         generationEnCours = false;
-        Core.statut("Overpass injoignable : les commissions attendront un peu.");
+        messageGeneration = "Overpass injoignable : les commissions attendront un peu. Vérifie ta connexion et réessaie.";
+        Core.statut(messageGeneration);
       });
   }
 
@@ -284,12 +309,19 @@ window.Commissions = (function () {
       ajoutees++;
     }
     if (ajoutees > 0) {
-      Core.statut(ajoutees + " commission(s) de la Guilde affichée(s) sur ta carte.");
+      messageGeneration = ajoutees + " commission(s) de la Guilde affichée(s) sur ta carte.";
+      Core.statut(messageGeneration);
       Core.sauver();
       majMarqueurs();
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+    } else if (etat.actives.length >= NB_MAX_ACTIVES) {
+      messageGeneration = "Tu portes déjà " + NB_MAX_ACTIVES + " commissions : rends-en une pour en chercher d'autres.";
+      Core.statut(messageGeneration);
+      if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     } else {
-      Core.statut("Aucun POI de la Guilde trouvé autour de toi (zone trop vierge ?).");
+      messageGeneration = "Aucun POI de la Guilde trouvé autour de toi (zone trop vierge ?). Élargis tes pas, puis réessaie.";
+      Core.statut(messageGeneration);
+      if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     }
   }
 
@@ -323,6 +355,16 @@ window.Commissions = (function () {
         properties: { role: "histoire", lettre: "H", titre: "Rendez-vous de la Guilde" }
       });
     }
+    // La Guilde a déjà cartographié ses propres destinations, même hors de ton territoire.
+    var nouvellesFeuilles = 0;
+    for (var f = 0; f < features.length; f++) {
+      var co = features[f].geometry.coordinates;
+      if (Core.revelerGuilde) nouvellesFeuilles += Core.revelerGuilde(co[1], co[0]);
+    }
+    if (nouvellesFeuilles > 0) {
+      Core.sauver();
+      if (Core.majBrouillard) Core.majBrouillard();
+    }
     carte.getSource("commissions").setData({ type: "FeatureCollection", features: features });
   }
 
@@ -345,6 +387,7 @@ window.Commissions = (function () {
     // commissions actives
     for (var i = etat.actives.length - 1; i >= 0; i--) {
       var c = etat.actives[i];
+      if (etat.actives.indexOf(c) === -1) continue;
       if (c.type === "reperage") {
         var d = Core.distanceMetres(lat, lon, c.poi.lat, c.poi.lon);
         if (d <= RAYON_ACTIVATION_M) {
@@ -964,7 +1007,23 @@ window.Commissions = (function () {
         com.appendChild(item);
       })(etat.actives[i]);
     }
-    com.appendChild(boutonBloc("Chercher des commissions", "btn-secondaire", function () { generer(true); setTimeout(majJournal, 1500); }));
+    if (messageGeneration) {
+      var msg = document.createElement("p");
+      msg.className = "quete-detail";
+      msg.textContent = messageGeneration;
+      com.appendChild(msg);
+    }
+    var btnChercher = boutonBloc(
+      generationEnCours ? "Recherche en cours..." : "Chercher des commissions",
+      "btn-secondaire",
+      function () {
+        var attente = generer(true);
+        majJournal();
+        attente.then(function () { majJournal(); });
+      }
+    );
+    btnChercher.disabled = generationEnCours;
+    com.appendChild(btnChercher);
     corps.appendChild(com);
 
     // ----- Quêtes accomplies (historique) -----
@@ -1041,7 +1100,7 @@ window.Commissions = (function () {
     var brouillard = blocDeplie("◆ Papier vierge et encre", false, "leg-brouillard");
     brouillard.appendChild(ligneLegendeCouleur(couleurs.papierVierge || "#EFE6D0", "Papier vierge", "terres non encore arpentées"));
     brouillard.appendChild(ligneLegendeCouleur(couleurs.papier || "#F3EAD8", "Papier cartographié", "révélé en marchant (120 m autour de toi)"));
-    brouillard.appendChild(texteBloc("Marcher pose l'encre : chaque feuille de papier vierge traversée rejoint ta carte. Les marqueurs de la Guilde restent visibles même sur le papier vierge."));
+    brouillard.appendChild(texteBloc("Marcher pose l'encre : chaque feuille de papier vierge traversée rejoint ta carte. Les marqueurs de la Guilde restent visibles même sur le papier vierge, et leurs destinations sont pré-cartographiées : la Guilde connaît les lieux où elle t'envoie."));
     corps.appendChild(brouillard);
 
     // Rangs

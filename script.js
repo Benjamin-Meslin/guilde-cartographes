@@ -140,6 +140,7 @@
   var GRAVIER_FIN = 0.001;
   var GRAVIER_GROS = 0.004;
   var RAYON_REVELATION_M = 120;
+  var RAYON_GUILDE_M = 100;
   var TITRES = [
     { titre: "Apprenti", xp: 0 },
     { titre: "Compagnon", xp: 100 },
@@ -150,8 +151,9 @@
   ];
 
   // ---------- État ----------
-  var data = { feuilles: [], xp: 0, florins: 0, commissions: null };
+  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null };
   var feuilles = new Set();
+  var guilde = new Set();
   var carte = null;
   var marqueur = null;
   var dernierePosition = null;
@@ -181,8 +183,7 @@
   }
 
   // ---------- Révélation (poser l'encre) ----------
-  function reveler(lat, lon) {
-    var rayon = RAYON_REVELATION_M;
+  function revelerEnsemble(lat, lon, rayon, ensemble) {
     var nouvelles = 0;
     var pas = GRAVIER_FIN;
     var dLat = rayon / 111320;
@@ -191,8 +192,8 @@
       for (var lon2 = lon - dLon; lon2 <= lon + dLon + 1e-9; lon2 += pas) {
         if (distanceMetres(lat, lon, lat2, lon2) <= rayon) {
           var k = cleFeuille(lat2, lon2);
-          if (!feuilles.has(k)) {
-            feuilles.add(k);
+          if (!ensemble.has(k)) {
+            ensemble.add(k);
             nouvelles++;
           }
         }
@@ -201,13 +202,21 @@
     return nouvelles;
   }
 
+  function reveler(lat, lon) {
+    return revelerEnsemble(lat, lon, RAYON_REVELATION_M, feuilles);
+  }
+
+  // Papier pré-cartographié par la Guilde (destinations de commissions, rendez-vous) : sans XP.
+  function revelerGuilde(lat, lon) {
+    return revelerEnsemble(lat, lon, RAYON_GUILDE_M, guilde);
+  }
+
   // ---------- Brouillard (papier vierge) ----------
   function celluleGrosseRevelee(latCentre, lonCentre) {
     for (var dLat = -1.5; dLat <= 1.5; dLat += 1) {
       for (var dLon = -1.5; dLon <= 1.5; dLon += 1) {
-        if (feuilles.has(cleFeuille(latCentre + dLat * GRAVIER_FIN, lonCentre + dLon * GRAVIER_FIN))) {
-          return true;
-        }
+        var k = cleFeuille(latCentre + dLat * GRAVIER_FIN, lonCentre + dLon * GRAVIER_FIN);
+        if (feuilles.has(k) || guilde.has(k)) return true;
       }
     }
     return false;
@@ -299,6 +308,7 @@
   // ---------- Persistance ----------
   function sauver() {
     data.feuilles = Array.from(feuilles);
+    data.guilde = Array.from(guilde);
     if (window.Commissions && typeof window.Commissions.etatPourSauvegarde === "function") {
       data.commissions = window.Commissions.etatPourSauvegarde();
     }
@@ -315,6 +325,7 @@
       if (!brut) return;
       var lu = JSON.parse(brut);
       if (Array.isArray(lu.feuilles)) feuilles = new Set(lu.feuilles);
+      if (Array.isArray(lu.guilde)) guilde = new Set(lu.guilde);
       if (typeof lu.xp === "number") data.xp = lu.xp;
       if (typeof lu.florins === "number") data.florins = lu.florins;
       if (lu.commissions) data.commissions = lu.commissions;
@@ -326,13 +337,15 @@
 
   function exporter() {
     data.feuilles = Array.from(feuilles);
+    data.guilde = Array.from(guilde);
     var contenu = {
       jeu: "guilde-cartographes",
-      version: 2,
+      version: 3,
       date: new Date().toISOString(),
       xp: data.xp,
       florins: data.florins,
       feuilles: data.feuilles,
+      guilde: data.guilde,
       commissions: data.commissions
     };
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
@@ -404,7 +417,9 @@
     palier: palier,
     TITRES: function () { return TITRES; },
     couleurs: function () { return ENC; },
-    majHud: majHud
+    majHud: majHud,
+    majBrouillard: majBrouillard,
+    revelerGuilde: revelerGuilde
   };
   window.Core = Core;
 
@@ -458,6 +473,7 @@
     $("btn-reset").addEventListener("click", function () {
       if (window.confirm("Effacer toute ta progression d'arpenteur ?")) {
         feuilles = new Set();
+        guilde = new Set();
         data.xp = 0;
         data.florins = 0;
         data.commissions = null;
