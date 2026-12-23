@@ -1,0 +1,20 @@
+{
+  "name": "La Guilde des Cartographes",
+  "short_name": "Guilde",
+  "description": "RPG géolocalisé : arpente le monde réel, pose l'encre sur la carte, monte les rangs de la guilde.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F3EAD8",
+  "theme_color": "#2E2618",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

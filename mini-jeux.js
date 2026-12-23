@@ -1,0 +1,580 @@
+/* La Guilde des Cartographes, v0.1 : les mini-jeux.
+ * Chaque mini-jeu remplit un conteneur DOM et appelle fin(reussi, score).
+ * Grimoire de chiffres (sudoku généré), Carte déchirée (puzzle),
+ * Message chiffré (énigme), Croquis sur le vif (photo + tracé + score de ressemblance).
+ */
+"use strict";
+
+window.MiniJeux = (function () {
+  var ENC = { papier: "#F3EAD8", encre: "#2E2618", accent: "#A03027" };
+
+  function sousTitre(conteneur, texte) {
+    var p = document.createElement("p");
+    p.className = "mini-jeu-note";
+    p.textContent = texte;
+    conteneur.appendChild(p);
+  }
+
+  function bouton(texte, classe, action) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = texte;
+    b.className = classe;
+    b.addEventListener("click", action);
+    return b;
+  }
+
+  function normaliser(t) {
+    return (t || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9 ]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  // ==================================================================
+  // GRIMOIRE DE CHIFFRES (sudoku 4x4, 6x6, 9x9, grille générée unique)
+  // ==================================================================
+  function boitesDe(n) {
+    if (n === 4) return { w: 2, h: 2 };
+    if (n === 6) return { w: 3, h: 2 };
+    return { w: 3, h: 3 };
+  }
+
+  function candidats(grille, n, b, i) {
+    var box = boitesDe(n);
+    var res = [];
+    for (var v = 1; v <= n; v++) {
+      var ok = true;
+      var l = Math.floor(i / n), c = i % n;
+      for (var k = 0; k < n && ok; k++) {
+        if (grille[l * n + k] === v || grille[k * n + c] === v) ok = false;
+      }
+      var bl = Math.floor(l / box.h) * box.h, bc = Math.floor(c / box.w) * box.w;
+      for (var dl = 0; dl < box.h && ok; dl++) {
+        for (var dc = 0; dc < box.w; dc++) {
+          if (grille[(bl + dl) * n + (bc + dc)] === v) { ok = false; break; }
+        }
+      }
+      if (ok) res.push(v);
+    }
+    return res;
+  }
+
+  function remplir(grille, n, i) {
+    if (i === n * n) return true;
+    if (grille[i] !== 0) return remplir(grille, n, i + 1);
+    var cands = candidats(grille, n, -1, i);
+    // melange deterministe simple
+    for (var k = cands.length - 1; k > 0; k--) {
+      var j = Math.floor(Math.random() * (k + 1));
+      var t = cands[k]; cands[k] = cands[j]; cands[j] = t;
+    }
+    for (var a = 0; a < cands.length; a++) {
+      grille[i] = cands[a];
+      if (remplir(grille, n, i + 1)) return true;
+      grille[i] = 0;
+    }
+    return false;
+  }
+
+  function compterSolutions(grille, n, i, limite) {
+    if (i === n * n) return 1;
+    if (grille[i] !== 0) return compterSolutions(grille, n, i + 1, limite);
+    var total = 0;
+    var cands = candidats(grille, n, -1, i);
+    for (var a = 0; a < cands.length; a++) {
+      grille[i] = cands[a];
+      total += compterSolutions(grille, n, i + 1, limite - total);
+      grille[i] = 0;
+      if (total >= limite) return total;
+    }
+    return total;
+  }
+
+  function genererSudoku(n) {
+    var solution = new Array(n * n).fill(0);
+    remplir(solution, n, 0);
+    var trous = n === 4 ? 8 : (n === 6 ? 16 : 40);
+    var grille = solution.slice();
+    var ordre = [];
+    for (var i = 0; i < n * n; i++) ordre.push(i);
+    for (var k = ordre.length - 1; k > 0; k--) {
+      var j = Math.floor(Math.random() * (k + 1));
+      var t = ordre[k]; ordre[k] = ordre[j]; ordre[j] = t;
+    }
+    var essais = 0;
+    for (var a = 0; a < ordre.length && trous > 0 && essais < n * n * 2; a++) {
+      var idx = ordre[a];
+      if (grille[idx] === 0) continue;
+      essais++;
+      var garde = grille[idx];
+      grille[idx] = 0;
+      var test = grille.slice();
+      if (compterSolutions(test, n, 0, 2) === 1) trous--;
+      else grille[idx] = garde;
+    }
+    return { solution: solution, grille: grille };
+  }
+
+  function grimoire(conteneur, taille, fin) {
+    conteneur.textContent = "";
+    var n = taille === 9 ? 9 : (taille === 6 ? 6 : 4);
+    sousTitre(conteneur, "Chaque chiffre de 1 à " + n + ", une seule fois par ligne, colonne et carré.");
+    var jeu = genererSudoku(n);
+    var box = boitesDe(n);
+
+    var grille = document.createElement("div");
+    grille.className = "grille-sudoku";
+    grille.style.setProperty("--n", n);
+    var cases = [];
+    for (var i = 0; i < n * n; i++) {
+      (function (idx) {
+        var l = Math.floor(idx / n), c = idx % n;
+        var cel = document.createElement("div");
+        cel.className = "sudoku-case";
+        if (jeu.grille[idx] !== 0) {
+          cel.textContent = jeu.grille[idx];
+          cel.classList.add("donnee");
+        } else {
+          var inp = document.createElement("input");
+          inp.type = "text";
+          inp.inputMode = "numeric";
+          inp.maxLength = 1;
+          inp.setAttribute("aria-label", "ligne " + (l + 1) + " colonne " + (c + 1));
+          inp.addEventListener("input", function () {
+            this.value = this.value.replace(/[^1-9]/g, "").slice(-1);
+          });
+          cel.appendChild(inp);
+          cases.push({ cel: cel, inp: inp, idx: idx });
+        }
+        if (c % box.w === 0) cel.classList.add("bord-boite-gauche");
+        if (l % box.h === 0) cel.classList.add("bord-boite-haut");
+        grille.appendChild(cel);
+      })(i);
+    }
+    conteneur.appendChild(grille);
+
+    var retour = document.createElement("p");
+    retour.className = "mini-jeu-retour";
+    conteneur.appendChild(retour);
+
+    var actions = document.createElement("div");
+    actions.className = "mini-jeu-actions";
+    actions.appendChild(bouton("Vérifier la grille", "btn-principal", function () {
+      var vide = false;
+      for (var a = 0; a < cases.length; a++) {
+        if (!cases[a].inp.value) { vide = true; break; }
+      }
+      if (vide) {
+        retour.textContent = "Des cases restent vides : le grimoire ne décroche pas.";
+        return;
+      }
+      var juste = true;
+      for (var b = 0; b < cases.length; b++) {
+        if (parseInt(cases[b].inp.value, 10) !== jeu.solution[cases[b].idx]) { juste = false; cases[b].cel.classList.add("faux"); }
+        else cases[b].cel.classList.remove("faux");
+      }
+      if (juste) fin(true, 100);
+      else retour.textContent = "Le déclic n'a pas eu lieu : certains chiffres sonnent faux.";
+    }));
+    conteneur.appendChild(actions);
+  }
+
+  // ==================================================================
+  // CARTE DÉCHIRÉE (puzzle : reconstituer la carte en morceaux)
+  // ==================================================================
+  function dessinerCarteProcedurale(c) {
+    var x = c.getContext("2d");
+    x.fillStyle = "#F3EAD8";
+    x.fillRect(0, 0, c.width, c.height);
+    // hachures de papier
+    x.strokeStyle = "rgba(107,92,68,0.12)";
+    x.lineWidth = 1;
+    for (var i = -c.width; i < c.width; i += 14) {
+      x.beginPath();
+      x.moveTo(i, c.height);
+      x.lineTo(i + c.width, 0);
+      x.stroke();
+    }
+    // riviere
+    x.strokeStyle = "#7FA8C9";
+    x.lineWidth = 8;
+    x.beginPath();
+    x.moveTo(20, 60);
+    x.bezierCurveTo(160, 20, 200, 180, 300, 140);
+    x.bezierCurveTo(380, 110, 420, 300, 460, 280);
+    x.stroke();
+    // montagnes
+    function mont(px, py, t) {
+      x.fillStyle = "#EAE0C8";
+      x.strokeStyle = "#8A7A5B";
+      x.lineWidth = 2;
+      x.beginPath();
+      x.moveTo(px, py);
+      x.lineTo(px + t, py);
+      x.lineTo(px + t / 2, py - t * 0.9);
+      x.closePath();
+      x.fill();
+      x.stroke();
+    }
+    mont(50, 300, 60);
+    mont(100, 320, 80);
+    mont(170, 330, 50);
+    // route pointillee
+    x.strokeStyle = "#C08A3E";
+    x.lineWidth = 3;
+    x.setLineDash([8, 6]);
+    x.beginPath();
+    x.moveTo(40, 420);
+    x.quadraticCurveTo(200, 360, 280, 250);
+    x.quadraticCurveTo(350, 170, 420, 120);
+    x.stroke();
+    x.setLineDash([]);
+    // rose des vents
+    x.strokeStyle = "#2E2618";
+    x.lineWidth = 2;
+    x.beginPath();
+    x.arc(405, 45, 22, 0, Math.PI * 2);
+    x.stroke();
+    x.beginPath();
+    x.moveTo(405, 20); x.lineTo(405, 70);
+    x.moveTo(380, 45); x.lineTo(430, 45);
+    x.moveTo(405, 20); x.lineTo(398, 32); x.lineTo(412, 32);
+    x.closePath();
+    x.fillStyle = "#A03027";
+    x.fill();
+    // noms de lieux
+    x.fillStyle = "#2E2618";
+    x.font = "italic 15px Georgia, serif";
+    x.fillText("Rochef", 60, 285);
+    x.fillText("Val-d'Encre", 290, 360);
+    x.fillText("Le Perchoir", 330, 95);
+    x.fillText("Rivière Aube", 140, 80);
+    // cadre
+    x.strokeStyle = "#2E2618";
+    x.lineWidth = 4;
+    x.strokeRect(4, 4, c.width - 8, c.height - 8);
+  }
+
+  function carteDechiree(conteneur, taille, fin) {
+    conteneur.textContent = "";
+    var n = taille === 4 ? 4 : 3;
+    sousTitre(conteneur, "Touche un fragment puis un autre pour les échanger. La vignette te sert de modèle.");
+    var T = 480;
+    var plein = document.createElement("canvas");
+    plein.width = T;
+    plein.height = T;
+    dessinerCarteProcedurale(plein);
+    var url = plein.toDataURL();
+
+    // vignette modele
+    var modele = document.createElement("img");
+    modele.src = url;
+    modele.className = "carte-modele";
+    modele.alt = "Carte reconstituée attendue";
+    conteneur.appendChild(modele);
+
+    var grille = document.createElement("div");
+    grille.className = "grille-puzzle";
+    grille.style.setProperty("--n", n);
+    var piece = T / n;
+    var ordre = [];
+    for (var i = 0; i < n * n; i++) ordre.push(i);
+    // melange jusqu'a ce qu'aucune piece ne soit a sa place
+    var ok = false;
+    while (!ok) {
+      for (var k = ordre.length - 1; k > 0; k--) {
+        var j = Math.floor(Math.random() * (k + 1));
+        var t = ordre[k]; ordre[k] = ordre[j]; ordre[j] = t;
+      }
+      ok = true;
+      for (var a = 0; a < ordre.length; a++) if (ordre[a] === a) { ok = false; break; }
+    }
+    var cellules = [];
+    var selection = -1;
+    for (var pos = 0; pos < n * n; pos++) {
+      (function (position) {
+        var cel = document.createElement("button");
+        cel.type = "button";
+        cel.className = "puzzle-piece";
+        var fragment = ordre[position];
+        cel.style.backgroundImage = "url(" + url + ")";
+        cel.style.backgroundSize = T + "px " + T + "px";
+        cel.style.backgroundPosition = "-" + ((fragment % n) * piece) + "px -" + (Math.floor(fragment / n) * piece) + "px";
+        cel.addEventListener("click", function () {
+          if (selection === -1) {
+            selection = position;
+            cel.classList.add("choisi");
+          } else if (selection === position) {
+            selection = -1;
+            cel.classList.remove("choisi");
+          } else {
+            var e1 = cellules[selection];
+            var tmp = ordre[selection];
+            ordre[selection] = ordre[position];
+            ordre[position] = tmp;
+            e1.style.backgroundPosition = "-" + ((ordre[selection] % n) * piece) + "px -" + (Math.floor(ordre[selection] / n) * piece) + "px";
+            cel.style.backgroundPosition = "-" + ((ordre[position] % n) * piece) + "px -" + (Math.floor(ordre[position] / n) * piece) + "px";
+            e1.classList.remove("choisi");
+            selection = -1;
+            var resolu = true;
+            for (var b = 0; b < ordre.length; b++) if (ordre[b] !== b) { resolu = false; break; }
+            if (resolu) setTimeout(function () { fin(true, 100); }, 350);
+          }
+        });
+        cellules.push(cel);
+        grille.appendChild(cel);
+      })(pos);
+    }
+    conteneur.appendChild(grille);
+  }
+
+  // ==================================================================
+  // MESSAGE CHIFFRÉ (énigme à réponse tapée)
+  // ==================================================================
+  function messageChiffre(conteneur, palier, enigme, fin) {
+    conteneur.textContent = "";
+    sousTitre(conteneur, "Réponse à taper. L'orthographe approximative est tolérée, l'approximation du sens non.");
+    var carte = document.createElement("div");
+    carte.className = "lettre-enigme";
+    carte.textContent = enigme.question;
+    conteneur.appendChild(carte);
+
+    var champ = document.createElement("input");
+    champ.type = "text";
+    champ.className = "champ-reponse";
+    champ.placeholder = "La réponse est...";
+    conteneur.appendChild(champ);
+
+    var retour = document.createElement("p");
+    retour.className = "mini-jeu-retour";
+    conteneur.appendChild(retour);
+
+    var essais = 0;
+    var actions = document.createElement("div");
+    actions.className = "mini-jeu-actions";
+    actions.appendChild(bouton("Répondre", "btn-principal", function () {
+      var rep = normaliser(champ.value);
+      if (!rep) { retour.textContent = "Écris quelque chose : les archives détestent les pages blanches."; return; }
+      var acceptees = enigme.reponses.map(normaliser);
+      if (acceptees.indexOf(rep) !== -1) {
+        fin(true, 100);
+        return;
+      }
+      essais++;
+      if (essais >= 3) {
+        retour.textContent = "Non. Anselme soupire et murmure l'indice : « " + enigme.indice + " »";
+      } else {
+        retour.textContent = "Non, ce n'est pas cela. (" + essais + "/3 essais)";
+      }
+    }));
+    actions.appendChild(bouton("Demander l'indice", "btn-secondaire", function () {
+      retour.textContent = "Anselme fronce les sourcils, puis cède : « " + enigme.indice + " »";
+    }));
+    conteneur.appendChild(actions);
+    setTimeout(function () { champ.focus(); }, 50);
+  }
+
+  // ==================================================================
+  // CROQUIS SUR LE VIF (photo + tracé au doigt + score de ressemblance)
+  // ==================================================================
+  function dilater(masque, W, H) {
+    var copie = masque.slice();
+    for (var y = 0; y < H; y++) {
+      for (var x = 0; x < W; x++) {
+        if (masque[y * W + x]) continue;
+        var voisin = false;
+        for (var dy = -1; dy <= 1 && !voisin; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            var yy = y + dy, xx = x + dx;
+            if (yy >= 0 && yy < H && xx >= 0 && xx < W && masque[yy * W + xx]) { voisin = true; break; }
+          }
+        }
+        if (voisin) copie[y * W + x] = 1;
+      }
+    }
+    return copie;
+  }
+
+  function scoreCroquis(photoCanvas, traceCanvas) {
+    var W = 64, H = 48;
+    var g = document.createElement("canvas");
+    g.width = W;
+    g.height = H;
+    var gx = g.getContext("2d");
+    gx.drawImage(photoCanvas, 0, 0, W, H);
+    var d = gx.getImageData(0, 0, W, H).data;
+    var lum = new Float32Array(W * H);
+    for (var i = 0; i < W * H; i++) {
+      lum[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    }
+    var mag = new Float32Array(W * H);
+    for (var y = 1; y < H - 1; y++) {
+      for (var x = 1; x < W - 1; x++) {
+        var gxx = lum[y * W + x + 1] - lum[y * W + x - 1];
+        var gyy = lum[(y + 1) * W + x] - lum[(y - 1) * W + x];
+        mag[y * W + x] = Math.sqrt(gxx * gxx + gyy * gyy);
+      }
+    }
+    var tri = Array.prototype.slice.call(mag).sort(function (a, b) { return b - a; });
+    var seuil = tri[Math.floor(tri.length * 0.22)] || 1;
+    var masque = new Uint8Array(W * H);
+    var nbMasque = 0;
+    for (i = 0; i < W * H; i++) {
+      if (mag[i] >= seuil) { masque[i] = 1; nbMasque++; }
+    }
+    var masqueD = dilater(dilater(masque, W, H), W, H);
+
+    var t = document.createElement("canvas");
+    t.width = W;
+    t.height = H;
+    var tx = t.getContext("2d");
+    tx.fillStyle = "#FFFFFF";
+    tx.fillRect(0, 0, W, H);
+    tx.drawImage(traceCanvas, 0, 0, W, H);
+    var td = tx.getImageData(0, 0, W, H).data;
+    var trait = new Uint8Array(W * H);
+    var nbTrait = 0;
+    for (i = 0; i < W * H; i++) {
+      if (td[i * 4] < 110) { trait[i] = 1; nbTrait++; }
+    }
+    if (nbTrait < 8 || nbMasque === 0) return 0;
+    var traitD = dilater(dilater(trait, W, H), W, H);
+
+    var bonnes = 0, couverts = 0;
+    for (i = 0; i < W * H; i++) {
+      if (trait[i] && masqueD[i]) bonnes++;
+      if (masque[i] && traitD[i]) couverts++;
+    }
+    var precision = bonnes / nbTrait;
+    var rappel = couverts / nbMasque;
+    if (precision + rappel === 0) return 0;
+    return Math.round((2 * precision * rappel / (precision + rappel)) * 100);
+  }
+
+  function croquis(conteneur, seuil, fin) {
+    conteneur.textContent = "";
+    sousTitre(conteneur, "Prends une photo du paysage, puis repasse ses contours au doigt. Fidélité exigée : " + seuil + " %.");
+
+    var L = 480, Ht = 360;
+    var photo = document.createElement("canvas");
+    photo.width = L;
+    photo.height = Ht;
+    var pctx = photo.getContext("2d");
+    pctx.fillStyle = "#EAE0C8";
+    pctx.fillRect(0, 0, L, Ht);
+    var trace = document.createElement("canvas");
+    trace.width = L;
+    trace.height = Ht;
+    var tctx = trace.getContext("2d");
+
+    var empilement = document.createElement("div");
+    empilement.className = "croquis-pile";
+    photo.className = "croquis-photo";
+    trace.className = "croquis-trace";
+    empilement.appendChild(photo);
+    empilement.appendChild(trace);
+    conteneur.appendChild(empilement);
+
+    var photoChargee = false;
+    var input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.capture = "environment";
+    input.className = "cache-visuellement";
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!f) return;
+      var img = new Image();
+      var urlObj = URL.createObjectURL(f);
+      img.onload = function () {
+        // cadrage "cover"
+        var ratio = Math.max(L / img.width, Ht / img.height);
+        var w = img.width * ratio, h = img.height * ratio;
+        pctx.fillStyle = "#EAE0C8";
+        pctx.fillRect(0, 0, L, Ht);
+        pctx.drawImage(img, (L - w) / 2, (Ht - h) / 2, w, h);
+        tctx.clearRect(0, 0, L, Ht);
+        photoChargee = true;
+        retour.textContent = "Photo reçue. Repasse les contours au doigt, puis rends le croquis.";
+        URL.revokeObjectURL(urlObj);
+      };
+      img.onerror = function () {
+        retour.textContent = "Photo illisible pour la guilde.";
+        URL.revokeObjectURL(urlObj);
+      };
+      img.src = urlObj;
+    });
+    conteneur.appendChild(input);
+
+    // tracé au doigt
+    var dessine = false;
+    var dernier = null;
+    function pos(e) {
+      var r = trace.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * (L / r.width), y: (e.clientY - r.top) * (Ht / r.height) };
+    }
+    function tracer(de, a) {
+      tctx.strokeStyle = "#1A1408";
+      tctx.lineWidth = 3;
+      tctx.lineCap = "round";
+      tctx.lineJoin = "round";
+      tctx.beginPath();
+      tctx.moveTo(de.x, de.y);
+      tctx.lineTo(a.x, a.y);
+      tctx.stroke();
+    }
+    trace.addEventListener("pointerdown", function (e) {
+      if (!photoChargee) { retour.textContent = "Prends d'abord la photo, arpenteur."; return; }
+      dessine = true;
+      dernier = pos(e);
+      tracer(dernier, { x: dernier.x + 0.1, y: dernier.y });
+      try { trace.setPointerCapture(e.pointerId); } catch (err) { /* capture optionnelle */ }
+      e.preventDefault();
+    });
+    trace.addEventListener("pointermove", function (e) {
+      if (!dessine) return;
+      var p = pos(e);
+      tracer(dernier, p);
+      dernier = p;
+      e.preventDefault();
+    });
+    function finTrait() { dessine = false; dernier = null; }
+    trace.addEventListener("pointerup", finTrait);
+    trace.addEventListener("pointercancel", finTrait);
+    trace.addEventListener("pointerleave", function () { if (dessine) finTrait(); });
+
+    var retour = document.createElement("p");
+    retour.className = "mini-jeu-retour";
+    retour.textContent = "Aucune photo pour l'instant.";
+    conteneur.appendChild(retour);
+
+    var actions = document.createElement("div");
+    actions.className = "mini-jeu-actions";
+    actions.appendChild(bouton("📸 Prendre la photo", "btn-principal", function () { input.click(); }));
+    actions.appendChild(bouton("Effacer le tracé", "btn-secondaire", function () {
+      tctx.clearRect(0, 0, L, Ht);
+      retour.textContent = "Tracé effacé. À ton doigt.";
+    }));
+    actions.appendChild(bouton("Rendre le croquis", "btn-principal", function () {
+      if (!photoChargee) { retour.textContent = "Sans photo, pas de croquis : la guilde n'achète pas l'encre au kilo."; return; }
+      var score = scoreCroquis(photo, trace);
+      if (score >= seuil) fin(true, score);
+      else retour.textContent = "Croquis rendu à " + score + " % (il faut " + seuil + " %). La guilde est difficile, pas aveugle : retente.";
+    }));
+    conteneur.appendChild(actions);
+  }
+
+  return {
+    grimoire: grimoire,
+    carteDechiree: carteDechiree,
+    messageChiffre: messageChiffre,
+    croquis: croquis,
+    normaliser: normaliser,
+    _genererSudoku: genererSudoku,
+    _compterSolutions: compterSolutions
+  };
+})();

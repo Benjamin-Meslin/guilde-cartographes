@@ -1,0 +1,435 @@
+/* La Guilde des Cartographes, charte parchemin, v0.1 */
+@import url("https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant:wght@500;600;600i&display=swap");
+
+:root {
+  --papier: #f3ead8;
+  --papier-vierge: #efe6d0;
+  --papier-fonce: #e0d3b8;
+  --encre: #2e2618;
+  --encre-claire: #6b5c44;
+  --accent: #a03027;
+  --eau: #7fa8c9;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: "Cormorant", Georgia, serif;
+  color: var(--encre);
+  background: var(--papier);
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---------- HUD de guilde ---------- */
+#hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  max-width: 300px;
+  padding: 10px 14px 12px;
+  background: var(--papier);
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+  box-shadow: 3px 3px 0 rgba(46, 38, 24, 0.25);
+}
+
+#hud h1 {
+  margin: 0 0 6px;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--encre);
+}
+
+#hud-rang {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#rang-titre {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+#barre-xp {
+  flex: 1;
+  height: 8px;
+  background: var(--papier-fonce);
+  border: 1px solid var(--encre-claire);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+#barre-xp-remplie {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+#rang-xp {
+  font-size: 12px;
+  color: var(--encre-claire);
+  white-space: nowrap;
+}
+
+#hud-lignes {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ---------- Barre d'outils ---------- */
+#barre-outils {
+  position: absolute;
+  bottom: 30px;
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#barre-outils button {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 13px;
+  padding: 8px 12px;
+  background: var(--papier);
+  color: var(--encre);
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.25);
+}
+
+#barre-outils button:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(46, 38, 24, 0.25);
+}
+
+#btn-reset {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ---------- Statut ---------- */
+#statut {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  z-index: 10;
+  max-width: 70%;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--encre-claire);
+  background: rgba(243, 234, 216, 0.85);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+/* ---------- Marqueur du joueur ---------- */
+.marqueur-joueur {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid var(--papier);
+  box-shadow: 0 0 0 2px var(--encre), 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- Volets (overlays) ---------- */
+.cache { display: none !important; }
+
+#voile {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(46, 38, 24, 0.4);
+}
+
+.volet {
+  position: fixed;
+  z-index: 21;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(520px, calc(100vw - 24px));
+  max-height: 84vh;
+  overflow-y: auto;
+  padding: 18px 20px 20px;
+  background: var(--papier);
+  border: 3px solid var(--encre);
+  border-radius: 8px;
+  box-shadow: 6px 6px 0 rgba(46, 38, 24, 0.3);
+}
+
+.volet-large {
+  width: min(620px, calc(100vw - 24px));
+}
+
+.volet h2 {
+  margin: 0 0 12px;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 17px;
+}
+
+.volet h3 {
+  margin: 10px 0 6px;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 15px;
+  color: var(--accent);
+}
+
+.volet p { font-size: 15px; line-height: 1.45; margin: 6px 0; }
+
+.fermer {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+  background: var(--papier);
+  color: var(--encre);
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* ---------- Journal ---------- */
+.journal-bloc {
+  border-top: 1px solid var(--encre-claire);
+  padding: 10px 0;
+  margin-top: 6px;
+}
+
+.journal-bloc h3 {
+  margin: 0 0 6px;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.journal-bloc button { margin-top: 6px; }
+
+.journal-commission {
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--encre-claire);
+  font-size: 14px;
+}
+
+/* ---------- PNJ et lettres ---------- */
+.pnj-bande {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--encre-claire);
+}
+
+.pnj-emoji {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.pnj-bande em { color: var(--encre-claire); font-size: 13px; }
+
+.pnj-replique {
+  font-style: italic;
+  color: var(--encre-claire);
+  margin: 6px 0 10px;
+}
+
+.lettre-papier {
+  padding: 12px 14px;
+  background: #f8f2e2;
+  border: 1px solid var(--encre-claire);
+  border-radius: 4px;
+  font-style: italic;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+
+.lettre-papier .lettre-vide { height: 10px; margin: 0; }
+
+.lettre-enigme {
+  padding: 14px;
+  background: #f8f2e2;
+  border: 1px solid var(--encre-claire);
+  border-radius: 4px;
+  font-style: italic;
+  font-size: 17px;
+  line-height: 1.5;
+  margin: 10px 0;
+}
+
+.champ-reponse {
+  width: 100%;
+  padding: 8px 10px;
+  font-family: "Cormorant", Georgia, serif;
+  font-size: 16px;
+  background: #fffaf0;
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+}
+
+/* ---------- Boutons de mini-jeu ---------- */
+.btn-principal, .btn-secondaire {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 13px;
+  padding: 8px 14px;
+  margin-right: 8px;
+  margin-bottom: 6px;
+  background: var(--papier);
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.25);
+}
+
+.btn-principal { background: var(--accent); color: var(--papier); border-color: var(--encre); }
+.btn-secondaire { color: var(--encre); }
+
+.mini-jeu-note { font-size: 13px; color: var(--encre-claire); }
+
+.mini-jeu-retour {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--accent);
+  min-height: 20px;
+}
+
+.mini-jeu-actions { margin-top: 10px; }
+
+.cache-visuellement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* ---------- Grimoire de chiffres (sudoku) ---------- */
+.grille-sudoku {
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  width: min(320px, 80vw);
+  margin: 12px auto;
+  border: 3px solid var(--encre);
+  background: #fffaf0;
+}
+
+.sudoku-case {
+  position: relative;
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--encre-claire);
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 18px;
+}
+
+.sudoku-case.donnee { font-weight: 700; background: #f0e7d2; }
+
+.sudoku-case input {
+  width: 100%;
+  height: 100%;
+  border: none;
+  text-align: center;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 18px;
+  color: var(--accent);
+  background: transparent;
+  outline: none;
+}
+
+.sudoku-case.faux { background: rgba(160, 48, 39, 0.18); }
+
+.sudoku-case.bord-boite-gauche { border-left: 2px solid var(--encre); }
+.sudoku-case.bord-boite-haut { border-top: 2px solid var(--encre); }
+
+/* ---------- Carte déchirée (puzzle) ---------- */
+.carte-modele {
+  display: block;
+  width: 130px;
+  margin: 8px auto;
+  border: 2px solid var(--encre-claire);
+  border-radius: 4px;
+  box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.2);
+}
+
+.grille-puzzle {
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  gap: 3px;
+  width: min(320px, 80vw);
+  margin: 12px auto;
+  background: var(--encre);
+  border: 3px solid var(--encre);
+  padding: 3px;
+}
+
+.puzzle-piece {
+  aspect-ratio: 1;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  background-color: var(--papier);
+  background-repeat: no-repeat;
+}
+
+.puzzle-piece.choisi {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* ---------- Croquis sur le vif ---------- */
+.croquis-pile {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  margin: 10px auto;
+  aspect-ratio: 4 / 3;
+  border: 3px solid var(--encre);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #eae0c8;
+}
+
+.croquis-photo, .croquis-trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.croquis-trace { touch-action: none; cursor: crosshair; }
+
+/* ---------- Téléphone ---------- */
+@media (max-width: 600px) {
+  #hud {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    max-width: none;
+    padding: 8px 10px;
+  }
+  #hud h1 { font-size: 13px; }
+  #barre-outils { bottom: 34px; right: 8px; }
+  #barre-outils button { font-size: 12px; padding: 7px 10px; }
+  .volet { padding: 14px 14px 16px; }
+}

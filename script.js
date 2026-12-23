@@ -1,0 +1,478 @@
+/* La Guilde des Cartographes, v0.1.
+ * Cur : carte parchemin (OpenFreeMap + MapLibre), brouillard-papier, GPS, HUD de guilde,
+ * persistance, API Core partagée avec le moteur de commissions (commissions.js).
+ */
+"use strict";
+
+(function () {
+  // ---------- Palette parchemin ----------
+  var ENC = {
+    papier: "#F3EAD8",
+    papierVierge: "#EFE6D0",
+    viergeTrait: "#D9CBAB",
+    encre: "#2E2618",
+    foret: "#8A9A5B",
+    herbe: "#A9B26A",
+    parc: "#A3B06B",
+    ferme: "#D8C68F",
+    residentiel: "#EAE0C8",
+    eau: "#7FA8C9",
+    route: "#C08A3E",
+    chemin: "#B08A4F",
+    routeMajeure: "#8A5A2B",
+    autoroute: "#7A4218",
+    rail: "#8A7A5B",
+    batiment: "#D9C7A9",
+    accent: "#A03027"
+  };
+
+  var TUILES_URL = "https://tiles.openfreemap.org/planet";
+  var GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
+
+  // ---------- Style de carte parchemin ----------
+  var STYLE = {
+    version: 8,
+    glyphs: GLYPHS_URL,
+    sources: {
+      openmaptiles: { type: "vector", url: TUILES_URL },
+      brouillard: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      },
+      commissions: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      }
+    },
+    layers: [
+      { id: "fond", type: "background", paint: { "background-color": ENC.papier } },
+
+      { id: "foret", type: "fill", source: "openmaptiles", "source-layer": "landcover",
+        filter: ["==", ["get", "class"], "wood"],
+        paint: { "fill-color": ENC.foret, "fill-opacity": 0.55 } },
+      { id: "herbe", type: "fill", source: "openmaptiles", "source-layer": "landcover",
+        filter: ["==", ["get", "class"], "grass"],
+        paint: { "fill-color": ENC.herbe, "fill-opacity": 0.45 } },
+
+      { id: "parc", type: "fill", source: "openmaptiles", "source-layer": "landuse",
+        filter: ["match", ["get", "class"], ["park", "grass", "cemetery"], true, false],
+        paint: { "fill-color": ENC.parc, "fill-opacity": 0.45 } },
+      { id: "fermes", type: "fill", source: "openmaptiles", "source-layer": "landuse",
+        filter: ["==", ["get", "class"], "farmland"],
+        paint: { "fill-color": ENC.ferme, "fill-opacity": 0.5 } },
+      { id: "residentiel", type: "fill", source: "openmaptiles", "source-layer": "landuse",
+        filter: ["==", ["get", "class"], "residential"],
+        paint: { "fill-color": ENC.residentiel, "fill-opacity": 0.7 } },
+
+      { id: "eau", type: "fill", source: "openmaptiles", "source-layer": "water",
+        paint: { "fill-color": ENC.eau } },
+      { id: "cours-deau", type: "line", source: "openmaptiles", "source-layer": "waterway",
+        paint: { "line-color": ENC.eau, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 16, 2] } },
+
+      { id: "batiments", type: "fill", source: "openmaptiles", "source-layer": "building",
+        minzoom: 14,
+        paint: { "fill-color": ENC.batiment, "fill-opacity": 0.9, "fill-outline-color": "rgba(46,38,24,0.15)" } },
+
+      { id: "chemins", type: "line", source: "openmaptiles", "source-layer": "transportation",
+        filter: ["match", ["get", "class"], ["path", "track"], true, false],
+        paint: { "line-color": ENC.chemin, "line-dasharray": [2, 1.5],
+                 "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.5, 17, 2] } },
+      { id: "routes-mineures", type: "line", source: "openmaptiles", "source-layer": "transportation",
+        filter: ["match", ["get", "class"], ["minor", "service"], true, false],
+        paint: { "line-color": ENC.route,
+                 "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.5, 16, 2.2] } },
+      { id: "routes-majeures", type: "line", source: "openmaptiles", "source-layer": "transportation",
+        filter: ["match", ["get", "class"], ["tertiary", "secondary", "primary", "trunk"], true, false],
+        paint: { "line-color": ENC.routeMajeure,
+                 "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.7, 16, 3.5] } },
+      { id: "autoroutes", type: "line", source: "openmaptiles", "source-layer": "transportation",
+        filter: ["==", ["get", "class"], "motorway"],
+        paint: { "line-color": ENC.autoroute,
+                 "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.7, 16, 4.5] } },
+      { id: "rails", type: "line", source: "openmaptiles", "source-layer": "transportation",
+        filter: ["==", ["get", "class"], "rail"],
+        minzoom: 12,
+        paint: { "line-color": ENC.rail, "line-dasharray": [3, 2],
+                 "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 16, 1.6] } },
+
+      { id: "frontieres", type: "line", source: "openmaptiles", "source-layer": "boundary",
+        filter: ["match", ["to-number", ["get", "admin_level"]], [2, 4], true, false],
+        paint: { "line-color": ENC.accent, "line-dasharray": [2, 2], "line-width": 0.8 } },
+
+      { id: "noms-lieux", type: "symbol", source: "openmaptiles", "source-layer": "place",
+        filter: ["match", ["get", "class"], ["city", "town", "village", "hamlet"], true, false],
+        layout: {
+          "text-field": ["coalesce", ["get", "name:fr"], ["get", "name"]],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 12, 14],
+          "text-letter-spacing": 0.05
+        },
+        paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1.2 } },
+
+      // ---------- Brouillard : papier vierge ----------
+      { id: "brouillard", type: "fill", source: "brouillard",
+        paint: { "fill-color": ENC.papierVierge, "fill-opacity": 1 } },
+      { id: "brouillard-traits", type: "line", source: "brouillard",
+        paint: { "line-color": ENC.viergeTrait, "line-width": 0.6 } },
+
+      // ---------- Marqueurs de la Guilde (au-dessus du papier vierge) ----------
+      { id: "marqueurs-commission", type: "circle", source: "commissions",
+        paint: {
+          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, ENC.accent],
+          "circle-stroke-color": ENC.encre,
+          "circle-stroke-width": 2,
+          "circle-radius": ["match", ["get", "role"], "histoire", 11, 7]
+        } },
+      { id: "marqueurs-commission-texte", type: "symbol", source: "commissions",
+        layout: {
+          "text-field": ["get", "lettre"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": ["match", ["get", "role"], "histoire", 12, 10]
+        },
+        paint: {
+          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, ENC.papier]
+        } }
+    ]
+  };
+
+  // ---------- Constantes d'exploration ----------
+  var CLE_SAUVEGARDE = "guilde-cartographes-v1";
+  var GRAVIER_FIN = 0.001;
+  var GRAVIER_GROS = 0.004;
+  var RAYON_REVELATION_M = 120;
+  var TITRES = [
+    { titre: "Apprenti", xp: 0 },
+    { titre: "Compagnon", xp: 100 },
+    { titre: "Arpenteur", xp: 300 },
+    { titre: "Cartographe", xp: 700 },
+    { titre: "Maître cartographe", xp: 1500 },
+    { titre: "Grand Maître", xp: 3000 }
+  ];
+
+  // ---------- État ----------
+  var data = { feuilles: [], xp: 0, florins: 0, commissions: null };
+  var feuilles = new Set();
+  var carte = null;
+  var marqueur = null;
+  var dernierePosition = null;
+  var dernierRang = 0;
+  var moduleCommissionsInit = false;
+
+  // ---------- Utilitaires ----------
+  function $(id) { return document.getElementById(id); }
+
+  function statut(texte) {
+    var el = $("statut");
+    if (el) el.textContent = texte;
+  }
+
+  function cleFeuille(lat, lon) {
+    return Math.round(lat / GRAVIER_FIN) + "|" + Math.round(lon / GRAVIER_FIN);
+  }
+
+  function distanceMetres(lat1, lon1, lat2, lon2) {
+    var R = 6371000;
+    var mLat = (lat2 - lat1) * Math.PI / 180;
+    var mLon = (lon2 - lon1) * Math.PI / 180;
+    var a = Math.sin(mLat / 2) * Math.sin(mLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(mLon / 2) * Math.sin(mLon / 2);
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  // ---------- Révélation (poser l'encre) ----------
+  function reveler(lat, lon) {
+    var rayon = RAYON_REVELATION_M;
+    var nouvelles = 0;
+    var pas = GRAVIER_FIN;
+    var dLat = rayon / 111320;
+    var dLon = rayon / (111320 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
+    for (var lat2 = lat - dLat; lat2 <= lat + dLat + 1e-9; lat2 += pas) {
+      for (var lon2 = lon - dLon; lon2 <= lon + dLon + 1e-9; lon2 += pas) {
+        if (distanceMetres(lat, lon, lat2, lon2) <= rayon) {
+          var k = cleFeuille(lat2, lon2);
+          if (!feuilles.has(k)) {
+            feuilles.add(k);
+            nouvelles++;
+          }
+        }
+      }
+    }
+    return nouvelles;
+  }
+
+  // ---------- Brouillard (papier vierge) ----------
+  function celluleGrosseRevelee(latCentre, lonCentre) {
+    for (var dLat = -1.5; dLat <= 1.5; dLat += 1) {
+      for (var dLon = -1.5; dLon <= 1.5; dLon += 1) {
+        if (feuilles.has(cleFeuille(latCentre + dLat * GRAVIER_FIN, lonCentre + dLon * GRAVIER_FIN))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function majBrouillard() {
+    if (!carte || !carte.getStyle()) return;
+    var b = carte.getBounds();
+    var w = b.getWest(), e = b.getEast(), s = b.getSouth(), n = b.getNorth();
+    var dx = (e - w) * 0.1, dy = (n - s) * 0.1;
+    w -= dx; e += dx; s -= dy; n += dy;
+
+    var polygones = [];
+    if (carte.getZoom() < 11) {
+      polygones.push([[[w, n], [w, s], [e, s], [e, n], [w, n]]]);
+    } else {
+      for (var lat = Math.floor(s / GRAVIER_GROS) * GRAVIER_GROS; lat < n; lat += GRAVIER_GROS) {
+        for (var lon = Math.floor(w / GRAVIER_GROS) * GRAVIER_GROS; lon < e; lon += GRAVIER_GROS) {
+          if (!celluleGrosseRevelee(lat + GRAVIER_GROS / 2, lon + GRAVIER_GROS / 2)) {
+            polygones.push([[
+              [lon, lat], [lon, lat + GRAVIER_GROS],
+              [lon + GRAVIER_GROS, lat + GRAVIER_GROS], [lon + GRAVIER_GROS, lat],
+              [lon, lat]
+            ]]);
+          }
+        }
+      }
+    }
+    var source = carte.getSource("brouillard");
+    if (source) {
+      source.setData({
+        type: "Feature",
+        properties: {},
+        geometry: { type: "MultiPolygon", coordinates: polygones }
+      });
+    }
+  }
+
+  // ---------- HUD ----------
+  function rangIndex() {
+    var idx = 0;
+    for (var i = 0; i < TITRES.length; i++) {
+      if (data.xp >= TITRES[i].xp) idx = i;
+    }
+    return idx;
+  }
+
+  function rangTitre() {
+    return TITRES[rangIndex()].titre;
+  }
+
+  function palier() {
+    return Math.min(rangIndex(), 3);
+  }
+
+  function majHud() {
+    var idx = rangIndex();
+    var t = TITRES[idx];
+    var suivant = TITRES[idx + 1] || null;
+    $("rang-titre").textContent = t.titre;
+    if (suivant) {
+      var pct = Math.max(0, Math.min(100, Math.round(((data.xp - t.xp) / (suivant.xp - t.xp)) * 100)));
+      $("rang-xp").textContent = data.xp + " / " + suivant.xp + " XP";
+      $("barre-xp-remplie").style.width = pct + "%";
+    } else {
+      $("rang-xp").textContent = data.xp + " XP";
+      $("barre-xp-remplie").style.width = "100%";
+    }
+    $("florins").textContent = data.florins;
+    $("cases").textContent = feuilles.size;
+  }
+
+  function ajouterXp(n) {
+    data.xp += n;
+    if (rangIndex() > dernierRang) {
+      dernierRang = rangIndex();
+      statut("La Guilde te nomme " + TITRES[dernierRang].titre + " !");
+    }
+    majHud();
+    sauver();
+  }
+
+  function ajouterFlorins(n) {
+    data.florins += n;
+    majHud();
+    sauver();
+  }
+
+  // ---------- Persistance ----------
+  function sauver() {
+    data.feuilles = Array.from(feuilles);
+    if (window.Commissions && typeof window.Commissions.etatPourSauvegarde === "function") {
+      data.commissions = window.Commissions.etatPourSauvegarde();
+    }
+    try {
+      localStorage.setItem(CLE_SAUVEGARDE, JSON.stringify(data));
+    } catch (err) {
+      statut("Impossible de sauvegarder (stockage plein ?)");
+    }
+  }
+
+  function charger() {
+    try {
+      var brut = localStorage.getItem(CLE_SAUVEGARDE);
+      if (!brut) return;
+      var lu = JSON.parse(brut);
+      if (Array.isArray(lu.feuilles)) feuilles = new Set(lu.feuilles);
+      if (typeof lu.xp === "number") data.xp = lu.xp;
+      if (typeof lu.florins === "number") data.florins = lu.florins;
+      if (lu.commissions) data.commissions = lu.commissions;
+    } catch (err) {
+      statut("Sauvegarde illisible, départ à zéro");
+    }
+    dernierRang = rangIndex();
+  }
+
+  function exporter() {
+    data.feuilles = Array.from(feuilles);
+    var contenu = {
+      jeu: "guilde-cartographes",
+      version: 2,
+      date: new Date().toISOString(),
+      xp: data.xp,
+      florins: data.florins,
+      feuilles: data.feuilles,
+      commissions: data.commissions
+    };
+    var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "guilde-cartographes-sauvegarde.json";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 2000);
+    statut("Sauvegarde téléchargée");
+  }
+
+  // ---------- GPS ----------
+  function surFix(pos) {
+    var lat = pos.coords.latitude;
+    var lon = pos.coords.longitude;
+    var precision = pos.coords.accuracy || 0;
+    dernierePosition = [lon, lat];
+    if (marqueur) marqueur.setLngLat(dernierePosition);
+    var nouvelles = reveler(lat, lon);
+    if (nouvelles > 0) {
+      sauver();
+      majBrouillard();
+      majHud();
+    }
+    if (moduleCommissionsInit && window.Commissions) {
+      window.Commissions.surFix(lat, lon);
+    } else {
+      statut("Position ±" + Math.round(precision) + " m, " + nouvelles + " feuille(s) posée(s)");
+    }
+  }
+
+  function erreurGps(err) {
+    var messages = {
+      1: "Localisation refusée, autorise-la dans le navigateur",
+      2: "Position indisponible",
+      3: "Délai dépassé"
+    };
+    statut(messages[err.code] || "Erreur de localisation");
+  }
+
+  function demarrerGps() {
+    if (!("geolocation" in navigator)) {
+      statut("Géolocalisation non disponible");
+      return;
+    }
+    navigator.geolocation.watchPosition(surFix, erreurGps, {
+      enableHighAccuracy: true,
+      maximumAge: 5000,
+      timeout: 20000
+    });
+  }
+
+  // ---------- API Core (consommée par commissions.js) ----------
+  var Core = {
+    get data() { return data; },
+    carte: function () { return carte; },
+    position: function () { return dernierePosition; },
+    statut: statut,
+    sauver: sauver,
+    distanceMetres: distanceMetres,
+    ajouterXp: ajouterXp,
+    ajouterFlorins: ajouterFlorins,
+    rangIndex: rangIndex,
+    rangTitre: rangTitre,
+    palier: palier,
+    TITRES: function () { return TITRES; },
+    majHud: majHud
+  };
+  window.Core = Core;
+
+  // ---------- Démarrage ----------
+  function demarrer() {
+    if (typeof maplibregl === "undefined") {
+      statut("MapLibre n'a pas pu être chargé (connexion ?)");
+      return;
+    }
+    charger();
+
+    carte = new maplibregl.Map({
+      container: "map",
+      style: STYLE,
+      center: [2.4, 46.5],
+      zoom: 5.6,
+      attributionControl: {
+        compact: true,
+        customAttribution: "© OpenStreetMap contributors, tuiles OpenFreeMap"
+      }
+    });
+
+    var elJoueur = document.createElement("div");
+    elJoueur.className = "marqueur-joueur";
+    marqueur = new maplibregl.Marker({ element: elJoueur })
+      .setLngLat([2.4, 46.5])
+      .addTo(carte);
+
+    carte.on("moveend", function () {
+      majBrouillard();
+      if (moduleCommissionsInit && window.Commissions) window.Commissions.surMoveend();
+    });
+    carte.on("load", function () {
+      majBrouillard();
+      majHud();
+      if (window.Commissions) {
+        window.Commissions.init(Core);
+        moduleCommissionsInit = true;
+      }
+      statut("Marche pour poser l'encre sur la carte");
+    });
+
+    $("btn-loc").addEventListener("click", function () {
+      if (dernierePosition) {
+        carte.jumpTo({ center: dernierePosition, zoom: Math.max(carte.getZoom(), 15) });
+      } else {
+        statut("Position encore inconnue, active la localisation");
+      }
+    });
+    $("btn-export").addEventListener("click", exporter);
+    $("btn-reset").addEventListener("click", function () {
+      if (window.confirm("Effacer toute ta progression d'arpenteur ?")) {
+        feuilles = new Set();
+        data.xp = 0;
+        data.florins = 0;
+        data.commissions = null;
+        dernierRang = 0;
+        sauver();
+        statut("Nouveau départ, Apprenti. Recharge la page pour réinitialiser l'histoire.");
+      }
+    });
+
+    demarrerGps();
+    majHud();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", demarrer);
+  } else {
+    demarrer();
+  }
+})();

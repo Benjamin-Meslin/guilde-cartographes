@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>La Guilde des Cartographes</title>
+  <meta name="description" content="RPG géolocalisé : arpente le monde réel, pose l'encre sur la carte, monte les rangs de la guilde.">
+  <meta name="theme-color" content="#2E2618">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+</head>
+<body>
+  <div id="map" aria-label="Carte de la guilde"></div>
+
+  <header id="hud">
+    <h1>La Guilde des Cartographes</h1>
+    <div id="hud-rang">
+      <span id="rang-titre">Apprenti</span>
+      <div id="barre-xp"><div id="barre-xp-remplie"></div></div>
+      <span id="rang-xp">0 / 100 XP</span>
+    </div>
+    <div id="hud-lignes">
+      <div>Florins : <strong id="florins">0</strong></div>
+      <div>Encre posée : <strong id="cases">0</strong> feuilles</div>
+    </div>
+  </header>
+
+  <div id="barre-outils">
+    <button id="btn-journal" type="button" title="Journal de bord de la guilde">📜 Journal</button>
+    <button id="btn-commissions" type="button" title="Chercher des commissions autour de toi">🎯 Commissions</button>
+    <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
+    <button id="btn-export" type="button" title="Télécharger ma sauvegarde">💾 Sauvegarde</button>
+    <button id="btn-reset" type="button" title="Effacer ma progression">🧹 Repartir de zéro</button>
+  </div>
+
+  <div id="statut" role="status"></div>
+
+  <!-- ---------- Volets ---------- -->
+  <div id="voile" class="cache"></div>
+
+  <section id="volet-journal" class="volet cache" aria-label="Journal de bord">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>Journal de bord</h2>
+    <div id="corps-journal"></div>
+  </section>
+
+  <section id="volet-lettre" class="volet cache" aria-label="Lettre de la guilde">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <div id="corps-lettre"></div>
+  </section>
+
+  <section id="volet-commission" class="volet cache" aria-label="Commission">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <div id="corps-commission"></div>
+  </section>
+
+  <section id="volet-mini-jeu" class="volet volet-large cache" aria-label="Mini-jeu">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2 id="mini-jeu-titre"></h2>
+    <div id="mini-jeu-conteneur"></div>
+  </section>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("sw.js").catch(function () {});
+      });
+    }
+  </script>
+  <script defer src="histoire.js"></script>
+  <script defer src="mini-jeux.js"></script>
+  <script defer src="commissions.js"></script>
+  <script defer src="script.js"></script>
+</body>
+</html>
