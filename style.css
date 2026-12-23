@@ -119,11 +119,6 @@ html, body {
   box-shadow: 1px 1px 0 rgba(46, 38, 24, 0.25);
 }
 
-#btn-reset {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
 /* ---------- Statut ---------- */
 #statut {
   position: absolute;
@@ -149,21 +144,56 @@ html, body {
   box-shadow: 0 0 0 2px var(--encre), 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
-/* Flèche de regard (vue subjective) : pointe dans le sens où l'on regarde */
+/* Regard (vue subjective) : cône de vision + aiguille, pivote sur le point du joueur */
 .marqueur-joueur-fleche {
   display: none;
   position: absolute;
   left: 50%;
   bottom: 20px;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  pointer-events: none;
+  /* Aiguille centrale : part du point du joueur (12px au-dessus du bas) vers l'avant */
+  background: linear-gradient(to right,
+    transparent 0, transparent calc(50% - 2px),
+    var(--encre) calc(50% - 2px), var(--encre) calc(50% + 2px),
+    transparent calc(50% + 2px));
+  -webkit-mask-image: linear-gradient(to top, transparent 0 12px, #000 12px);
+  mask-image: linear-gradient(to top, transparent 0 12px, #000 12px);
+  transform-origin: 50% 84px; /* le pivot reste sur le point du joueur */
+  transition: transform 0.2s ease-out;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 1px rgba(243, 234, 216, 0.8));
+}
+
+/* Cône de champ de vision : bords nets de vermillon, cœur estompé avec la distance */
+.marqueur-joueur-fleche::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(from -30deg at 50% 84px,
+    rgba(160, 48, 39, 0) 0deg,
+    rgba(160, 48, 39, 0.5) 1.5deg,
+    rgba(160, 48, 39, 0.16) 30deg,
+    rgba(160, 48, 39, 0.16) 55deg,
+    rgba(160, 48, 39, 0.5) 58.5deg,
+    rgba(160, 48, 39, 0) 60deg);
+  -webkit-mask-image: radial-gradient(circle 80px at 50% 84px, #000 0 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
+  mask-image: radial-gradient(circle 80px at 50% 84px, #000 0 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
+}
+
+/* Pointe de l'aiguille, au centre du cône : aucun doute sur le sens du regard */
+.marqueur-joueur-fleche::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 9px);
+  bottom: 86px;
   width: 0;
   height: 0;
-  margin-left: -7px;
-  border-left: 7px solid transparent;
-  border-right: 7px solid transparent;
-  border-bottom: 14px solid var(--encre);
-  transform-origin: 50% 12px; /* le pivot reste sur le point du joueur */
-  transition: transform 0.2s ease-out;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-bottom: 15px solid var(--encre);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 1px rgba(243, 234, 216, 0.9));
 }
 
 #barre-outils button[aria-pressed="true"] {
