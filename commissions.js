@@ -1,6 +1,8 @@
 /* La Guilde des Cartographes, v0.1 : moteur de commissions et histoire.
  * Commissions secondaires générées autour du joueur (POI OpenStreetMap via Overpass,
  * monde partagé), chapitres de l'histoire principale, PNJ, journal, marqueurs.
+ * v0.2.3 : fresque urbaine (graffiti sans marqueur, privilégiée en ville via Nominatim),
+ * sac de l'arpenteur (trophées, revente), troisième miroir Overpass.
  */
 "use strict";
 
@@ -24,7 +26,8 @@ window.Commissions = (function () {
     rendezVous: null,
     chapitreSurPlace: false,
     itineraire: null,
-    historique: []
+    historique: [],
+    inventaire: []
   };
 
   var derniereGeneration = 0;
@@ -86,7 +89,8 @@ window.Commissions = (function () {
   // ------------------------------------------------------------------
   var SERVEURS_OVERPASS = [
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter"
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter"
   ];
 
   function overpass(lat, lon, categories, rayon) {
@@ -147,6 +151,33 @@ window.Commissions = (function () {
       if (d < dMin) { dMin = d; meilleur = pool[i]; }
     }
     return meilleur;
+  }
+
+  // ------------------------------------------------------------------
+  // Nominatim : suis-je en ville ? (pour la fresque urbaine : les graffitis
+  // ne sont pas dans OSM, en ville on en trouve à chaque coin de rue)
+  // ------------------------------------------------------------------
+  var villeCache = null; // { lat, lon, ville, quand }
+
+  function estEnVille(lat, lon) {
+    if (villeCache && Date.now() - villeCache.quand < 600000 &&
+        Core.distanceMetres(lat, lon, villeCache.lat, villeCache.lon) < 1500) {
+      return Promise.resolve(villeCache.ville);
+    }
+    var url = "https://nominatim.openstreetmap.org/reverse?lat=" + lat.toFixed(5) + "&lon=" + lon.toFixed(5) +
+      "&format=jsonv2&accept-language=fr";
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (d) {
+      var a = (d && d.address) || {};
+      var ville = !!(a.city || a.town || a.municipality || a.borough || a.city_district);
+      villeCache = { lat: lat, lon: lon, ville: ville, quand: Date.now() };
+      return ville;
+    }).catch(function () {
+      villeCache = { lat: lat, lon: lon, ville: false, quand: Date.now() };
+      return false;
+    });
   }
 
   // ------------------------------------------------------------------
@@ -255,6 +286,8 @@ window.Commissions = (function () {
         return { enigme: choisir(banque) };
       case "croquis":
         return { seuil: [50, 50, 70, 85][palier] };
+      case "graffiti":
+        return { seuil: [40, 40, 55, 70][palier] };
       case "itineraire":
         return { etapes: [2, 3, 3, 4][palier] };
       default:
@@ -268,7 +301,19 @@ window.Commissions = (function () {
     messageChiffre: { lettre: "M", pnj: "anselme" },
     croquis: { lettre: "C", pnj: "ysolt" },
     carteDechiree: { lettre: "D", pnj: "anselme" },
-    itineraire: { lettre: "I", pnj: "ysolt" }
+    itineraire: { lettre: "I", pnj: "ysolt" },
+    graffiti: { lettre: "A", pnj: "ysolt" }
+  };
+
+  // Trophées glissés dans le sac à la fin d'une commission (la Guilde les rachète).
+  var OBJETS_COMMISSION = {
+    reperage: { nom: "Caillou repère", emoji: "🪨", valeur: 5 },
+    grimoire: { nom: "Plume de cygne", emoji: "🪶", valeur: 8 },
+    messageChiffre: { nom: "Loupe d'archiviste", emoji: "🔍", valeur: 10 },
+    croquis: { nom: "Craie de terrain", emoji: "🖍", valeur: 12 },
+    carteDechiree: { nom: "Fragment de carte", emoji: "🗺️", valeur: 20 },
+    itineraire: { nom: "Boussole ébréchée", emoji: "🧭", valeur: 18 },
+    graffiti: { nom: "Pochoir d'artiste", emoji: "🎨", valeur: 15 }
   };
 
   function titreCommission(type, params, palier) {
@@ -279,6 +324,7 @@ window.Commissions = (function () {
       case "messageChiffre": return "Message chiffré";
       case "croquis": return "Croquis sur le vif (" + params.seuil + " %)";
       case "itineraire": return "Itinéraire de l'arpenteur (" + params.etapes + " étapes)";
+      case "graffiti": return "Fresque urbaine (" + params.seuil + " %)";
       default: return "Commission";
     }
   }
@@ -303,13 +349,15 @@ window.Commissions = (function () {
     Core.statut(messageGeneration);
 
     var palier = palierCourant();
-    return overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYON_ACTION_M)
-      .then(function (pools) {
-        derniereGeneration = Date.now();
-        dernierePosGeneration = p;
-        composer(pools, palier);
-        generationEnCours = false;
-      })
+    return Promise.all([
+      estEnVille(p[1], p[0]),
+      overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYON_ACTION_M)
+    ]).then(function (resultats) {
+      derniereGeneration = Date.now();
+      dernierePosGeneration = p;
+      composer(resultats[1], palier, resultats[0]);
+      generationEnCours = false;
+    })
       .catch(function () {
         generationEnCours = false;
         messageGeneration = "Overpass injoignable : les commissions attendront un peu. Vérifie ta connexion et réessaie.";
@@ -317,9 +365,14 @@ window.Commissions = (function () {
       });
   }
 
-  function composer(pools, palier) {
+  function composer(pools, palier, estVille) {
     var typesPresents = {};
     for (var i = 0; i < etat.actives.length; i++) typesPresents[etat.actives[i].type] = true;
+
+    // fresque urbaine : pas de POI (les graffitis ne sont pas dans OSM),
+    // elle se joue là où tu trouves un graffiti. Privilégiée en ville.
+    var planGraffiti = null;
+    if (estVille && !typesPresents.graffiti) planGraffiti = { type: "graffiti" };
 
     var plans = [];
     // repérage
@@ -365,11 +418,12 @@ window.Commissions = (function () {
       if (etapes.length === nbEtapes) plans.push({ type: "itineraire", etapes: etapes });
     }
 
-    // melanger puis remplir jusqu'a 3
+    // melanger puis remplir jusqu'a 3 (la fresque urbaine reste en tete : privilegiee en ville)
     for (var m = plans.length - 1; m > 0; m--) {
       var j = Math.floor(Math.random() * (m + 1));
       var t = plans[m]; plans[m] = plans[j]; plans[j] = t;
     }
+    if (planGraffiti) plans.unshift(planGraffiti);
     var ajoutees = 0;
     for (var k = 0; k < plans.length && etat.actives.length < NB_MAX_ACTIVES; k++) {
       var plan = plans[k];
@@ -473,6 +527,7 @@ window.Commissions = (function () {
     for (var i = etat.actives.length - 1; i >= 0; i--) {
       var c = etat.actives[i];
       if (etat.actives.indexOf(c) === -1) continue;
+      if (c.type === "graffiti") continue; // pas de lieu : elle se joue ou tu trouves un graffiti
       if (c.type === "reperage") {
         var d = Core.distanceMetres(lat, lon, c.poi.lat, c.poi.lon);
         if (d <= RAYON_ACTIVATION_M) {
@@ -603,6 +658,7 @@ window.Commissions = (function () {
       case "croquis": return "Prends une photo du paysage et croque ses contours.";
       case "itineraire": return "Suis les étapes : l'arrivée sur place valide chacune.";
       case "reperage": return "Arrive sur place, le repère se confirme de lui-même.";
+      case "graffiti": return "Débusque un graffiti (en ville, ils sont à chaque coin), photographie-le et reproduis-le au doigt.";
       default: return "";
     }
   }
@@ -642,6 +698,9 @@ window.Commissions = (function () {
       case "croquis":
         MJ.croquis(ecran, c.params.seuil, fin);
         break;
+      case "graffiti":
+        MJ.graffiti(ecran, c.params.seuil, fin);
+        break;
       default:
         fin(false, 0);
     }
@@ -664,7 +723,12 @@ window.Commissions = (function () {
     Core.ajouterXp(c.xp);
     Core.ajouterFlorins(c.florins);
     consigner(c.titre, c.xp, c.florins);
-    Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + c.xp + " XP, +" + c.florins + " fl.");
+    var objet = OBJETS_COMMISSION[c.type];
+    if (objet) {
+      etat.inventaire.push({ nom: objet.nom, emoji: objet.emoji, valeur: objet.valeur, quand: Date.now() });
+    }
+    Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + c.xp + " XP, +" + c.florins + " fl." +
+      (objet ? " · " + objet.nom + " " + objet.emoji + " glissé dans ton sac !" : ""));
     Core.sauver();
     majMarqueurs();
     fermerVolets();
@@ -1097,6 +1161,30 @@ window.Commissions = (function () {
     }
     for (var i = 0; i < etat.actives.length; i++) {
       (function (cc) {
+        if (cc.type === "graffiti") {
+          var itemG = document.createElement("div");
+          itemG.className = "quete";
+          var pastilleG = document.createElement("span");
+          pastilleG.className = "leg-pastille";
+          pastilleG.textContent = cc.lettre;
+          var ligneG = document.createElement("p");
+          ligneG.className = "quete-titre";
+          ligneG.textContent = cc.titre + " — graffiti à dénicher (pas de marqueur : à toi de le trouver)";
+          ligneG.insertBefore(pastilleG, ligneG.firstChild);
+          itemG.appendChild(ligneG);
+          var detailG = document.createElement("p");
+          detailG.className = "quete-detail";
+          detailG.textContent = consigneType(cc) + " Récompense : " + cc.xp + " XP, " + cc.florins + " florins.";
+          itemG.appendChild(detailG);
+          var actionsG = document.createElement("div");
+          actionsG.className = "mini-jeu-actions";
+          actionsG.appendChild(boutonBloc("📸 Photographier le graffiti", "btn-principal", function () {
+            lancerMiniJeu(cc, null);
+          }));
+          itemG.appendChild(actionsG);
+          com.appendChild(itemG);
+          return;
+        }
         var item = document.createElement("div");
         item.className = "quete";
         var cible = cibleCommission(cc);
@@ -1200,7 +1288,8 @@ window.Commissions = (function () {
       messageChiffre: "Message chiffré : énigme à déchiffrer",
       croquis: "Croquis sur le vif : photo + tracé au doigt",
       carteDechiree: "Carte déchirée : puzzle à reconstituer",
-      itineraire: "Itinéraire de l'arpenteur : étapes à suivre"
+      itineraire: "Itinéraire de l'arpenteur : étapes à suivre",
+      graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur"
     };
     for (var type in TITRES_TYPES) {
       marqueurs.appendChild(ligneLegendePastille(TITRES_TYPES[type].lettre, "", titreCommission(type, parametresType(type, 0), 0).replace(/ \(.*\)$/, ""), descriptions[type]));
@@ -1267,6 +1356,69 @@ window.Commissions = (function () {
   }
 
   // ------------------------------------------------------------------
+  // Sac de l'arpenteur (trophées des commissions, revente à la Guilde)
+  // ------------------------------------------------------------------
+  function majInventaire() {
+    var corps = $("corps-inventaire");
+    if (!corps) return;
+    corps.textContent = "";
+    var groupes = {};
+    var ordre = [];
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      var o = etat.inventaire[i];
+      if (!groupes[o.nom]) {
+        groupes[o.nom] = { nom: o.nom, emoji: o.emoji, valeur: o.valeur, n: 0 };
+        ordre.push(o.nom);
+      }
+      groupes[o.nom].n++;
+    }
+    if (!ordre.length) {
+      var vide = document.createElement("p");
+      vide.className = "historique-vide";
+      vide.textContent = "Ton sac est vide. Les commissions payent en XP et en florins, et glissent parfois un trophée dedans.";
+      corps.appendChild(vide);
+      return;
+    }
+    for (var g = 0; g < ordre.length; g++) {
+      (function (objet) {
+        var ligne = document.createElement("div");
+        ligne.className = "sac-ligne";
+        var identite = document.createElement("span");
+        identite.className = "sac-objet";
+        identite.textContent = objet.emoji + " " + objet.nom + (objet.n > 1 ? " ×" + objet.n : "");
+        ligne.appendChild(identite);
+        var valeur = document.createElement("span");
+        valeur.className = "sac-valeur";
+        valeur.textContent = "la Guilde rachète " + objet.valeur + " fl. pièce";
+        ligne.appendChild(valeur);
+        ligne.appendChild(boutonBloc("Vendre (+" + objet.valeur + " fl.)", "btn-secondaire", function () {
+          vendreObjet(objet.nom);
+        }));
+        corps.appendChild(ligne);
+      })(groupes[ordre[g]]);
+    }
+    corps.appendChild(texteBloc("La boutique de Capucine Rey (v0.3) achètera aussi, et les échanges entre arpenteurs attendront le mode en ligne : garde ce qui te plaît."));
+  }
+
+  function vendreObjet(nom) {
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      if (etat.inventaire[i].nom === nom) {
+        var o = etat.inventaire.splice(i, 1)[0];
+        Core.ajouterFlorins(o.valeur);
+        Core.statut("La Guilde rachète ton " + o.nom + " " + o.emoji + " : +" + o.valeur + " fl.");
+        Core.sauver();
+        majInventaire();
+        return;
+      }
+    }
+  }
+
+  function ouvrirInventaire() {
+    majInventaire();
+    afficherVolet("volet-inventaire");
+  }
+
+  // ------------------------------------------------------------------
   // Init
   // ------------------------------------------------------------------
   function init(core) {
@@ -1284,13 +1436,11 @@ window.Commissions = (function () {
       etat.chapitreSurPlace = !!lu.chapitreSurPlace;
       etat.itineraire = lu.itineraire || null;
       etat.historique = lu.historique || [];
+      etat.inventaire = lu.inventaire || [];
     }
 
     $("btn-journal").addEventListener("click", ouvrirJournal);
-    $("btn-commissions").addEventListener("click", function () {
-      generer(true);
-      ouvrirJournal();
-    });
+    $("btn-inventaire").addEventListener("click", ouvrirInventaire);
     $("btn-legende").addEventListener("click", ouvrirLegende);
     $("voile").addEventListener("click", fermerVolets);
     var fermers = document.querySelectorAll("[data-fermer]");
@@ -1317,6 +1467,8 @@ window.Commissions = (function () {
     majMarqueurs: majMarqueurs,
     ouvrirJournal: ouvrirJournal,
     ouvrirLegende: ouvrirLegende,
+    ouvrirInventaire: ouvrirInventaire,
+    majInventaire: majInventaire,
     tracerItineraire: tracerItineraire,
     effacerItineraire: effacerItineraire,
     _test: {
@@ -1330,7 +1482,9 @@ window.Commissions = (function () {
       tracerItineraire: tracerItineraire,
       effacerItineraire: effacerItineraire,
       trace: function () { return trace; },
-      etat: function () { return etat; }
+      etat: function () { return etat; },
+      vendreObjet: vendreObjet,
+      estEnVille: estEnVille
     }
   };
 })();

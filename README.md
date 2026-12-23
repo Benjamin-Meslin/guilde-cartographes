@@ -22,9 +22,10 @@ Les chapitres sont jalonnés de rangs (il faut être Compagnon pour le chapitre 
 
 ## Mécaniques (décisions validées)
 
-- **Monde partagé** : les POI viennent d'OpenStreetMap via Overpass, identiques pour tous.
+- **Monde partagé** : les POI viennent d'OpenStreetMap via Overpass (trois serveurs en cascade : overpass-api.de, kumi.systems, private.coffee), identiques pour tous. Nominatim (géocodage inversé) détecte si le joueur est en ville, pour privilégier la fresque urbaine.
 - **Difficulté liée au joueur** : les commissions secondaires suivent le rang (Apprenti, Compagnon, Arpenteur, Cartographe, Maître cartographe, Grand Maître), la proximité choisit le lieu. 3 commissions actives simultanées, rayon d'action 1,5 km.
-- **Six commissions** : croquis sur le vif (photo + tracé au doigt, score de ressemblance, seuils 50/70/85 %), repérage de terrain (arrivée sur un POI OSM : banc, fontaine, arbre, point de vue selon palier), itinéraire de l'arpenteur (chaîne d'étapes, paie double), grimoire de chiffres (sudoku 4x4/6x6/9x9 généré), carte déchirée (puzzle), message chiffré (énigmes).
+- **Sept commissions** : croquis sur le vif (photo + tracé au doigt, score de ressemblance, seuils 50/70/85 %), repérage de terrain (arrivée sur un POI OSM : banc, fontaine, arbre, point de vue selon palier), itinéraire de l'arpenteur (chaîne d'étapes, paie double), grimoire de chiffres (sudoku 4x4/6x6/9x9 généré), carte déchirée (puzzle), message chiffré (énigmes), fresque urbaine (graffiti : photo + reproduction au doigt, seuils 40/55/70 % ; sans marqueur ni POI, les graffitis n'étant pas référencés dans OSM, elle se joue au moment où l'on en trouve un, et la Guilde ne la propose qu'en ville).
+- **Sac de l'arpenteur** : chaque commission rendue glisse un trophée dans le sac (pochoir d'artiste, plume de cygne, fragment de carte, boussole ébréchée...). La Guilde rachète chaque objet à sa valeur ; la boutique de Capucine (v0.3) en fera plus, et les échanges entre arpenteurs attendent le mode en ligne.
 - **Économie** : XP par palier 10/25/50/100, florins 10/20/35/60 (double pour les itinéraires). Le fournisseur vendra lanterne (25 fl), encre fine (15 fl), fragments de carte (40-80 fl), longue-vue (200 fl), sceaux.
 - **Fragments de carte** : révéleront des zones non arpentées ; le mode en ligne à terme n'autorisera l'échange que de fragments découverts ou achetés soi-même.
 - **Itinéraires de la Guilde** : depuis le journal, chaque commission et chaque rendez-vous de l'histoire peut recevoir un itinéraire, tracé en petits tirets vermillon comme sur une carte de pirates, visible même sur le papier vierge. Le chemin réel vient d'OSRM (profil piéton, serveur de secours), la ligne à vol d'oiseau en dernier recours. Une boussole (rose des vents) vit en bas à gauche de la carte.
@@ -39,7 +40,7 @@ cd ~\Documents\guilde-cartographes
 python -m http.server 8000
 ```
 
-puis ouvrir http://localhost:8000 (ou `npx serve .` si Node est installé). Internet requis (tuiles OpenFreeMap, CDN MapLibre, Google Fonts, Overpass).
+puis ouvrir http://localhost:8000 (ou `npx serve .` si Node est installé). Internet requis (tuiles OpenFreeMap, CDN MapLibre, Google Fonts, Overpass, Nominatim, OSRM).
 
 Astuce test : dans les outils de dev du navigateur, « Sensors > Location » permet de simuler des positions GPS pour voir les commissions s'activer en marchant virtuellement.
 
@@ -64,11 +65,11 @@ L'APK n'est pas nécessaire pour jouer (la PWA suffit), mais si une version Play
 
 ## Structure
 
-- `index.html` : coquille de l'app (HUD, outils, volets : quêtes, légende, lettres, commissions, mini-jeux)
-- `style.css` : charte parchemin complète (HUD, volets, PNJ, menu quêtes, légende, sudoku, puzzle, croquis)
+- `index.html` : coquille de l'app (HUD, outils, volets : commissions, sac, légende, lettres, mini-jeux)
+- `style.css` : charte parchemin complète (HUD, volets, PNJ, menu quêtes, sac, légende, sudoku, puzzle, croquis)
 - `histoire.js` : contenu narratif (PNJ, chapitres, énigmes, catégories OSM)
-- `mini-jeux.js` : les quatre mini-jeux jouables (sudoku généré unique, puzzle procédural, énigmes, croquis avec score de ressemblance)
-- `commissions.js` : moteur (Overpass, génération des 3 commissions, proximité, menu des quêtes avec historique, légende, histoire chapitre par chapitre, marqueurs)
+- `mini-jeux.js` : les cinq mini-jeux jouables (sudoku généré unique, puzzle procédural, énigmes, croquis avec score de ressemblance, fresque urbaine sur le même moteur photo + tracé)
+- `commissions.js` : moteur (Overpass, génération des 3 commissions, proximité, menu des quêtes avec historique, sac de l'arpenteur, légende, histoire chapitre par chapitre, marqueurs)
 - `script.js` : cur (carte MapLibre parchemin, brouillard-papier, GPS, HUD, persistance, API Core)
 - `manifest.webmanifest` + `sw.js` + `icon.svg` + `icon-192.png` + `icon-512.png` + `icon-maskable-512.png` : PWA installable (Android, iOS, bureau)
 
@@ -93,10 +94,11 @@ Puis sur GitHub : Settings > Pages > Source : Deploy from a branch > `main` / ro
 - **v0.2 (fait)** : menu des quêtes (principale/secondaires/accomplies avec historique), légende dépliante de la carte, PWA installable sur téléphone (icônes PNG 192/512/maskable, meta iOS), PWA vers APK documenté
 - **v0.2.1 (fait)** : recherche de commissions visible dans le journal (état en cours, bouton désactivé, message de résultat), serveur Overpass de secours, destinations des commissions pré-cartographiées même hors territoire découvert (encre de la Guilde, sans XP)
 - **v0.2.2 (fait)** : itinéraires en petits tirets vers commissions et rendez-vous de l'histoire (OSRM piéton + secours, ligne à vol d'oiseau en dernier recours, visible même sur papier vierge), boussole de guilde (rose des vents, remise au nord)
+- **v0.2.3 (fait)** : un seul bouton « 📜 Commissions » ouvre le journal (quêtes, commissions, sac), sac de l'arpenteur (trophées remportés en mission, revente à la Guilde), fresque urbaine (mini-jeu graffiti : photo + reproduction au doigt, sans POI, proposée en ville via Nominatim), troisième serveur Overpass de secours
 - **v0.3** : boutique de Capucine (lanterne, encre fine, fragments, longue-vue), fragments qui révèlent des zones, prime hebdomadaire
 - **v0.4** : charte finalisée (symboles de guilde, ornements, habillage complet des marqueurs)
 - **v1** : mode en ligne (comptes, groupes d'amis, échange de fragments par rencontre), package APK si demandé
 
 ## Attributions
 
-Données cartographiques © OpenStreetMap contributors. Tuiles vectorielles OpenFreeMap. Bibliothèque MapLibre GL JS.
+Données cartographiques © OpenStreetMap contributors. Tuiles vectorielles OpenFreeMap. Bibliothèque MapLibre GL JS. POI et géocodage : serveurs Overpass et Nominatim (OpenStreetMap). Itinéraires : OSRM (FOSSGIS).

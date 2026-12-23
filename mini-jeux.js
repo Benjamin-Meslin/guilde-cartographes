@@ -1,7 +1,8 @@
 /* La Guilde des Cartographes, v0.1 : les mini-jeux.
  * Chaque mini-jeu remplit un conteneur DOM et appelle fin(reussi, score).
  * Grimoire de chiffres (sudoku généré), Carte déchirée (puzzle),
- * Message chiffré (énigme), Croquis sur le vif (photo + tracé + score de ressemblance).
+ * Message chiffré (énigme), Croquis sur le vif (photo + tracé + score de ressemblance),
+ * Fresque urbaine (photo d'un graffiti + tracé, même moteur que le croquis).
  */
 "use strict";
 
@@ -455,9 +456,9 @@ window.MiniJeux = (function () {
     return Math.round((2 * precision * rappel / (precision + rappel)) * 100);
   }
 
-  function croquis(conteneur, seuil, fin) {
+  function moteurCroquis(conteneur, seuil, fin, textes) {
     conteneur.textContent = "";
-    sousTitre(conteneur, "Prends une photo du paysage, puis repasse ses contours au doigt. Fidélité exigée : " + seuil + " %.");
+    sousTitre(conteneur, textes.consigne);
 
     var L = 480, Ht = 360;
     var photo = document.createElement("canvas");
@@ -499,7 +500,7 @@ window.MiniJeux = (function () {
         pctx.drawImage(img, (L - w) / 2, (Ht - h) / 2, w, h);
         tctx.clearRect(0, 0, L, Ht);
         photoChargee = true;
-        retour.textContent = "Photo reçue. Repasse les contours au doigt, puis rends le croquis.";
+        retour.textContent = textes.okPhoto;
         URL.revokeObjectURL(urlObj);
       };
       img.onerror = function () {
@@ -549,23 +550,49 @@ window.MiniJeux = (function () {
 
     var retour = document.createElement("p");
     retour.className = "mini-jeu-retour";
-    retour.textContent = "Aucune photo pour l'instant.";
+    retour.textContent = textes.retourInitial;
     conteneur.appendChild(retour);
 
     var actions = document.createElement("div");
     actions.className = "mini-jeu-actions";
-    actions.appendChild(bouton("📸 Prendre la photo", "btn-principal", function () { input.click(); }));
+    actions.appendChild(bouton(textes.libPhoto, "btn-principal", function () { input.click(); }));
     actions.appendChild(bouton("Effacer le tracé", "btn-secondaire", function () {
       tctx.clearRect(0, 0, L, Ht);
       retour.textContent = "Tracé effacé. À ton doigt.";
     }));
-    actions.appendChild(bouton("Rendre le croquis", "btn-principal", function () {
-      if (!photoChargee) { retour.textContent = "Sans photo, pas de croquis : la guilde n'achète pas l'encre au kilo."; return; }
+    actions.appendChild(bouton(textes.libRendre, "btn-principal", function () {
+      if (!photoChargee) { retour.textContent = textes.sansPhoto; return; }
       var score = scoreCroquis(photo, trace);
       if (score >= seuil) fin(true, score);
-      else retour.textContent = "Croquis rendu à " + score + " % (il faut " + seuil + " %). La guilde est difficile, pas aveugle : retente.";
+      else retour.textContent = textes.tropBas + score + textes.retente;
     }));
     conteneur.appendChild(actions);
+  }
+
+  function croquis(conteneur, seuil, fin) {
+    moteurCroquis(conteneur, seuil, fin, {
+      consigne: "Prends une photo du paysage, puis repasse ses contours au doigt. Fidélité exigée : " + seuil + " %.",
+      retourInitial: "Aucune photo pour l'instant.",
+      okPhoto: "Photo reçue. Repasse les contours au doigt, puis rends le croquis.",
+      libPhoto: "📸 Prendre la photo",
+      libRendre: "Rendre le croquis",
+      sansPhoto: "Sans photo, pas de croquis : la guilde n'achète pas l'encre au kilo.",
+      tropBas: "Croquis rendu à ",
+      retente: " % (il faut " + seuil + " %). La guilde est difficile, pas aveugle : retente."
+    });
+  }
+
+  function graffiti(conteneur, seuil, fin) {
+    moteurCroquis(conteneur, seuil, fin, {
+      consigne: "Photographie le graffiti au plus près, puis repasse-le au doigt. Fidélité exigée : " + seuil + " %.",
+      retourInitial: "Aucune photo. Trouve un graffiti : en ville, ils ne manquent pas.",
+      okPhoto: "Photo reçue. Repasse le graffiti au doigt, puis rends ta fresque.",
+      libPhoto: "📸 Photographier le graffiti",
+      libRendre: "Rendre la fresque",
+      sansPhoto: "Sans photo, pas de fresque : la guilde n'achète pas l'aérosol au kilo.",
+      tropBas: "Fresque rendue à ",
+      retente: " % (il faut " + seuil + " %). L'art est patient : retente."
+    });
   }
 
   return {
@@ -573,6 +600,7 @@ window.MiniJeux = (function () {
     carteDechiree: carteDechiree,
     messageChiffre: messageChiffre,
     croquis: croquis,
+    graffiti: graffiti,
     normaliser: normaliser,
     _genererSudoku: genererSudoku,
     _compterSolutions: compterSolutions

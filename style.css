@@ -559,6 +559,27 @@ html, body {
   background-position: center;
 }
 
+/* ---------- Sac de l'arpenteur ---------- */
+.sac-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--encre-claire);
+  font-size: 14px;
+}
+
+.sac-objet { font-weight: 600; }
+
+.sac-valeur {
+  flex: 1;
+  min-width: 120px;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--encre-claire);
+}
+
 /* ---------- Téléphone ---------- */
 @media (max-width: 600px) {
   #hud {

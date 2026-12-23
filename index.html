@@ -40,8 +40,8 @@
   </header>
 
   <div id="barre-outils">
-    <button id="btn-journal" type="button" title="Quêtes de la guilde : histoire et commissions">📜 Quêtes</button>
-    <button id="btn-commissions" type="button" title="Chercher des commissions autour de toi">🎯 Commissions</button>
+    <button id="btn-journal" type="button" title="Quêtes et commissions de la guilde : histoire, commissions, sac">📜 Commissions</button>
+    <button id="btn-inventaire" type="button" title="Sac de l'arpenteur : trophées gagnés en mission, à vendre ou à garder">🎒 Sac</button>
     <button id="btn-legende" type="button" title="Signification des symboles et des terrains">🗺 Légende</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-export" type="button" title="Télécharger ma sauvegarde">💾 Sauvegarde</button>
@@ -53,10 +53,16 @@
   <!-- ---------- Volets ---------- -->
   <div id="voile" class="cache"></div>
 
-  <section id="volet-journal" class="volet cache" aria-label="Quêtes de la guilde">
+  <section id="volet-journal" class="volet cache" aria-label="Quêtes et commissions de la guilde">
     <button type="button" class="fermer" data-fermer>✕</button>
-    <h2>Quêtes de la Guilde</h2>
+    <h2>Quêtes &amp; Commissions</h2>
     <div id="corps-journal"></div>
+  </section>
+
+  <section id="volet-inventaire" class="volet cache" aria-label="Sac de l'arpenteur">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>🎒 Sac de l'arpenteur</h2>
+    <div id="corps-inventaire"></div>
   </section>
 
   <section id="volet-legende" class="volet cache" aria-label="Légende de la carte">
