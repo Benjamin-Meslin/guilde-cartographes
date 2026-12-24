@@ -40,8 +40,10 @@ window.Commissions = (function () {
     inventaire: [],
     trouvailles: { graine: 0, ramassees: [] },
     butin: { ramasses: [] },
+    fiches: { trouvees: [] },
     ajustements: {},
-    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [] }
+    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [] },
+    optique: { achats: [], boussole: "guilde" }
   };
 
   var derniereGeneration = 0;
@@ -397,6 +399,78 @@ window.Commissions = (function () {
   var TROUVAILLE_RAYON_M = 30;
   var DENSITE_TROUVAILLES = 6; // une cellule sur six, en moyenne
 
+  // ------------------------------------------------------------------
+  // Fiches de cartographes : la mémoire du métier. Dix grands noms de
+  // la cartographie, une fiche chacun, semée sur les terres déjà
+  // cartographiées comme les trouvailles (pastille d'encre à initiale
+  // claire). À l'approche, la Guilde consigne l'histoire du
+  // cartographe et accorde son XP : le savoir ne se vend pas.
+  // ------------------------------------------------------------------
+  var FICHES_CARTOGRAPHES = [
+    {
+      id: "eratosthene", nom: "Ératosthène", lettre: "É", couleur: "#2E2618",
+      epoque: "≈ 276-194 av. J.-C.", lieu: "Alexandrie",
+      titre: "Celui qui mesura la Terre",
+      texte: "Directeur de la Grande Bibliothèque d'Alexandrie, il inventa le mot « géographie » et mesura la circonférence de la Terre avec un gnomon et un puits : au solstice, le soleil éclaire à midi le fond du puits de Syène quand le bâton d'Alexandrie porte encore une ombre. De cet écart et du temps qu'un chameau met à joindre les deux villes, il tira une circonférence à quelques pourcents de la vérité."
+    },
+    {
+      id: "ptolemee", nom: "Ptolémée", lettre: "P", couleur: "#2E2618",
+      epoque: "≈ 100-168 apr. J.-C.", lieu: "Alexandrie",
+      titre: "Le monde en latitudes et longitudes",
+      texte: "Sa Géographie compile les coordonnées de milliers de lieux et impose la grille des parallèles et des méridiens : chaque point du monde gagne une adresse chiffrée. Recopié, traduit et réimprimé pendant quatorze siècles, son canevas nourrit toutes les cartes du Moyen Âge, quitte à y glisser quelques continents de trop."
+    },
+    {
+      id: "idrisi", nom: "Al-Idrīsī", lettre: "A", couleur: "#2E2618",
+      epoque: "1100-1166", lieu: "Palerme",
+      titre: "Le Livre de Roger",
+      texte: "Cartographe arabe au service du roi normand Roger II de Sicile, il fit interroger des voyageurs pendant quinze ans avant de graver la Tabula Rogeriana, la carte du monde alors la plus exacte qui soit. Il la dessina le sud en haut : à Palerme, disait-il, on marche la tête vers le ciel."
+    },
+    {
+      id: "waldseemuller", nom: "Martin Waldseemüller", lettre: "W", couleur: "#2E2618",
+      epoque: "≈ 1470-1522", lieu: "Saint-Dié-des-Vosges",
+      titre: "Celui qui baptisa l'Amérique",
+      texte: "Dans son atelier des Vosges, il grava en 1507 la première carte où le monde nouveau porte un nom : America, en l'honneur d'Amerigo Vespucci, qui avait compris qu'il s'agissait d'un continent et non des Indes. Il effaça le nom de ses cartes suivantes, mais l'Amérique était baptisée pour toujours."
+    },
+    {
+      id: "mercator", nom: "Gerardus Mercator", lettre: "M", couleur: "#2E2618",
+      epoque: "1512-1594", lieu: "Duisbourg",
+      titre: "La carte droite des navigateurs",
+      texte: "Sa projection de 1569 met les caps sur des lignes droites : le navigateur trace une règle sur la carte et sa boussole tient la route. Pour cela, le monde s'étire vers les pôles ; le Groenland enfle démesurément, mais les océans se traversent sans dévier. Quatre siècles plus tard, les cartes du monde la portent encore."
+    },
+    {
+      id: "ortelius", nom: "Abraham Ortelius", lettre: "O", couleur: "#2E2618",
+      epoque: "1527-1598", lieu: "Anvers",
+      titre: "Le premier atlas",
+      texte: "En 1570, son Theatrum Orbis Terrarum assemble en un seul livre des cartes dues à d'autres mains : le premier atlas moderne, réédité toute une vie durant. Observant que les côtes des continents s'emboîtent comme des pièces d'un puzzle, il imagina des terres jadis arrachées et dispersées par des déluges : la dérive des continents pressentie trois siècles avant l'heure."
+    },
+    {
+      id: "delisle", nom: "Guillaume Delisle", lettre: "D", couleur: "#2E2618",
+      epoque: "1675-1726", lieu: "Paris",
+      titre: "La carte qui rapetissa le royaume",
+      texte: "Premier cartographe à trier les témoignages, il raya des cartes les rivages et les îles de légende hérités de Ptolémée et des portulans. Sa carte de France de 1718 redressa les côtes, et le royaume s'y trouva plus petit qu'on ne le croyait ; on prête à Louis XIV ce mot : « Vos cartes m'ont coûté plus de terres que toutes mes guerres. »"
+    },
+    {
+      id: "cassini", nom: "César-François Cassini", lettre: "C", couleur: "#2E2618",
+      epoque: "1714-1784", lieu: "Paris",
+      titre: "Le royaume triangulé",
+      texte: "Petit-fils de l'astronome qui mesura la Terre, il entreprit la première grande carte topographique de toute la France, assise sur un réseau de triangles mesuré de clocher en clocher. La carte des Cassini, à une ligne pour cent toises, fut achevée par son fils après sa mort et servit encore les états-majors un siècle durant."
+    },
+    {
+      id: "inotadataka", nom: "Inō Tadataka", lettre: "I", couleur: "#2E2618",
+      epoque: "1745-1818", lieu: "Edo (Japon)",
+      titre: "Le marchand qui mesura le Japon",
+      texte: "Marchand de saké enrichi, il se mit à la cartographie à cinquante ans, disciple des géomètres de l'Occident. Il arpenta le Japon à pied pendant dix-sept ans, de l'Hokkaidō au Kyūshū, et sa grande carte du pays, achevée après sa mort, resta la référence pendant un siècle."
+    },
+    {
+      id: "tharp", nom: "Marie Tharp", lettre: "T", couleur: "#2E2618",
+      epoque: "1920-2006", lieu: "New York",
+      titre: "La cartographe du fond des océans",
+      texte: "Tandis que les navires de Bruce Heezen enregistraient les profondeurs de l'Atlantique, elle traça le plancher océanique ligne à ligne et y vit ce que personne ne voulait voir : une vallée médiane qui court sur des milliers de kilomètres, cicatrice des plaques qui s'écartent. Sa carte du plancher des océans de 1977 décore encore les murs des laboratoires."
+    }
+  ];
+  var FICHE_XP = 15;
+  var DENSITE_FICHES = 10; // une cellule sur dix, en moyenne
+
   function hashTrouvaille(iLat, iLon, graine) {
     var s = iLat + "|" + iLon + "|" + graine;
     var h = 2166136261;
@@ -506,10 +580,11 @@ window.Commissions = (function () {
   var ECHOPPE_DLON = 0.03;
   var ECHOPPE_TOLERANCE_M = 150; // tolérance de négoce : le GPS sautille
   var presEchoppeAnnonce = false;
+  var presOptiqueAnnonce = false;
   var secteurEchoppeAffiche = null;
 
-  function hashEchoppe(i, j, variante) {
-    var s = "capucine|" + variante + "|" + i + "|" + j + "|" + etat.trouvailles.graine;
+  function hashEchoppe(i, j, variante, sel) {
+    var s = (sel || "capucine") + "|" + variante + "|" + i + "|" + j + "|" + etat.trouvailles.graine;
     var h = 2166136261;
     for (var c = 0; c < s.length; c++) {
       h = h ^ s.charCodeAt(c);
@@ -519,8 +594,8 @@ window.Commissions = (function () {
   }
 
   // Le piquet brut d'une variante de l'échoppe d'un secteur : déterministe.
-  function piquetEchoppe(i, j, variante) {
-    var h = hashEchoppe(i, j, variante);
+  function piquetEchoppe(i, j, variante, sel) {
+    var h = hashEchoppe(i, j, variante, sel);
     return {
       lat: (i + 0.2 + 0.6 * (h % 1000) / 1000) * ECHOPPE_DLAT,
       lon: (j + 0.2 + 0.6 * ((h >>> 10) % 1000) / 1000) * ECHOPPE_DLON
@@ -530,13 +605,13 @@ window.Commissions = (function () {
   // L'échoppe du secteur courant, accostée sur une voie si les tuiles le
   // permettent. Renvoie {lat, lon, cle, i, j, variante, brute} ou null tant
   // qu'aucune variante n'est accostable (tuiles absentes ou secteur sans voie).
-  function positionEchoppe(lat, lon, ctx) {
+  function positionEchoppe(lat, lon, ctx, sel) {
     var i = Math.floor(lat / ECHOPPE_DLAT);
     var j = Math.floor(lon / ECHOPPE_DLON);
     var memo = memoireAccostage();
     for (var v = 0; v < 4; v++) {
-      var piquet = piquetEchoppe(i, j, v);
-      var cle = "capucine:" + i + "|" + j + "|" + v;
+      var piquet = piquetEchoppe(i, j, v, sel);
+      var cle = (sel || "capucine") + ":" + i + "|" + j + "|" + v;
       if (cle in memo) {
         var m = memo[cle];
         if (m) return { lat: m[1], lon: m[0], cle: cle, i: i, j: j, variante: v, brute: piquet, accostee: true };
@@ -554,13 +629,24 @@ window.Commissions = (function () {
 
   // La position où négocier : l'échoppe accostée si elle est connue,
   // sinon son piquet brut (provisoire, jusqu'à ce que les tuiles tranchent).
-  function echoppeProche(lat, lon) {
-    var ref = positionEchoppe(lat, lon, null);
+  function echoppeProche(lat, lon, sel) {
+    var ref = positionEchoppe(lat, lon, null, sel);
     if (ref) return { lat: ref.lat, lon: ref.lon, accostee: true, ref: ref };
     var i = Math.floor(lat / ECHOPPE_DLAT);
     var j = Math.floor(lon / ECHOPPE_DLON);
-    var piquet = piquetEchoppe(i, j, 0);
+    var piquet = piquetEchoppe(i, j, 0, sel);
     return { lat: piquet.lat, lon: piquet.lon, accostee: false };
+  }
+
+  // L'optique de Barnabé Rouquin, marchand d'instruments : même mécanique de
+  // piquet déterministe, sel de hash distinct pour que l'opticien ne plante
+  // jamais son échoppe au même endroit que Capucine.
+  function positionOptique(lat, lon, ctx) {
+    return positionEchoppe(lat, lon, ctx, "barnabe");
+  }
+
+  function optiqueProche(lat, lon) {
+    return echoppeProche(lat, lon, "barnabe");
   }
 
   // La trouvaille d'une cellule de la grille, ou null. Déterministe :
@@ -580,6 +666,25 @@ window.Commissions = (function () {
     if (acc === false) return null; // aucune voie à pied dans cette cellule
     if (acc) { lon = acc[0]; lat = acc[1]; }
     return { type: type, lat: lat, lon: lon, cle: cle, accoste: !!acc };
+  }
+
+  // La fiche de cartographe d'une cellule, ou null. Même discipline que
+  // les trouvailles : déterministe depuis la graine de l'arpenteur, un
+  // exemplaire par cartographe, posée sur une voie à pied. Le sel « 909 »
+  // du hash la distingue des trouvailles de la même cellule.
+  function ficheCellule(iLat, iLon, ctx) {
+    if (!etat.trouvailles || !etat.trouvailles.graine) return null;
+    var h = hashTrouvaille(iLat * 5 + 13, iLon * 7 + 11, etat.trouvailles.graine + 909);
+    if (h % DENSITE_FICHES !== 0) return null;
+    var fiche = FICHES_CARTOGRAPHES[(h >>> 8) % FICHES_CARTOGRAPHES.length];
+    if (etat.fiches.trouvees.indexOf(fiche.id) !== -1) return null; // ce cartographe est déjà dans la collection
+    var lat = (iLat + 0.1 + ((h >>> 16) % 100) / 125) * TROUVAILLE_DLAT;
+    var lon = (iLon + 0.1 + ((h >>> 24) % 100) / 125) * TROUVAILLE_DLON;
+    var cle = "F:" + iLat + "|" + iLon;
+    var acc = positionAccostee(lat, lon, cle, ctx);
+    if (acc === false) return null; // aucune voie à pied dans cette cellule
+    if (acc) { lon = acc[0]; lat = acc[1]; }
+    return { type: fiche, lat: lat, lon: lon, cle: cle, accoste: !!acc };
   }
 
 
@@ -618,6 +723,14 @@ window.Commissions = (function () {
             }
           });
         }
+        var fch = ficheCellule(i, j, ctx);
+        if (fch) {
+          features.push({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [fch.lon, fch.lat] },
+            properties: { lettre: fch.type.lettre, couleur: fch.type.couleur, titre: fch.type.nom }
+          });
+        }
       }
     }
     carte.getSource("trouvailles").setData({ type: "FeatureCollection", features: features });
@@ -630,6 +743,7 @@ window.Commissions = (function () {
     var ctx = contexteAccostage();
     var prise = false;
     var trouvePrise = null;
+    var fichePrise = null;
     for (var di = -1; di <= 1; di++) {
       for (var dj = -1; dj <= 1; dj++) {
         var t = trouvailleCellule(i0 + di, j0 + dj, ctx);
@@ -651,6 +765,14 @@ window.Commissions = (function () {
           ramasserButinCellule(b);
           prise = true;
         }
+        // la fiche de cartographe : le savoir rejoint la collection,
+        // pas le sac ; son volet s'ouvre à la première approche
+        var fch = ficheCellule(i0 + di, j0 + dj, ctx);
+        if (fch && fch.accoste && Core.distanceMetres(lat, lon, fch.lat, fch.lon) <= TROUVAILLE_RAYON_M) {
+          etat.fiches.trouvees.push(fch.type.id);
+          fichePrise = fch.type;
+          prise = true;
+        }
       }
     }
     if (prise) {
@@ -662,7 +784,13 @@ window.Commissions = (function () {
       if ($("volet-inventaire") && !$("volet-inventaire").classList.contains("cache")) majInventaire();
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     }
-    return prise;
+    if (fichePrise) {
+      Core.ajouterXp(FICHE_XP);
+      consigner("Fiche retrouvée : " + fichePrise.nom, FICHE_XP, 0);
+      Core.statut("Fiche de cartographe retrouvée : " + fichePrise.nom + " ! La Guilde consigne son histoire : +" + FICHE_XP + " XP.");
+      ouvrirFicheCartographe(fichePrise);
+    }
+    return prise || !!fichePrise;
   }
 
   // ------------------------------------------------------------------
@@ -943,6 +1071,12 @@ window.Commissions = (function () {
         geometry: { type: "Point", coordinates: [ech.lon, ech.lat] },
         properties: { role: "capucine", lettre: "C", titre: "Échoppe de Capucine Rey" }
       });
+      var opt = optiqueProche(pEch[1], pEch[0]);
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [opt.lon, opt.lat] },
+        properties: { role: "barnabe", lettre: "O", titre: "Optique de Barnabé Rouquin" }
+      });
     }
     // Les marqueurs ne dévoilent pas de terrain : des points posés sur le papier
     // vierge, c'est tout. Lire le terrain autour d'eux reste le travail des jambes.
@@ -1051,6 +1185,19 @@ window.Commissions = (function () {
         }
       } else {
         presEchoppeAnnonce = false;
+      }
+    }
+    // Optique de Barnabé Rouquin : même annonce à l'approche, son propre réarmement
+    var optP = optiqueProche(lat, lon);
+    if (optP) {
+      var dOpt = Core.distanceMetres(lat, lon, optP.lat, optP.lon);
+      if (dOpt <= RAYON_ACTIVATION_M) {
+        if (!presOptiqueAnnonce) {
+          presOptiqueAnnonce = true;
+          Core.statut("L'optique de Barnabé Rouquin est là : entre y choisir tes instruments.");
+        }
+      } else {
+        presOptiqueAnnonce = false;
       }
     }
     // Changement de secteur : le marqueur de l'échoppe suit l'arpenteur
@@ -1697,6 +1844,154 @@ window.Commissions = (function () {
     majBoutique();
   }
 
+  // ------------------------------------------------------------------
+  // Optique de Barnabé Rouquin : instruments de triangulation, jumelles,
+  // longues-vues et boussoles de collection.
+  // ------------------------------------------------------------------
+  var OUTILS_OPTIQUE = [
+    { id: "triangulation", nom: "Instrument de triangulation", prix: 250, note: "l'art des trois visées rejoint ta panoplie : le bouton 🔭 Visée s'éveille" },
+    { id: "jumelles", nom: "Jumelles de marine", prix: 180, note: "chaque visée porte 400 m plus loin" },
+    { id: "longuevue", nom: "Longue-vue de belvédère", prix: 450, note: "chaque visée porte 1 000 m plus loin" }
+  ];
+
+  var BOUSSOLES_OPTIQUE = {
+    guilde: { nom: "Rose de la Guilde", prix: 0 },
+    marine: { nom: "Boussole de marine", prix: 60 },
+    celeste: { nom: "Boussole céleste", prix: 90 },
+    campagne: { nom: "Boussole de campagne", prix: 120 }
+  };
+
+  function possedeOptique(idArticle) {
+    return idArticle === "guilde" || etat.optique.achats.indexOf(idArticle) !== -1;
+  }
+
+  // Le bonus de portée des visées : jumelles et longue-vue se cumulent
+  function bonusPorteeVisee() {
+    var bonus = 0;
+    if (possedeOptique("jumelles")) bonus += 400;
+    if (possedeOptique("longuevue")) bonus += 1000;
+    return bonus;
+  }
+
+  function acheterOptique(idArticle) {
+    // Le négoce se tient dans l'optique : hors de portée de voix, pas de vente
+    var pA = Core.position();
+    if (pA) {
+      var optA = optiqueProche(pA[1], pA[0]);
+      var dA = Core.distanceMetres(pA[1], pA[0], optA.lat, optA.lon);
+      if (dA > ECHOPPE_TOLERANCE_M) {
+        Core.statut("Barnabé Rouquin n'est pas à portée de voix : entre dans son optique pour négocer.");
+        return false;
+      }
+    }
+    var article = null, famille = "outil";
+    for (var o = 0; o < OUTILS_OPTIQUE.length; o++) {
+      if (OUTILS_OPTIQUE[o].id === idArticle) { article = OUTILS_OPTIQUE[o]; break; }
+    }
+    if (!article && BOUSSOLES_OPTIQUE[idArticle]) { article = BOUSSOLES_OPTIQUE[idArticle]; famille = "boussole"; }
+    if (!article || possedeOptique(idArticle)) return false;
+    if (Core.data.florins < article.prix) {
+      Core.statut("Barnabé Rouquin hausse le sourcil : « " + article.nom + " coûte " + article.prix + " fl, arpenteur. Les coffres des chemins t'attendent. »");
+      return false;
+    }
+    Core.ajouterFlorins(-article.prix);
+    etat.optique.achats.push(idArticle);
+    if (famille === "boussole") etat.optique.boussole = idArticle;
+    Core.sauver();
+    if (famille === "boussole") appliquerBoussoleCarte();
+    majOptique();
+    Core.statut("Barnabé Rouquin : « " + article.nom + ", emballé ! Fais-en bon usage, arpenteur. » −" + article.prix + " fl.");
+    return true;
+  }
+
+  function basculerBoussole(idBoussole) {
+    if (!possedeOptique(idBoussole) || !BOUSSOLES_OPTIQUE[idBoussole]) return;
+    etat.optique.boussole = idBoussole;
+    Core.sauver();
+    appliquerBoussoleCarte();
+    majOptique();
+    Core.statut("Boussole en usage : " + BOUSSOLES_OPTIQUE[idBoussole].nom + ".");
+  }
+
+  // La rose de la boussole de guilde se change au moyeu d'une classe CSS :
+  // le contrôle MapLibre garde son moyeu, la rose devient celle de la collection.
+  function appliquerBoussoleCarte() {
+    var boutons = document.querySelectorAll(".maplibregl-ctrl-compass");
+    for (var i = 0; i < boutons.length; i++) {
+      boutons[i].classList.remove("boussole-marine", "boussole-celeste", "boussole-campagne");
+      if (etat.optique.boussole !== "guilde") boutons[i].classList.add("boussole-" + etat.optique.boussole);
+    }
+  }
+
+  function majOptique() {
+    var corps = $("corps-optique");
+    if (!corps) return;
+    corps.textContent = "";
+    var intro = document.createElement("div");
+    intro.className = "journal-info";
+    intro.innerHTML = "<strong>Barnabé Rouquin</strong> · instruments de cartographie · <strong>" + Core.data.florins + " fl</strong> en bourse. « Viser loin, arpenteur, c'est déjà cartographier. »";
+    corps.appendChild(intro);
+
+    var instruments = blocDeplie("◆ Instruments du triangulateur", true, "optique-instruments");
+    for (var o = 0; o < OUTILS_OPTIQUE.length; o++) {
+      (function (art) {
+        var possede = possedeOptique(art.id);
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + art.prix + " fl)", function () { acheterOptique(art.id); }));
+        } else {
+          var usage = document.createElement("span");
+          usage.className = "sac-valeur";
+          usage.textContent = "possédé";
+          boutons.push(usage);
+        }
+        instruments.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note : " · " + art.note + " · " + art.prix + " fl"), boutons));
+      })(OUTILS_OPTIQUE[o]);
+    }
+    instruments.appendChild(texteBloc("L'Instrument de triangulation éveille le bouton 🔭 Visée : trois photos du paysage, prises dans trois directions, dessinent un triangle dont le cœur rejoint la carte. Les jumelles et la longue-vue allongent chaque visée."));
+    corps.appendChild(instruments);
+
+    var boussoles = blocDeplie("◆ Boussoles de la Guilde", false, "optique-boussoles");
+    for (var bid in BOUSSOLES_OPTIQUE) {
+      (function (idB) {
+        var b = BOUSSOLES_OPTIQUE[idB];
+        var possede = possedeOptique(idB);
+        var enUsage = etat.optique.boussole === idB;
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + b.prix + " fl)", function () { acheterOptique(idB); }));
+        } else if (!enUsage) {
+          boutons.push(boutonBoutique("Utiliser", function () { basculerBoussole(idB); }));
+        } else {
+          var usage = document.createElement("span");
+          usage.className = "sac-valeur";
+          usage.textContent = "en usage";
+          boutons.push(usage);
+        }
+        boussoles.appendChild(ligneBoutique(b.nom + (possede ? "" : " · " + b.prix + " fl"), boutons));
+      })(bid);
+    }
+    boussoles.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, change de rose selon l'instrument choisi : la rose reste tournée comme la carte."));
+    corps.appendChild(boussoles);
+  }
+
+  function ouvrirOptique() {
+    // L'optique se visite sur place : sans position ou hors du rayon, Barnabé ne t'ouvre pas
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position inconnue : active la localisation pour trouver l'optique de Barnabé.");
+      return;
+    }
+    var opt = optiqueProche(p[1], p[0]);
+    var d = Core.distanceMetres(p[1], p[0], opt.lat, opt.lon);
+    if (d > RAYON_ACTIVATION_M) {
+      Core.statut("L'optique de Barnabé Rouquin est à " + versChaine(d) + " : approche-toi pour y négoce.");
+      return;
+    }
+    majOptique();
+    afficherVolet("volet-optique");
+  }
+
   function ligneBoutique(texte, boutons) {
     var ligne = document.createElement("div");
     ligne.className = "sac-ligne";
@@ -1886,6 +2181,29 @@ window.Commissions = (function () {
     pastille.style.background = couleur;
     pastille.style.borderColor = "rgba(46,38,24,0.5)";
     return ligne;
+  }
+
+  // Fiche d'un grand cartographe : elle s'ouvre à la première approche
+  // de la pastille d'encre, et se relit depuis le journal.
+  function ouvrirFicheCartographe(fiche) {
+    var corps = $("corps-fiche");
+    corps.textContent = "";
+    var entete = document.createElement("div");
+    entete.className = "pnj-bande";
+    entete.innerHTML = '<span class="pnj-emoji">' + fiche.lettre + '</span><div><strong>' + fiche.nom + '</strong><br><em>' + fiche.epoque + " · " + fiche.lieu + '</em></div>';
+    corps.appendChild(entete);
+    var soustitre = document.createElement("p");
+    soustitre.className = "pnj-replique";
+    soustitre.textContent = "« " + fiche.titre + " »";
+    corps.appendChild(soustitre);
+    var histoire = document.createElement("p");
+    histoire.textContent = fiche.texte;
+    corps.appendChild(histoire);
+    var collection = document.createElement("p");
+    collection.className = "mini-jeu-note";
+    collection.textContent = "Collection de la Guilde : " + etat.fiches.trouvees.length + " / " + FICHES_CARTOGRAPHES.length + " fiches. Chaque fiche retrouvée vaut " + FICHE_XP + " XP : le savoir ne se vend pas.";
+    corps.appendChild(collection);
+    afficherVolet("volet-fiche");
   }
 
   function majJournal() {
@@ -2104,6 +2422,59 @@ window.Commissions = (function () {
     }
     corps.appendChild(echBloc);
 
+    // ----- Optique de Barnabé Rouquin : les instruments, un lieu encore -----
+    var optBloc = blocDeplie("🔭 Optique de Barnabé Rouquin", true, "quetes-optique");
+    var refOpt = pJ ? optiqueProche(pJ[1], pJ[0]) : null;
+    if (refOpt && pJ) {
+      var dOptJ = Core.distanceMetres(pJ[1], pJ[0], refOpt.lat, refOpt.lon);
+      var dirOpt = cardinal(capVers(pJ[1], pJ[0], refOpt.lat, refOpt.lon));
+      optBloc.appendChild(texteBloc("L'optique de Barnabé Rouquin se tient au bord d'un chemin, à " + versChaine(dOptJ) + " au " + dirOpt + " de toi. Trouve-la en marchant : c'est là que se négocient l'Instrument de triangulation, les jumelles, la longue-vue et les boussoles."));
+      var actOpt = document.createElement("div");
+      actOpt.className = "mini-jeu-actions";
+      actOpt.appendChild(boutonBloc(
+        trace && trace.ref === "barnabe" ? "🧭 Effacer l'itinéraire" : "🧭 Tracer l'itinéraire",
+        "btn-secondaire",
+        function () {
+          var attente = tracerItineraire("barnabe", { lat: refOpt.lat, lon: refOpt.lon, nom: "l'optique de Barnabé" });
+          majJournal();
+          attente.then(function () { majJournal(); });
+        }
+      ));
+      if (dOptJ <= RAYON_ACTIVATION_M) {
+        actOpt.appendChild(boutonBloc("Entrer dans l'optique", "btn-principal", function () { ouvrirOptique(); }));
+      }
+      optBloc.appendChild(actOpt);
+    } else {
+      optBloc.appendChild(texteBloc("L'optique de Barnabé Rouquin se cache quelque part : active la localisation pour la repérer, puis marche."));
+    }
+    corps.appendChild(optBloc);
+
+    // ----- Fiches de cartographes : la mémoire du métier -----
+    var ficheBloc = blocDeplie("📇 Fiches de cartographes (" + etat.fiches.trouvees.length + "/" + FICHES_CARTOGRAPHES.length + ")", false, "quetes-fiches");
+    for (var nf = 0; nf < FICHES_CARTOGRAPHES.length; nf++) {
+      (function (fiche, numero) {
+        var ligne = document.createElement("div");
+        ligne.className = "quete";
+        var titreF = document.createElement("p");
+        titreF.className = "quete-titre";
+        if (etat.fiches.trouvees.indexOf(fiche.id) !== -1) {
+          titreF.textContent = fiche.nom + " · " + fiche.epoque;
+          var coche = document.createElement("span");
+          coche.className = "quete-etat fini";
+          coche.textContent = "✓";
+          titreF.insertBefore(coche, titreF.firstChild);
+          ligne.appendChild(titreF);
+          ligne.appendChild(boutonBloc("Relire la fiche", "btn-secondaire", function () { ouvrirFicheCartographe(fiche); }));
+        } else {
+          titreF.textContent = "Fiche n°" + numero + " : cartographe inconnu";
+          ligne.appendChild(titreF);
+        }
+        ficheBloc.appendChild(ligne);
+      })(FICHES_CARTOGRAPHES[nf], nf + 1);
+    }
+    ficheBloc.appendChild(texteBloc("Sur les terres que tu as déjà cartographiées gisent des fiches d'encre : pastilles sombres portant l'initiale d'un grand cartographe, semées comme les trouvailles et accostées sur les chemins. Ramasse-les en marchant (30 m à l'approche) : la Guilde consigne l'histoire du cartographe, +" + FICHE_XP + " XP par fiche."));
+    corps.appendChild(ficheBloc);
+
     // ----- Quêtes accomplies (historique) -----
     var acc = blocDeplie("🏆 Accomplies (" + etat.historique.length + ")", false, "quetes-accomplies");
     if (!etat.historique.length) {
@@ -2157,6 +2528,7 @@ window.Commissions = (function () {
     }
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
     marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
+    marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; le halo de vision suit ton regard en vue subjective"));
     marqueurs.appendChild(ligneLegendeCouleur(couleurs.trace || "#1A1408", "Itinéraire de la Guilde", "petits tirets d'encre noire vers la destination tracée, visibles même sur le papier vierge"));
     marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit. Le bouton « 🧭 Regard » allume la vue subjective : la carte tourne dans le sens où tu regardes."));
@@ -2170,6 +2542,12 @@ window.Commissions = (function () {
     }
     trouve.appendChild(texteBloc("Des gemmes et reliques sont semées sur le territoire, invisibles sur le papier vierge : elles ne se révèlent que sur les terres que tu as déjà cartographiées. Approche-toi pour les ramasser ; chacune n'existe qu'en un exemplaire par arpenteur."));
     corps.appendChild(trouve);
+
+    // Fiches de cartographes
+    var fichesLeg = blocDeplie("◆ Fiches de cartographes", false, "leg-fiches");
+    fichesLeg.appendChild(ligneLegendeTrouvaille("F", "#2E2618", "Fiche de cartographe", "pastille d'encre à l'initiale du grand nom : à l'approche, l'histoire s'ouvre, +15 XP"));
+    fichesLeg.appendChild(texteBloc("Les archives de la Guilde ont semé dix fiches, une par grand cartographe, d'Ératosthène à Marie Tharp : elles n'apparaissent que sur les terres déjà cartographiées et chacune n'existe qu'en un exemplaire par arpenteur. Le journal tient la collection."));
+    corps.appendChild(fichesLeg);
 
     // Butin des chemins
     var butin = blocDeplie("◆ Butin des chemins", false, "leg-butin");
@@ -2343,6 +2721,9 @@ window.Commissions = (function () {
       if (lu.butin && Array.isArray(lu.butin.ramasses)) {
         etat.butin = { ramasses: lu.butin.ramasses };
       }
+      if (lu.fiches && Array.isArray(lu.fiches.trouvees)) {
+        etat.fiches = { trouvees: lu.fiches.trouvees };
+      }
       if (lu.ajustements && typeof lu.ajustements === "object") {
         etat.ajustements = lu.ajustements; // les accostages déjà tranchés ne se recalculent pas
       }
@@ -2354,6 +2735,12 @@ window.Commissions = (function () {
           topo: !!lu.boutique.topo,
           ombrage: !!lu.boutique.ombrage,
           enseignes: Array.isArray(lu.boutique.enseignes) ? lu.boutique.enseignes : []
+        };
+      }
+      if (lu.optique && Array.isArray(lu.optique.achats)) {
+        etat.optique = {
+          achats: lu.optique.achats,
+          boussole: BOUSSOLES_OPTIQUE[lu.optique.boussole] ? lu.optique.boussole : "guilde"
         };
       }
     }
@@ -2373,6 +2760,7 @@ window.Commissions = (function () {
 
     majMarqueurs();
     appliquerBoutiqueCarte(); // le style acheté reprend ses droits dès le lancement
+    appliquerBoussoleCarte(); // la boussole choisie reprend sa rose
     if (!etat.lettreLue && etat.chapitre === 1) {
       Core.statut("Une missive de la Guilde t'attend : ouvre le Journal (📜).");
     }
@@ -2404,6 +2792,9 @@ window.Commissions = (function () {
     ouvrirLegende: ouvrirLegende,
     ouvrirInventaire: ouvrirInventaire,
     ouvrirBoutique: ouvrirBoutique,
+    ouvrirOptique: ouvrirOptique,
+    outilAchete: possedeOptique,
+    bonusPorteeVisee: bonusPorteeVisee,
     majInventaire: majInventaire,
     tracerItineraire: tracerItineraire,
     effacerItineraire: effacerItineraire,
@@ -2425,11 +2816,22 @@ window.Commissions = (function () {
       trouvailleCellule: trouvailleCellule,
       majTrouvailles: majTrouvailles,
       ramasserTrouvailles: ramasserTrouvailles,
+      ficheCellule: ficheCellule,
+      fichesCartographes: function () { return FICHES_CARTOGRAPHES; },
+      ouvrirFicheCartographe: ouvrirFicheCartographe,
       butinCellule: butinCellule,
       contexteAccostage: contexteAccostage,
       positionAccostee: positionAccostee,
       hashEchoppe: hashEchoppe,
       piquetEchoppe: piquetEchoppe,
+      positionOptique: positionOptique,
+      optiqueProche: optiqueProche,
+      acheterOptique: acheterOptique,
+      basculerBoussole: basculerBoussole,
+      possedeOptique: possedeOptique,
+      bonusPorteeVisee: bonusPorteeVisee,
+      outilsOptique: function () { return OUTILS_OPTIQUE; },
+      boussolesOptique: function () { return BOUSSOLES_OPTIQUE; },
       positionEchoppe: positionEchoppe,
       echoppeProche: echoppeProche,
       rayonsRecherche: function () { return RAYONS_RECHERCHE; },

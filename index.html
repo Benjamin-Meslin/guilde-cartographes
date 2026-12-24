@@ -26,9 +26,9 @@
     <h1>La Guilde des Cartographes</h1>
     <div id="hud-rang">
       <span id="rang-titre">Apprenti</span>
-      <div id="barre-xp"><div id="barre-xp-remplie"></div></div>
       <span id="rang-xp">0 / 100 XP</span>
     </div>
+    <div id="barre-xp"><div id="barre-xp-remplie"></div></div>
     <div id="hud-lignes">
       <div>Florins : <strong id="florins">0</strong></div>
       <div>Encre posée : <strong id="cases">0</strong> feuilles</div>
@@ -42,7 +42,7 @@
     <button id="btn-registre" type="button" title="Registre de la cartographie : pages d'histoire et savoirs de la Guilde, d'Ératosthène à OpenStreetMap">📖 Registre</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-cap" type="button" title="Vue subjective : la carte tourne dans le sens où tu regardes (boussole du téléphone, ou direction de marche en secours)" aria-pressed="false">🧭 Regard</button>
-    <button id="btn-visee" type="button" title="Triangulation : photographie le paysage dans le sens de ton regard ; la visée se trace au cap de ta photo, et trois visées dessinent un triangle dont le cœur rejoint la carte (la portée augmente avec l'altitude)">🔭 Visée</button>
+    <button id="btn-visee" type="button" title="Triangulation : l'instrument se vend chez Barnabé Rouquin, l'opticien de la Guilde ; puis photographie le paysage dans le sens de ton regard, la visée se trace au cap de ta photo, et trois visées dessinent un triangle dont le cœur rejoint la carte (la portée augmente avec l'altitude ; les jumelles et la longue-vue l'étendent)">🔭 Visée</button>
     <button id="btn-export" type="button" title="Télécharger ma sauvegarde">💾 Sauvegarde</button>
     <button id="btn-import" type="button" title="Charger un fichier de sauvegarde exporté : reprends une progression d'arpenteur sans rien perdre">📂 Charger</button>
   </div>
@@ -70,6 +70,12 @@
     <div id="corps-boutique"></div>
   </section>
 
+  <section id="volet-optique" class="volet cache" aria-label="Optique de Barnabé Rouquin">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>🔭 Optique de Barnabé</h2>
+    <div id="corps-optique"></div>
+  </section>
+
   <section id="volet-legende" class="volet cache" aria-label="Légende de la carte">
     <button type="button" class="fermer" data-fermer>✕</button>
     <h2>Légende de la carte</h2>
@@ -90,6 +96,12 @@
   <section id="volet-commission" class="volet cache" aria-label="Commission">
     <button type="button" class="fermer" data-fermer>✕</button>
     <div id="corps-commission"></div>
+  </section>
+
+  <section id="volet-fiche" class="volet cache" aria-label="Fiche de cartographe">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>📇 Fiche de cartographe</h2>
+    <div id="corps-fiche"></div>
   </section>
 
   <section id="volet-mini-jeu" class="volet volet-large cache" aria-label="Mini-jeu">
