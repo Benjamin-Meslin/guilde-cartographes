@@ -2775,7 +2775,13 @@ window.Commissions = (function () {
   // Guilde reprennent la pastille.
   function basculerIcones() {
     var st = STYLES_CARTO[etat.boutique.style] || STYLES_CARTO.parchemin;
-    if (st.icones !== true) return false;
+    if (st.icones !== true) {
+      // v0.2.34 : plus de refus muet (la bascule semblait active alors que
+      // le style en usage ne porte pas de pictogrammes) : la Guilde dit
+      // lequel atlas en déplie.
+      Core.statut("Les pictogrammes suivent l'atlas en usage : " + st.nom + " garde les lettres de la Guilde, utilise un atlas à icônes pour déplier ses symboles.");
+      return false;
+    }
     etat.boutique.icones = !etat.boutique.icones;
     Core.sauver();
     appliquerBoutiqueCarte();
@@ -3413,6 +3419,12 @@ window.Commissions = (function () {
       }
       iconesBloc.appendChild(ligneBoutique("Symboles à la place des lettres",
         [boutonBoutique(etat.boutique.icones ? "Replier" : "Déplier", function () { basculerIcones(); })]));
+      // v0.2.34 : hors des atlas à icônes, la ligne ne reste plus muette :
+      // le composer dit quel style en usage tient la pastille.
+      var stUsageI = STYLES_CARTO[etat.boutique.style] || STYLES_CARTO.parchemin;
+      if (stUsageI.icones !== true) {
+        iconesBloc.appendChild(texteBloc(stUsageI.nom + " est en usage : il ne porte pas de pictogrammes, les lettres tiennent la pastille. Utilise un atlas à icônes pour voir ses symboles."));
+      }
       iconesBloc.appendChild(texteBloc("Dépliées, les icônes du style en usage remplacent les lettres des enseignes ; repliées, les lettres de la Guilde reprennent la pastille. Le terrain porté par un atlas (courbes, ombrage, grille) ne se règle pas ici : il suit l'atlas en usage, ou s'achète à l'échoppe."));
       corps.appendChild(iconesBloc);
     }

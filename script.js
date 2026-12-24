@@ -1422,34 +1422,67 @@
     ctx.stroke();
   }
 
-  // Pose les icônes du style sur la carte : une image par famille. Renvoie
-  // true si toutes les images sont disponibles (le calque symboles peut
-  // alors remplacer les lettres), false sinon (les lettres restent).
-  function poserIconesEnseignes(style) {
-    if (!carte || !ICONES_STYLES[style]) return false;
+  // Pose une seule icône dessinée (canvas -> addImage), pour la famille
+  // demandée. Renvoie true quand l'image est disponible après l'appel :
+  // déjà en place (hasImage), ou posée à l'instant. Aucun échec ne se
+  // souvient d'ici (v0.2.34) : le prochain passage retentera la famille.
+  function poserUneIcone(nom, style, famille) {
     var cfg = ICONES_STYLES[style];
-    var familles = dernierHabillage.enseignes || [];
+    if (!carte || !cfg) return false;
+    if (typeof carte.hasImage === "function" && carte.hasImage(nom)) return true;
+    try {
+      var cv = document.createElement("canvas");
+      if (typeof cv.getContext !== "function") return false;
+      var taille = 40;
+      cv.width = taille; cv.height = taille;
+      var ctx = cv.getContext("2d");
+      if (!ctx || typeof ctx.getImageData !== "function") return false;
+      dessinerPicto(ctx, famille, cfg, taille);
+      if (typeof carte.addImage !== "function") return false;
+      carte.addImage(nom, { width: taille, height: taille, data: ctx.getImageData(0, 0, taille, taille).data });
+    } catch (e) {
+      return false;
+    }
+    return typeof carte.hasImage === "function" ? carte.hasImage(nom) : true;
+  }
+
+  // Toutes les icônes des familles déployées sont-elles en place ? La
+  // bascule lettres/symboles suit cette disponibilité réelle (v0.2.34),
+  // jamais le succès d'une pose ponctuelle : rien ne se verrouille.
+  function imagesEnPlace(style, familles) {
+    if (typeof carte.hasImage !== "function") return false;
     for (var i = 0; i < familles.length; i++) {
-      var nom = nomIconeEnseigne(style, familles[i]);
-      if (typeof carte.hasImage === "function" && carte.hasImage(nom)) continue;
-      var posee = false;
-      try {
-        var cv = document.createElement("canvas");
-        if (typeof cv.getContext !== "function") return false;
-        var taille = 40;
-        cv.width = taille; cv.height = taille;
-        var ctx = cv.getContext("2d");
-        if (!ctx || typeof ctx.getImageData !== "function") return false;
-        dessinerPicto(ctx, familles[i], cfg, taille);
-        if (typeof carte.addImage !== "function") return false;
-        carte.addImage(nom, { width: taille, height: taille, data: ctx.getImageData(0, 0, taille, taille).data });
-        posee = true;
-      } catch (e) {
-        posee = false;
-      }
-      if (!posee) return false;
+      if (!carte.hasImage(nomIconeEnseigne(style, familles[i]))) return false;
     }
     return true;
+  }
+
+  // Pose les icônes du style sur la carte : une image par famille. Chaque
+  // famille se pose pour elle-même (v0.2.34 : l'échec d'une seule n'arrête
+  // ni les autres ni le retentatif du moveend suivant), et le calque
+  // symboles ne remplace les lettres que si toutes les images existent.
+  function poserIconesEnseignes(style) {
+    if (!carte || !ICONES_STYLES[style]) return false;
+    var familles = dernierHabillage.enseignes || [];
+    for (var i = 0; i < familles.length; i++) {
+      poserUneIcone(nomIconeEnseigne(style, familles[i]), style, familles[i]);
+    }
+    return imagesEnPlace(style, familles);
+  }
+
+  // v0.2.34 : le renderer réclame lui-même une image manquante au moment de
+  // dessiner (événement styleimagemissing de MapLibre) : la Guilde dessine
+  // la pastille sur-le-champ. Ce filet couvre le vrai navigateur, où la
+  // pose au moveend peut passer après un premier rendu du calque symboles.
+  function repondreImageManquante(e) {
+    if (!e || !e.id || typeof carte.addImage !== "function") return;
+    var nom = String(e.id);
+    if (nom.indexOf("ic-") !== 0) return;
+    var morceaux = nom.split("-");
+    if (morceaux.length !== 3) return;
+    var familles = dernierHabillage.enseignes || [];
+    if (familles.indexOf(morceaux[2]) === -1) return;
+    poserUneIcone(nom, morceaux[1], morceaux[2]);
   }
 
   function appliquerHabillage(desc) {
@@ -1530,6 +1563,7 @@
       poserVisee: poserVisee,
       surClicCarte: surClicCarte,
       fixerCarte: function (c) { carte = c; },
+      imageManquante: repondreImageManquante,
       surCap: surCap,
       inverserCapteur: inverserCapteur,
       capteurCapInverse: function () { return data.capteurCapInverse === true; },
@@ -1624,6 +1658,10 @@
       zoom: 5.6,
       attributionControl: false
     });
+
+    // v0.2.34 : le renderer qui réclame une image manquante reçoit sa
+    // pastille dessinée sur-le-champ (filet de la pose par famille).
+    carte.on("styleimagemissing", repondreImageManquante);
 
     var elJoueur = document.createElement("div");
     elJoueur.className = "marqueur-joueur";
