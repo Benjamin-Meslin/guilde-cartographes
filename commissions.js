@@ -21,6 +21,9 @@ window.Commissions = (function () {
   var RAYON_ACTIVATION_M = 60;
   var NB_MAX_ACTIVES = 3;
   var RAYON_ACTION_M = 1500;
+  // La recherche de commissions s'élargit par paliers : 1,5 km, puis 6, puis 20.
+  // Même hors de la carte visible, les commissions proches restent dans le journal.
+  var RAYONS_RECHERCHE = [1500, 6000, 20000];
   var XP_PALIERS = [10, 25, 50, 100];
   var FL_PALIERS = [10, 20, 35, 60];
 
@@ -38,7 +41,7 @@ window.Commissions = (function () {
     trouvailles: { graine: 0, ramassees: [] },
     butin: { ramasses: [] },
     ajustements: {},
-    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false }
+    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [] }
   };
 
   var derniereGeneration = 0;
@@ -77,6 +80,27 @@ window.Commissions = (function () {
     if (d === null || d === undefined) return "distance inconnue";
     if (d < 1000) return Math.round(d) + " m";
     return (d / 1000).toFixed(1) + " km";
+  }
+
+  // Direction cardinale d'un lieu par rapport à l'arpenteur
+  var CARDINAUX = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
+
+  function capVers(lat, lon, latCible, lonCible) {
+    var cos = Math.cos(((lat + latCible) / 2) * Math.PI / 180);
+    var dx = (lonCible - lon) * cos;
+    var dy = latCible - lat;
+    return ((Math.atan2(dx, dy) * 180 / Math.PI) % 360 + 360) % 360;
+  }
+
+  function cardinal(cap) {
+    return CARDINAUX[Math.round((((cap % 360) + 360) % 360) / 45) % 8];
+  }
+
+  // « au NE » si la position est connue, chaîne vide sinon
+  function directionVers(poi) {
+    var p = Core.position();
+    if (!p || !poi) return "";
+    return " au " + cardinal(capVers(p[1], p[0], poi.lat, poi.lon));
   }
 
   function nomPoi(e, libelle) {
@@ -469,6 +493,76 @@ window.Commissions = (function () {
     return null;
   }
 
+  // ------------------------------------------------------------------
+  // Échoppe de Capucine (v0.2.8) : la boutique n'est plus un bouton,
+  // c'est un lieu à trouver en marchant. Chaque secteur du monde
+  // (0.02° de latitude sur 0.03° de longitude) porte sa propre échoppe,
+  // semée de façon déterministe depuis la graine de l'arpenteur :
+  // même graine, même échoppe, pour toujours. Le piquet brut est
+  // accosté sur une voie accessible à pied, comme les trouvailles
+  // (mémo « capucine:i|j|v ») : l'échoppe se tient au bord du chemin.
+  // ------------------------------------------------------------------
+  var ECHOPPE_DLAT = 0.02;
+  var ECHOPPE_DLON = 0.03;
+  var ECHOPPE_TOLERANCE_M = 150; // tolérance de négoce : le GPS sautille
+  var presEchoppeAnnonce = false;
+  var secteurEchoppeAffiche = null;
+
+  function hashEchoppe(i, j, variante) {
+    var s = "capucine|" + variante + "|" + i + "|" + j + "|" + etat.trouvailles.graine;
+    var h = 2166136261;
+    for (var c = 0; c < s.length; c++) {
+      h = h ^ s.charCodeAt(c);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  // Le piquet brut d'une variante de l'échoppe d'un secteur : déterministe.
+  function piquetEchoppe(i, j, variante) {
+    var h = hashEchoppe(i, j, variante);
+    return {
+      lat: (i + 0.2 + 0.6 * (h % 1000) / 1000) * ECHOPPE_DLAT,
+      lon: (j + 0.2 + 0.6 * ((h >>> 10) % 1000) / 1000) * ECHOPPE_DLON
+    };
+  }
+
+  // L'échoppe du secteur courant, accostée sur une voie si les tuiles le
+  // permettent. Renvoie {lat, lon, cle, i, j, variante, brute} ou null tant
+  // qu'aucune variante n'est accostable (tuiles absentes ou secteur sans voie).
+  function positionEchoppe(lat, lon, ctx) {
+    var i = Math.floor(lat / ECHOPPE_DLAT);
+    var j = Math.floor(lon / ECHOPPE_DLON);
+    var memo = memoireAccostage();
+    for (var v = 0; v < 4; v++) {
+      var piquet = piquetEchoppe(i, j, v);
+      var cle = "capucine:" + i + "|" + j + "|" + v;
+      if (cle in memo) {
+        var m = memo[cle];
+        if (m) return { lat: m[1], lon: m[0], cle: cle, i: i, j: j, variante: v, brute: piquet, accostee: true };
+        continue; // ce piquet est exclu : variante suivante
+      }
+      if (!ctx) ctx = contexteAccostage();
+      if (!ctx) return null; // tuiles absentes ou trop éloignées : indécis
+      var accostee = positionAccostee(piquet.lat, piquet.lon, cle, ctx);
+      if (accostee === null) return null;
+      if (accostee === false) continue;
+      return { lat: accostee[1], lon: accostee[0], cle: cle, i: i, j: j, variante: v, brute: piquet, accostee: true };
+    }
+    return null;
+  }
+
+  // La position où négocier : l'échoppe accostée si elle est connue,
+  // sinon son piquet brut (provisoire, jusqu'à ce que les tuiles tranchent).
+  function echoppeProche(lat, lon) {
+    var ref = positionEchoppe(lat, lon, null);
+    if (ref) return { lat: ref.lat, lon: ref.lon, accostee: true, ref: ref };
+    var i = Math.floor(lat / ECHOPPE_DLAT);
+    var j = Math.floor(lon / ECHOPPE_DLON);
+    var piquet = piquetEchoppe(i, j, 0);
+    return { lat: piquet.lat, lon: piquet.lon, accostee: false };
+  }
+
   // La trouvaille d'une cellule de la grille, ou null. Déterministe :
   // même graine, même terrain ; la graine, propre à chaque arpenteur,
   // empêche de lire la carte du monde à l'avance. L'objet n'est posé
@@ -648,6 +742,22 @@ window.Commissions = (function () {
     }
   }
 
+  // Recherche par paliers : 1,5 km, puis 6, puis 20. Si le registre reste
+  // vide après un palier, la Guilde élargit ses recherches, jusqu'à trouver
+  // de quoi t'occuper même en pleine campagne.
+  function chercherAutour(p, palier, estVille, tour) {
+    return overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYONS_RECHERCHE[tour])
+      .then(function (pois) {
+        var enDernier = tour + 1 >= RAYONS_RECHERCHE.length;
+        composer(pois, palier, estVille, enDernier);
+        if (etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
+          messageGeneration = "La Guilde élargit ses registres : elle fouille à " + (RAYONS_RECHERCHE[tour + 1] / 1000) + " km autour de toi...";
+          Core.statut(messageGeneration);
+          return chercherAutour(p, palier, estVille, tour + 1);
+        }
+      });
+  }
+
   function generer(force) {
     var p = Core.position();
     if (!p && Core.carte()) p = [Core.carte().getCenter().lng, Core.carte().getCenter().lat];
@@ -668,15 +778,14 @@ window.Commissions = (function () {
     Core.statut(messageGeneration);
 
     var palier = palierCourant();
-    return Promise.all([
-      estEnVille(p[1], p[0]),
-      overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYON_ACTION_M)
-    ]).then(function (resultats) {
+    return estEnVille(p[1], p[0]).then(function (estVille) {
       derniereGeneration = Date.now();
       dernierePosGeneration = p;
-      composer(resultats[1], palier, resultats[0]);
-      generationEnCours = false;
+      return chercherAutour(p, palier, estVille, 0);
     })
+      .then(function () {
+        generationEnCours = false;
+      })
       .catch(function () {
         generationEnCours = false;
         messageGeneration = messagePanne("les commissions attendront un peu, retente dans un instant.");
@@ -690,7 +799,7 @@ window.Commissions = (function () {
       });
   }
 
-  function composer(pools, palier, estVille) {
+  function composer(pools, palier, estVille, enDernier) {
     var typesPresents = {};
     for (var i = 0; i < etat.actives.length; i++) typesPresents[etat.actives[i].type] = true;
 
@@ -782,8 +891,13 @@ window.Commissions = (function () {
       messageGeneration = "Tu portes déjà " + NB_MAX_ACTIVES + " commissions : rends-en une pour en chercher d'autres.";
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+    } else if (enDernier === false) {
+      // un palier plus large va suivre : pas de message d'échec, la Guilde continue de fouiller
+      return;
     } else {
-      messageGeneration = "Aucun POI de la Guilde trouvé autour de toi (zone trop vierge ?). Élargis tes pas, puis réessaie.";
+      messageGeneration = enDernier
+        ? "Aucun POI de la Guilde trouvé autour de toi, même en élargissant la recherche (zone trop sauvage ?). Élargis tes pas, puis réessaie."
+        : "Aucun POI de la Guilde trouvé autour de toi (zone trop vierge ?). Élargis tes pas, puis réessaie.";
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     }
@@ -817,6 +931,17 @@ window.Commissions = (function () {
         type: "Feature",
         geometry: { type: "Point", coordinates: [rv.lon, rv.lat] },
         properties: { role: "histoire", lettre: "H", titre: "Rendez-vous de la Guilde" }
+      });
+    }
+    // L'échoppe de Capucine Rey : un lieu à trouver en marchant, pas un bouton
+    var pEch = Core.position();
+    if (!pEch && carte.getCenter) pEch = [carte.getCenter().lng, carte.getCenter().lat];
+    if (pEch) {
+      var ech = echoppeProche(pEch[1], pEch[0]);
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [ech.lon, ech.lat] },
+        properties: { role: "capucine", lettre: "C", titre: "Échoppe de Capucine Rey" }
       });
     }
     // La Guilde a déjà cartographié ses propres destinations, même hors de ton territoire.
@@ -922,6 +1047,25 @@ window.Commissions = (function () {
           }
         }
       }
+    }
+    // Échoppe de Capucine : une annonce à l'approche, le négoce attend sur place
+    var echP = echoppeProche(lat, lon);
+    if (echP) {
+      var dEch = Core.distanceMetres(lat, lon, echP.lat, echP.lon);
+      if (dEch <= RAYON_ACTIVATION_M) {
+        if (!presEchoppeAnnonce) {
+          presEchoppeAnnonce = true;
+          Core.statut("L'échoppe de Capucine Rey est là : entre y faire négoce.");
+        }
+      } else {
+        presEchoppeAnnonce = false;
+      }
+    }
+    // Changement de secteur : le marqueur de l'échoppe suit l'arpenteur
+    var secteurCourant = Math.floor(lat / ECHOPPE_DLAT) + "|" + Math.floor(lon / ECHOPPE_DLON);
+    if (secteurCourant !== secteurEchoppeAffiche) {
+      secteurEchoppeAffiche = secteurCourant;
+      majMarqueurs();
     }
     // trouvailles de l'Atlas (ramassage à l'approche, en dernier pour que
     // le message de trouvaille reste affiché)
@@ -1391,7 +1535,34 @@ window.Commissions = (function () {
     { id: "eau-turquoise", nom: "Eau turquoise", prix: 30, touches: { eau: "#4FB8B0" } },
     { id: "foret-automne", nom: "Forêts d'automne", prix: 30, touches: { foret: "#B0763A" } },
     { id: "routes-ardoise", nom: "Routes d'ardoise", prix: 35, touches: { route: "#607088", routeMajeure: "#46505E", autoroute: "#2E3642" } },
-    { id: "accent-azur", nom: "Accent azur", prix: 30, touches: { accent: "#2A6AA0" } }
+    { id: "accent-azur", nom: "Accent azur", prix: 30, touches: { accent: "#2A6AA0" } },
+    { id: "encre-nocturne", nom: "Encre de nuit", prix: 35, touches: { encre: "#1A2430" } },
+    { id: "papier-paille", nom: "Papier paille", prix: 40, touches: { papier: "#F5EDC8" } },
+    { id: "papier-vierge-sable", nom: "Papier vierge sable", prix: 35, touches: { papierVierge: "#E8DCC0" } },
+    { id: "trait-cendre", nom: "Traits cendrés", prix: 30, touches: { viergeTrait: "#B0A898" } },
+    { id: "eau-abysse", nom: "Eaux profondes", prix: 30, touches: { eau: "#2A4A6A" } },
+    { id: "eau-lagon", nom: "Lagons du sud", prix: 40, touches: { eau: "#5FD4D0" } },
+    { id: "herbe-prairie", nom: "Herbes de prairie", prix: 30, touches: { herbe: "#B8C97A" } },
+    { id: "parcs-jade", nom: "Parcs de jade", prix: 30, touches: { parc: "#6FA88A" } },
+    { id: "foret-pins", nom: "Forêts de pins sombres", prix: 35, touches: { foret: "#3A5A40" } },
+    { id: "fermes-soleil", nom: "Fermes au soleil", prix: 35, touches: { ferme: "#E8CC7A" } },
+    { id: "residentiel-terre", nom: "Terres bâties", prix: 35, touches: { residentiel: "#E2C4A8" } },
+    { id: "chemin-roux", nom: "Chemins roux", prix: 30, touches: { chemin: "#9A6A3A" } },
+    { id: "routes-imperiales", nom: "Routes impériales", prix: 40, touches: { route: "#C9A227", routeMajeure: "#9A7A1A", autoroute: "#6A5410" } },
+    { id: "rails-cuivre", nom: "Rails de cuivre", prix: 30, touches: { rail: "#B0723A" } },
+    { id: "batiments-ivoire", nom: "Bâtiments d'ivoire", prix: 35, touches: { batiment: "#EFE8D8" } },
+    { id: "accent-vermillon", nom: "Accent vermillon", prix: 30, touches: { accent: "#C93A2A" } },
+    { id: "trace-sepia", nom: "Trace sépia", prix: 35, touches: { trace: "#5A4632" } },
+    { id: "papier-bleute", nom: "Papier bleuté", prix: 35, touches: { papier: "#E2E8F0", papierVierge: "#D4DCE8", viergeTrait: "#B4C0D0" } }
+  ];
+
+  var ENSEIGNES_BOUTIQUE = [
+    { id: "cimetieres", nom: "Enseigne des cimetières", prix: 40, note: "une croix sur chaque nécropole" },
+    { id: "villes", nom: "Enseigne des villes", prix: 60, note: "villes, bourgs et hameaux prennent leur marque" },
+    { id: "bars", nom: "Enseigne des bars et cafés", prix: 35, note: "où se désaltérer sur le chemin" },
+    { id: "commerces", nom: "Enseigne des commerces", prix: 45, note: "boutiques, boulangeries, épiceries" },
+    { id: "cultes", nom: "Enseigne des lieux de culte", prix: 35, note: "églises, temples et chapelles" },
+    { id: "sante", nom: "Enseigne des soins", prix: 40, note: "hôpitaux, pharmacies et cabinets" }
   ];
 
   var TERRAIN_BOUTIQUE = [
@@ -1411,7 +1582,14 @@ window.Commissions = (function () {
         if (COULEURS_CARTO[c].id === etat.boutique.couleurs[i]) couleurs.push(COULEURS_CARTO[c]);
       }
     }
-    return { palette: st.palette, couleurs: couleurs, topo: !!etat.boutique.topo, ombrage: !!etat.boutique.ombrage };
+    return {
+      palette: st.palette,
+      couleurs: couleurs,
+      topo: !!etat.boutique.topo,
+      ombrage: !!etat.boutique.ombrage,
+      enseignes: (etat.boutique.enseignes || []).slice(),
+      style: etat.boutique.style
+    };
   }
 
   function appliquerBoutiqueCarte() {
@@ -1421,6 +1599,40 @@ window.Commissions = (function () {
   }
 
   function acheterArticle(idArticle) {
+    // Le négoce se tient dans l'échoppe : hors de portée de voix, pas de vente
+    var pA = Core.position();
+    if (pA) {
+      var echA = echoppeProche(pA[1], pA[0]);
+      var dA = Core.distanceMetres(pA[1], pA[0], echA.lat, echA.lon);
+      if (dA > ECHOPPE_TOLERANCE_M) {
+        Core.statut("Capucine Rey n'est pas à portée de voix : entre dans son échoppe pour négocer.");
+        return false;
+      }
+    }
+    // Couleur mystère : Capucine tire au hasard une couleur que tu ne possèdes pas
+    if (idArticle === "mystere") {
+      var libres = [];
+      for (var cm = 0; cm < COULEURS_CARTO.length; cm++) {
+        if (etat.boutique.achats.indexOf(COULEURS_CARTO[cm].id) === -1) libres.push(COULEURS_CARTO[cm]);
+      }
+      if (!libres.length) {
+        Core.statut("Capucine Rey : « Tu possèdes déjà toutes mes couleurs, arpenteur. »");
+        return false;
+      }
+      if (Core.data.florins < 10) {
+        Core.statut("Capucine soupire : « La couleur mystère coûte 10 fl, arpenteur. Les coffres des chemins t'attendent. »");
+        return false;
+      }
+      var tiree = libres[Math.floor(Math.random() * libres.length)];
+      Core.ajouterFlorins(-10);
+      etat.boutique.achats.push(tiree.id);
+      etat.boutique.couleurs.push(tiree.id);
+      Core.sauver();
+      appliquerBoutiqueCarte();
+      majBoutique();
+      Core.statut("Capucine Rey : « Et voilà : " + tiree.nom + " ! Fais-en bon usage, arpenteur. » −10 fl.");
+      return true;
+    }
     var article = null, famille = "";
     if (STYLES_CARTO[idArticle] && idArticle !== "parchemin") { article = STYLES_CARTO[idArticle]; famille = "style"; }
     else {
@@ -1433,6 +1645,11 @@ window.Commissions = (function () {
         if (TERRAIN_BOUTIQUE[t].id === idArticle) { article = TERRAIN_BOUTIQUE[t]; famille = "terrain"; break; }
       }
     }
+    if (!article) {
+      for (var e = 0; e < ENSEIGNES_BOUTIQUE.length; e++) {
+        if (ENSEIGNES_BOUTIQUE[e].id === idArticle) { article = ENSEIGNES_BOUTIQUE[e]; famille = "enseigne"; break; }
+      }
+    }
     if (!article || possedeArticle(idArticle)) return false;
     if (Core.data.florins < article.prix) {
       Core.statut("Capucine soupire : « " + article.nom + " coûte " + article.prix + " fl, arpenteur. Les coffres des chemins t'attendent. »");
@@ -1443,6 +1660,7 @@ window.Commissions = (function () {
     if (famille === "couleur") etat.boutique.couleurs.push(idArticle);
     if (famille === "terrain") etat.boutique[idArticle] = true;
     if (famille === "style") etat.boutique.style = idArticle;
+    if (famille === "enseigne") etat.boutique.enseignes.push(idArticle);
     Core.sauver();
     appliquerBoutiqueCarte();
     majBoutique();
@@ -1472,6 +1690,16 @@ window.Commissions = (function () {
   function basculerTerrain(idTerrain) {
     if (!possedeArticle(idTerrain)) return;
     etat.boutique[idTerrain] = !etat.boutique[idTerrain];
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majBoutique();
+  }
+
+  function basculerEnseigne(idEnseigne) {
+    if (!possedeArticle(idEnseigne)) return;
+    var ix = etat.boutique.enseignes.indexOf(idEnseigne);
+    if (ix === -1) etat.boutique.enseignes.push(idEnseigne);
+    else etat.boutique.enseignes.splice(ix, 1);
     Core.sauver();
     appliquerBoutiqueCarte();
     majBoutique();
@@ -1531,6 +1759,23 @@ window.Commissions = (function () {
     corps.appendChild(styles);
 
     var couleurs = blocDeplie("◆ Couleurs libres (composer sa carte)", false, "boutique-couleurs");
+    // Couleur mystère : Capucine tire une couleur que tu ne possèdes pas
+    (function () {
+      var boutonsM = [];
+      var reste = 0;
+      for (var rm = 0; rm < COULEURS_CARTO.length; rm++) {
+        if (etat.boutique.achats.indexOf(COULEURS_CARTO[rm].id) === -1) reste++;
+      }
+      if (!reste) {
+        var complet = document.createElement("span");
+        complet.className = "sac-valeur";
+        complet.textContent = "collection complète";
+        boutonsM.push(complet);
+      } else {
+        boutonsM.push(boutonBoutique("Tenter (10 fl)", function () { acheterArticle("mystere"); }));
+      }
+      couleurs.appendChild(ligneBoutique("Couleur mystère · Capucine tire au hasard une couleur que tu ne possèdes pas" + (reste ? " (" + reste + " restante(s))" : ""), boutonsM));
+    })();
     for (var c = 0; c < COULEURS_CARTO.length; c++) {
       (function (col) {
         var possede = possedeArticle(col.id);
@@ -1546,6 +1791,23 @@ window.Commissions = (function () {
     }
     couleurs.appendChild(texteBloc("Chaque couleur achetée se plaque par-dessus le style en usage : compose ta propre cartographie, tu peux déplier et replier à volonté."));
     corps.appendChild(couleurs);
+
+    var enseignes = blocDeplie("◆ Enseignes de cartographie", false, "boutique-enseignes");
+    for (var e = 0; e < ENSEIGNES_BOUTIQUE.length; e++) {
+      (function (art) {
+        var possede = possedeArticle(art.id);
+        var active = possede && etat.boutique.enseignes.indexOf(art.id) !== -1;
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + art.prix + " fl)", function () { acheterArticle(art.id); }));
+        } else {
+          boutons.push(boutonBoutique(active ? "Replier" : "Déplier", function () { basculerEnseigne(art.id); }));
+        }
+        enseignes.appendChild(ligneBoutique(art.nom + " · " + art.note + (possede ? "" : " · " + art.prix + " fl"), boutons));
+      })(ENSEIGNES_BOUTIQUE[e]);
+    }
+    enseignes.appendChild(texteBloc("Chaque enseigne achetée pose ses symboles directement sur ta carte, là où le monde les porte : cimetières, villes, bars, commerces, lieux de culte et soins. Elles ne se dessinent que sur les terres déjà cartographiées."));
+    corps.appendChild(enseignes);
 
     var terrain = blocDeplie("◆ Éléments de terrain", false, "boutique-terrain");
     for (var t = 0; t < TERRAIN_BOUTIQUE.length; t++) {
@@ -1571,6 +1833,18 @@ window.Commissions = (function () {
   }
 
   function ouvrirBoutique() {
+    // L'échoppe se visite sur place : sans position ou hors du rayon, Capucine ne t'ouvre pas
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position inconnue : active la localisation pour trouver l'échoppe de Capucine.");
+      return;
+    }
+    var ech = echoppeProche(p[1], p[0]);
+    var d = Core.distanceMetres(p[1], p[0], ech.lat, ech.lon);
+    if (d > RAYON_ACTIVATION_M) {
+      Core.statut("L'échoppe de Capucine Rey est à " + versChaine(d) + " : approche-toi pour y négoce.");
+      return;
+    }
     majBoutique();
     afficherVolet("volet-boutique");
   }
@@ -1755,7 +2029,8 @@ window.Commissions = (function () {
         item.className = "quete";
         var cible = cibleCommission(cc);
         var d = distanceVers(cible);
-        var distTxt = cc.surPlace ? "tu es sur place !" : "à " + versChaine(d);
+        // Distance et direction vivantes, même hors de la carte visible
+        var distTxt = cc.surPlace ? "tu es sur place !" : "à " + versChaine(d) + (d !== null ? directionVers(cible) : "");
         var etapeTxt = cc.type === "itineraire" ? " · étape " + (cc.etape + 1) + "/" + cc.etapes.length : "";
         var pastille = document.createElement("span");
         pastille.className = "leg-pastille";
@@ -1809,6 +2084,34 @@ window.Commissions = (function () {
     com.appendChild(btnChercher);
     corps.appendChild(com);
 
+    // ----- Échoppe de Capucine : la boutique est un lieu, pas un bouton -----
+    var echBloc = blocDeplie("🕯 Échoppe de Capucine", true, "quetes-echoppe");
+    var pJ = Core.position();
+    var refEch = pJ ? echoppeProche(pJ[1], pJ[0]) : null;
+    if (refEch && pJ) {
+      var dEch = Core.distanceMetres(pJ[1], pJ[0], refEch.lat, refEch.lon);
+      var dirEch = cardinal(capVers(pJ[1], pJ[0], refEch.lat, refEch.lon));
+      echBloc.appendChild(texteBloc("L'échoppe de Capucine Rey se tient au bord d'un chemin, à " + versChaine(dEch) + " au " + dirEch + " de toi. Trouve-la en marchant : c'est là que se négocient styles, couleurs, enseignes et terrain."));
+      var actEch = document.createElement("div");
+      actEch.className = "mini-jeu-actions";
+      actEch.appendChild(boutonBloc(
+        trace && trace.ref === "capucine" ? "🧭 Effacer l'itinéraire" : "🧭 Tracer l'itinéraire",
+        "btn-secondaire",
+        function () {
+          var attente = tracerItineraire("capucine", { lat: refEch.lat, lon: refEch.lon, nom: "l'échoppe de Capucine" });
+          majJournal();
+          attente.then(function () { majJournal(); });
+        }
+      ));
+      if (dEch <= RAYON_ACTIVATION_M) {
+        actEch.appendChild(boutonBloc("Entrer dans l'échoppe", "btn-principal", function () { ouvrirBoutique(); }));
+      }
+      echBloc.appendChild(actEch);
+    } else {
+      echBloc.appendChild(texteBloc("L'échoppe de Capucine Rey se cache quelque part : active la localisation pour la repérer, puis marche."));
+    }
+    corps.appendChild(echBloc);
+
     // ----- Quêtes accomplies (historique) -----
     var acc = blocDeplie("🏆 Accomplies (" + etat.historique.length + ")", false, "quetes-accomplies");
     if (!etat.historique.length) {
@@ -1861,6 +2164,7 @@ window.Commissions = (function () {
       marqueurs.appendChild(ligneLegendePastille(TITRES_TYPES[type].lettre, "", titreCommission(type, parametresType(type, 0), 0).replace(/ \(.*\)$/, ""), descriptions[type]));
     }
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
+    marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; la flèche montre ton regard en vue subjective"));
     marqueurs.appendChild(ligneLegendeCouleur(couleurs.trace || "#1A1408", "Itinéraire de la Guilde", "petits tirets d'encre noire vers la destination tracée, visibles même sur le papier vierge"));
     marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit. Le bouton « 🧭 Regard » allume la vue subjective : la carte tourne dans le sens où tu regardes."));
@@ -1885,6 +2189,24 @@ window.Commissions = (function () {
     butin.appendChild(ligneLegendeTrouvaille("Q", "#8A2A3A", "Grenat brut", "curiosité, la Guilde la rachète 8 fl"));
     butin.appendChild(texteBloc("Pièces et coffres versent leurs florins sur-le-champ (30 m à l'approche), les curiosités rejoignent le sac pour être revendues. Chaque exemplaire ramassé ne repousse pas dans sa cellule, mais les chemins en cachent d'autres : c'est le gagne-pain de la boutique de Capucine."));
     corps.appendChild(butin);
+
+    // Enseignes achetées chez Capucine
+    var catalogueEnseignes = (Core && typeof Core.enseignes === "function") ? Core.enseignes() : {};
+    var enseignesActives = etat.boutique.enseignes || [];
+    if (enseignesActives.length) {
+      var ens = blocDeplie("◆ Enseignes de la carte", false, "leg-enseignes");
+      for (var ei = 0; ei < enseignesActives.length; ei++) {
+        var cfgE = catalogueEnseignes[enseignesActives[ei]];
+        ens.appendChild(ligneLegendeTrouvaille(
+          cfgE ? (cfgE.lettres[etat.boutique.style] || cfgE.lettres.parchemin) : "?",
+          cfgE ? cfgE.couleur : "#888888",
+          cfgE ? cfgE.nom : enseignesActives[ei],
+          "symbole posé sur les terres cartographiées"
+        ));
+      }
+      ens.appendChild(texteBloc("Les enseignes achetées chez Capucine dessinent leurs symboles sur la carte, uniquement là où tu as déjà posé l'encre."));
+      corps.appendChild(ens);
+    }
 
     // Terrains
     var terrains = blocDeplie("◆ Terrains de la carte", false, "leg-terrains");
@@ -2038,7 +2360,8 @@ window.Commissions = (function () {
           achats: lu.boutique.achats,
           couleurs: Array.isArray(lu.boutique.couleurs) ? lu.boutique.couleurs : [],
           topo: !!lu.boutique.topo,
-          ombrage: !!lu.boutique.ombrage
+          ombrage: !!lu.boutique.ombrage,
+          enseignes: Array.isArray(lu.boutique.enseignes) ? lu.boutique.enseignes : []
         };
       }
     }
@@ -2049,7 +2372,6 @@ window.Commissions = (function () {
 
     $("btn-journal").addEventListener("click", ouvrirJournal);
     $("btn-inventaire").addEventListener("click", ouvrirInventaire);
-    $("btn-boutique").addEventListener("click", ouvrirBoutique);
     $("btn-legende").addEventListener("click", ouvrirLegende);
     $("voile").addEventListener("click", fermerVolets);
     var fermers = document.querySelectorAll("[data-fermer]");
@@ -2114,11 +2436,21 @@ window.Commissions = (function () {
       butinCellule: butinCellule,
       contexteAccostage: contexteAccostage,
       positionAccostee: positionAccostee,
+      hashEchoppe: hashEchoppe,
+      piquetEchoppe: piquetEchoppe,
+      positionEchoppe: positionEchoppe,
+      echoppeProche: echoppeProche,
+      rayonsRecherche: function () { return RAYONS_RECHERCHE; },
+      capVers: capVers,
+      cardinal: cardinal,
+      enseignesBoutique: function () { return ENSEIGNES_BOUTIQUE; },
       descripteurBoutique: descripteurBoutique,
       acheterArticle: acheterArticle,
       basculerStyle: basculerStyle,
       basculerCouleur: basculerCouleur,
       basculerTerrain: basculerTerrain,
+      basculerEnseigne: basculerEnseigne,
+      ouvrirBoutique: ouvrirBoutique,
       stylesCarto: function () { return STYLES_CARTO; },
       couleursCarto: function () { return COULEURS_CARTO; },
       messagePanne: messagePanne
