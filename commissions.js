@@ -3020,6 +3020,170 @@ window.Commissions = (function () {
   }
 
   // ------------------------------------------------------------------
+  // Composer sa carte (v0.2.31) : la vitrine du possédé, hors échoppe.
+  // Capucine vend styles, couleurs, enseignes et toponymes dans son
+  // échoppe ; ici, l'arpenteur choisit où qu'il soit le style en usage
+  // et déplie ou replie les éléments déjà payés. Aucun achat, aucune
+  // garde de distance : les bascules ne travaillent que sur le possédé.
+  // ------------------------------------------------------------------
+  function majComposer() {
+    var corps = $("corps-composer");
+    if (!corps) return;
+    corps.textContent = "";
+    var intro = document.createElement("div");
+    intro.className = "journal-info";
+    intro.innerHTML = "<strong>Composer sa carte</strong> · l'atelier de l'arpenteur, où que tu sois. « Tes achats de Capucine, à replier et déplier d'ici. »";
+    corps.appendChild(intro);
+
+    function ligneCouleurComposer(col) {
+      var active = etat.boutique.couleurs.indexOf(col.id) !== -1;
+      return ligneBoutique(col.nom, [boutonBoutique(active ? "Replier" : "Déplier",
+        function () { basculerCouleur(col.id); majComposer(); })]);
+    }
+
+    // Styles : le parchemin de la Guilde est offert à chacun, les autres
+    // n'apparaissent ici qu'une fois achetés.
+    var styles = blocDeplie("◆ Styles de cartographie", true, "composer-styles");
+    for (var sid in STYLES_CARTO) {
+      (function (idStyle) {
+        if (!possedeArticle(idStyle)) return;
+        var enUsage = etat.boutique.style === idStyle;
+        var boutons = [];
+        if (!enUsage) {
+          boutons.push(boutonBoutique("Utiliser", function () { basculerStyle(idStyle); majComposer(); }));
+        } else {
+          var usage = document.createElement("span");
+          usage.className = "sac-valeur";
+          usage.textContent = "en usage";
+          boutons.push(usage);
+        }
+        styles.appendChild(ligneBoutique(STYLES_CARTO[idStyle].nom, boutons));
+      })(sid);
+    }
+    styles.appendChild(texteBloc("Le style en usage teinte toute la carte ; la légende en adopte les couleurs."));
+    corps.appendChild(styles);
+
+    // Couleurs libres possédées (les touches achetées se plaquent par-dessus
+    // le style en usage, comme à l'échoppe).
+    var couleursLibres = blocDeplie("◆ Couleurs libres", true, "composer-couleurs");
+    var nbLibres = 0;
+    for (var c = 0; c < COULEURS_CARTO.length; c++) {
+      if (COULEURS_CARTO[c].style) continue;
+      if (!possedeArticle(COULEURS_CARTO[c].id)) continue;
+      nbLibres++;
+      couleursLibres.appendChild(ligneCouleurComposer(COULEURS_CARTO[c]));
+    }
+    if (nbLibres) {
+      couleursLibres.appendChild(texteBloc("Chaque couleur achetée se plaque par-dessus le style en usage : compose ta propre cartographie, déplie et replie à volonté."));
+      corps.appendChild(couleursLibres);
+    }
+
+    // Éclats thématiques possédés, groupés par atlas d'origine
+    for (var se in STYLES_CARTO) {
+      (function (idStyle) {
+        var groupe = [];
+        for (var cg = 0; cg < COULEURS_CARTO.length; cg++) {
+          if (COULEURS_CARTO[cg].style === idStyle && possedeArticle(COULEURS_CARTO[cg].id)) groupe.push(COULEURS_CARTO[cg]);
+        }
+        if (!groupe.length) return;
+        var nomStyle = STYLES_CARTO[idStyle].nom;
+        var elision = /^[AEIOUYÉÈÊÀ]/i.test(nomStyle) ? "l'" : "";
+        var eclats = blocDeplie("◆ Éclats de " + elision + nomStyle, false, "composer-eclats-" + idStyle);
+        for (var eg = 0; eg < groupe.length; eg++) eclats.appendChild(ligneCouleurComposer(groupe[eg]));
+        eclats.appendChild(texteBloc("Des touches nées de cet atlas : elles se plaquent par-dessus n'importe quel style, comme les couleurs libres."));
+        corps.appendChild(eclats);
+      })(se);
+    }
+
+    // Enseignes possédées
+    var enseignes = blocDeplie("◆ Enseignes de cartographie", false, "composer-enseignes");
+    var nbEnseignes = 0;
+    for (var e = 0; e < ENSEIGNES_BOUTIQUE.length; e++) {
+      (function (art) {
+        if (!possedeArticle(art.id)) return;
+        nbEnseignes++;
+        var active = etat.boutique.enseignes.indexOf(art.id) !== -1;
+        enseignes.appendChild(ligneBoutique(art.nom + " · " + art.note,
+          [boutonBoutique(active ? "Replier" : "Déplier", function () { basculerEnseigne(art.id); majComposer(); })]));
+      })(ENSEIGNES_BOUTIQUE[e]);
+    }
+    if (nbEnseignes) {
+      enseignes.appendChild(texteBloc("Chaque enseigne posée sur la carte ne se dessine que sur les terres déjà cartographiées."));
+      corps.appendChild(enseignes);
+    }
+
+    // Toponymes possédés
+    var toponymes = blocDeplie("◆ Toponymes de la carte", false, "composer-toponymes");
+    var nbToponymes = 0;
+    for (var tp = 0; tp < TOPONYMES_BOUTIQUE.length; tp++) {
+      (function (art) {
+        if (!possedeArticle(art.id)) return;
+        nbToponymes++;
+        var actif = etat.boutique.toponymes.indexOf(art.id) !== -1;
+        toponymes.appendChild(ligneBoutique(art.nom + " · " + art.note,
+          [boutonBoutique(actif ? "Replier" : "Déplier", function () { basculerToponyme(art.id); majComposer(); })]));
+      })(TOPONYMES_BOUTIQUE[tp]);
+    }
+    if (nbToponymes) {
+      toponymes.appendChild(texteBloc("Les toponymes dépliés n'écrivent leurs noms que sur les terres déjà cartographiées."));
+      corps.appendChild(toponymes);
+    }
+
+    // Polices : l'encre droite de la Guilde est offerte à chacun
+    var polices = blocDeplie("◆ Polices de caractère", false, "composer-polices");
+    for (var pl = 0; pl < POLICES_BOUTIQUE.length; pl++) {
+      (function (art) {
+        if (!possedeArticle(art.id)) return;
+        var enUsage = etat.boutique.police === art.id;
+        var boutons = [];
+        if (!enUsage) {
+          boutons.push(boutonBoutique("Utiliser", function () { basculerPolice(art.id); majComposer(); }));
+        } else {
+          var usage = document.createElement("span");
+          usage.className = "sac-valeur";
+          usage.textContent = "en usage";
+          boutons.push(usage);
+        }
+        polices.appendChild(ligneBoutique(art.nom + " · " + art.note, boutons));
+      })(POLICES_BOUTIQUE[pl]);
+    }
+    polices.appendChild(texteBloc("La police en usage habille les noms de lieux de ta carte."));
+    corps.appendChild(polices);
+
+    // Éléments de terrain possédés
+    var terrain = blocDeplie("◆ Éléments de terrain", false, "composer-terrain");
+    var nbTerrain = 0;
+    for (var t = 0; t < TERRAIN_BOUTIQUE.length; t++) {
+      (function (art) {
+        if (!possedeArticle(art.id)) return;
+        nbTerrain++;
+        var actif = !!etat.boutique[art.id];
+        terrain.appendChild(ligneBoutique(art.nom + " · " + art.note,
+          [boutonBoutique(actif ? "Replier" : "Déplier", function () { basculerTerrain(art.id); majComposer(); })]));
+      })(TERRAIN_BOUTIQUE[t]);
+    }
+    if (nbTerrain) {
+      terrain.appendChild(texteBloc("Les lignes topographiques tracent les courbes de niveau ; l'ombrage dessine le relief en creux et en lumière."));
+      corps.appendChild(terrain);
+    }
+
+    if (!etat.boutique.achats.length) {
+      corps.appendChild(texteBloc("Rien à composer encore : Capucine Rey vend styles, couleurs, enseignes et toponymes dans son échoppe, à portée de son piquet 🕯."));
+    }
+    var colophon = document.createElement("p");
+    colophon.className = "mini-jeu-note";
+    colophon.textContent = "L'échoppe de Capucine reste la vitrine complète des achats : le composer ne montre que ce que tu possèdes déjà, sans prix ni négoce.";
+    corps.appendChild(colophon);
+  }
+
+  function ouvrirComposer() {
+    // Le composer vit hors de l'échoppe : aucune garde de distance, il
+    // ne montre que le possédé et n'achète rien.
+    majComposer();
+    afficherVolet("volet-composer");
+  }
+
+  // ------------------------------------------------------------------
   // Journal : le menu des quêtes (principale, secondaires, accomplies)
   // ------------------------------------------------------------------
   function blocDeplie(titre, ouvert, idBloc) {
@@ -4023,6 +4187,7 @@ window.Commissions = (function () {
     $("btn-journal").addEventListener("click", ouvrirJournal);
     $("btn-inventaire").addEventListener("click", ouvrirInventaire);
     $("btn-legende").addEventListener("click", ouvrirLegende);
+    $("btn-composer").addEventListener("click", ouvrirComposer); // v0.2.31 : composer sa carte, hors échoppe
     $("voile").addEventListener("click", fermerVolets);
     var fermers = document.querySelectorAll("[data-fermer]");
     for (var i = 0; i < fermers.length; i++) {
@@ -4067,6 +4232,7 @@ window.Commissions = (function () {
     ouvrirOptique: ouvrirOptique,
     ouvrirColporteur: ouvrirColporteur,
     ouvrirPopMarqueur: ouvrirPopMarqueur,
+    ouvrirComposer: ouvrirComposer,
     outilAchete: possedeOptique,
     bonusPorteeVisee: bonusPorteeVisee,
     facteurAltitudeVisee: facteurAltitudeVisee,
@@ -4152,6 +4318,8 @@ window.Commissions = (function () {
       toponymesBoutique: function () { return TOPONYMES_BOUTIQUE; },
       policesBoutique: function () { return POLICES_BOUTIQUE; },
       ouvrirBoutique: ouvrirBoutique,
+      majComposer: majComposer,
+      ouvrirComposer: ouvrirComposer,
       stylesCarto: function () { return STYLES_CARTO; },
       couleursCarto: function () { return COULEURS_CARTO; },
       messagePanne: messagePanne

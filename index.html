@@ -39,6 +39,7 @@
     <button id="btn-journal" type="button" title="Quêtes et commissions de la guilde : histoire, commissions, sac">📜 Commissions</button>
     <button id="btn-inventaire" type="button" title="Sac de l'arpenteur : trophées gagnés en mission, à vendre ou à garder">🎒 Sac</button>
     <button id="btn-legende" type="button" title="Signification des symboles et des terrains">🗺 Légende</button>
+    <button id="btn-composer" type="button" title="Composer sa carte : choisir son style et déplier ses éléments cartographiques achetés, sans retourner chez Capucine">🎨 Composer</button>
     <button id="btn-registre" type="button" title="Registre de la cartographie : pages d'histoire et savoirs de la Guilde, d'Ératosthène à OpenStreetMap">📖 Registre</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-cap" type="button" title="Vue subjective : la carte tourne dans le sens où tu regardes (boussole du téléphone, ou direction de marche en secours)" aria-pressed="false">🧭 Regard</button>
@@ -94,6 +95,12 @@
     <button type="button" class="fermer" data-fermer>✕</button>
     <h2>Légende de la carte</h2>
     <div id="corps-legende"></div>
+  </section>
+
+  <section id="volet-composer" class="volet cache" aria-label="Composer sa carte">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>🎨 Composer sa carte</h2>
+    <div id="corps-composer"></div>
   </section>
 
   <section id="volet-registre" class="volet volet-large cache" aria-label="Registre de la cartographie">

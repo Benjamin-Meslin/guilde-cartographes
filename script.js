@@ -1143,6 +1143,9 @@
   }
 
   var dernierHabillage = { enseignes: [], style: "parchemin" };
+  // v0.2.31 : la palette effective du dernier habillage demandé. La légende
+  // la lit via Core.couleurs(), même quand aucune carte n'est encore montée.
+  var dernierePalette = ENC;
 
   // Pose les enseignes achetées sur la carte, depuis les tuiles vectorielles déjà
   // chargées (aucune requête réseau). Les enseignes sont sous le brouillard :
@@ -1194,7 +1197,6 @@
   }
 
   function appliquerHabillage(desc) {
-    if (!carte) return;
     var pal = Object.assign({}, ENC, (desc && desc.palette) || {});
     var couleurs = (desc && desc.couleurs) || [];
     for (var i = 0; i < couleurs.length; i++) {
@@ -1202,6 +1204,10 @@
       if (!touches) continue;
       for (var cle in touches) pal[cle] = touches[cle];
     }
+    // v0.2.31 : la palette est mémorisée avant la carte, la légende suit
+    // le style en usage même sans carte montée (harnais, tests).
+    dernierePalette = pal;
+    if (!carte) return;
     for (var p = 0; p < PROPRIETES_HABILLAGE.length; p++) {
       var conf = PROPRIETES_HABILLAGE[p];
       if (carte.getLayer(conf[0])) {
@@ -1240,7 +1246,8 @@
     rangTitre: rangTitre,
     palier: palier,
     TITRES: function () { return TITRES; },
-    couleurs: function () { return ENC; },
+    // v0.2.31 : la légende lit la palette du style en usage, pas la base
+    couleurs: function () { return dernierePalette; },
     enseignes: function () { return ENSEIGNES_POI; },
     majHud: majHud,
     majBrouillard: majBrouillard,
