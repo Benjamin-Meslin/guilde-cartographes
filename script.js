@@ -981,11 +981,15 @@
     }
     charger();
 
+    // attributionControl: false : MapLibre en installe une par défaut en bas à
+    // droite (pastille « MapLibre ») ; une seule pastille des sources suffit,
+    // celle de la Guilde, déménagée dans l'en-tête juste après.
     carte = new maplibregl.Map({
       container: "map",
       style: STYLE,
       center: [2.4, 46.5],
-      zoom: 5.6
+      zoom: 5.6,
+      attributionControl: false
     });
 
     var elJoueur = document.createElement("div");
