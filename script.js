@@ -1148,6 +1148,12 @@
     var features = carte.queryRenderedFeatures(e.point, { layers: calques });
     if (!features || !features.length) return;
     var p = features[0].properties || {};
+    // Marqueur $ d'un colporteur ambulant : un clic ouvre sa besace
+    // (reprise du sac, consommables, élément cartographique mystère).
+    if (p.role === "ambulant" && window.Commissions && typeof window.Commissions.ouvrirColporteur === "function") {
+      window.Commissions.ouvrirColporteur();
+      return;
+    }
     var titre = p.titre || "";
     var texte = "";
     if (window.Commissions && typeof window.Commissions.decrireMarqueur === "function") {

@@ -54,7 +54,11 @@ window.Commissions = (function () {
     ajustements: {},
     boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [], toponymes: [], police: "regular" },
     optique: { achats: [], boussole: "guilde" },
-    dragon: { compagnie: false }
+    dragon: { compagnie: false },
+    // La galette de route double les XP de la prochaine mission rendue (une fois).
+    bonusXp: 0,
+    // Le cirage de bottes élargit la cueillette : rayon doublé, 30 minutes par pot.
+    cirageJusqua: 0
   };
 
   var derniereGeneration = 0;
@@ -760,7 +764,7 @@ window.Commissions = (function () {
         var t = trouvailleCellule(i0 + di, j0 + dj, ctx);
         // on ne ramasse qu'un objet réellement accosté sur une voie à pied :
         // tant que les tuiles du coin ne sont pas chargées, l'objet attend
-        if (t && t.accoste && Core.distanceMetres(lat, lon, t.lat, t.lon) <= TROUVAILLE_RAYON_M) {
+        if (t && t.accoste && Core.distanceMetres(lat, lon, t.lat, t.lon) <= rayonCueillette()) {
           etat.trouvailles.ramassees.push(t.type.id);
           etat.inventaire.push({ nom: t.type.nom, emoji: t.type.emoji, valeur: t.type.valeur, quand: Date.now(), trouvaille: true });
           trouvePrise = t.type;
@@ -772,13 +776,13 @@ window.Commissions = (function () {
           var b = butinCellule(FAMILLES_BUTIN[f], i0 + di, j0 + dj, ctx);
           if (!b) continue;
           if (!b.accoste) continue;
-          if (Core.distanceMetres(lat, lon, b.lat, b.lon) > TROUVAILLE_RAYON_M) continue;
+          if (Core.distanceMetres(lat, lon, b.lat, b.lon) > rayonCueillette()) continue;
           if (ramasserButinCellule(b)) prise = true;
         }
         // la fiche de cartographe : le savoir rejoint la collection,
         // pas le sac ; son volet s'ouvre à la première approche
         var fch = ficheCellule(i0 + di, j0 + dj, ctx);
-        if (fch && fch.accoste && Core.distanceMetres(lat, lon, fch.lat, fch.lon) <= TROUVAILLE_RAYON_M) {
+        if (fch && fch.accoste && Core.distanceMetres(lat, lon, fch.lat, fch.lon) <= rayonCueillette()) {
           etat.fiches.trouvees.push(fch.type.id);
           fichePrise = fch.type;
           prise = true;
@@ -928,6 +932,272 @@ window.Commissions = (function () {
     var amb = marchandAmbulantProche(lat, lon);
     if (amb && Core.distanceMetres(lat, lon, amb.lat, amb.lon) <= ECHOPPE_TOLERANCE_M) return amb.nom;
     return null;
+  }
+
+  // ------------------------------------------------------------------
+  // La besace du colporteur (v0.2.26) : le marchand ambulant ne rachète
+  // pas seulement le sac, il ouvre aussi sa besace. Quatre consommables
+  // de l'arpenteur et un élément cartographique mystère, à prix tiré au
+  // sort entre 5 et 20 florins à chaque ouverture du panneau. Le mystère
+  // ne sort jamais un style complet ni un article de plus de 100 fl.
+  // ------------------------------------------------------------------
+  var CONSOMMABLES = [
+    { id: "sifflet", nom: "Sifflet d'appel", emoji: "🎺", effet: "la Guilde remplace aussitôt une commission par une autre" },
+    { id: "encre", nom: "Encre révélatrice", emoji: "🧪", effet: "elle révèle 400 m de terrain autour de toi sur ta carte" },
+    { id: "galette", nom: "Galette de route", emoji: "🥖", effet: "elle double les XP de ta prochaine mission rendue" },
+    { id: "cirage", nom: "Cirage de bottes", emoji: "👢", effet: "cueillette élargie (60 m au lieu de 30) pendant 30 minutes" }
+  ];
+
+  function consommableParId(id) {
+    for (var i = 0; i < CONSOMMABLES.length; i++) {
+      if (CONSOMMABLES[i].id === id) return CONSOMMABLES[i];
+    }
+    return null;
+  }
+
+  function consommableDansSac(id) {
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      if (etat.inventaire[i].consommable === id) return true;
+    }
+    return false;
+  }
+
+  // Le prix de la besace varie d'une ouverture à l'autre : toujours entre 5 et 20 florins.
+  function prixColporteur() {
+    return 5 + Math.floor(Math.random() * 16);
+  }
+
+  // La cueillette s'élargit sous cirage : 30 m à pied sec, 60 m les bottes cirées.
+  function rayonCueillette() {
+    return (etat.cirageJusqua && Date.now() < etat.cirageJusqua) ? 60 : TROUVAILLE_RAYON_M;
+  }
+
+  // Acheter un consommable : le négoce se tient auprès du colporteur,
+  // à portée de voix (150 m), bourse et sac permettant.
+  function acheterConsommable(idC, prix) {
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position inconnue : la besace du colporteur attend que tu la trouves.");
+      return false;
+    }
+    var amb = marchandAmbulantProche(p[1], p[0]);
+    if (!amb || Core.distanceMetres(p[1], p[0], amb.lat, amb.lon) > ECHOPPE_TOLERANCE_M) {
+      Core.statut(consommableParId(idC) ? consommableParId(idC).nom + " attend dans la besace : approche-toi du colporteur." : "La besace attend : approche-toi du colporteur.");
+      return false;
+    }
+    var art = consommableParId(idC);
+    if (!art) return false;
+    if (Core.data.florins < prix) {
+      Core.statut(amb.nom + " secoue la besace : « " + art.nom + " coûte " + prix + " fl, arpenteur. Les chemins t'attendent. »");
+      return false;
+    }
+    if (!sacPeutAccueillir(art.nom)) {
+      Core.statut("Ton sac est plein (" + typesSac() + "/" + capaciteSac() + " places) : " + art.nom + " " + art.emoji + " reste dans la besace. Vends, ou étends ton sac.");
+      return false;
+    }
+    Core.ajouterFlorins(-prix);
+    etat.inventaire.push({ nom: art.nom, emoji: art.emoji, valeur: 0, quand: Date.now(), consommable: art.id });
+    Core.sauver();
+    Core.statut(amb.nom + " : « " + art.nom + ", emballé ! » −" + prix + " fl. Un consommable, ça s'utilise depuis le sac.");
+    if ($("volet-colporteur") && !$("volet-colporteur").classList.contains("cache")) majColporteur();
+    if ($("volet-inventaire") && !$("volet-inventaire").classList.contains("cache")) majInventaire();
+    return true;
+  }
+
+  // Utiliser un consommable depuis le sac. Certains ne se consomment
+  // que si le terrain s'y prête : le sifflet reste à la ceinture si
+  // trois commissions courent déjà, l'encre reste au flacon si elle
+  // ne révèle rien de neuf.
+  function utiliserConsommable(idC) {
+    var art = consommableParId(idC);
+    if (!art || !consommableDansSac(idC)) return false;
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position inconnue : attends d'être dehors pour " + (idC === "sifflet" ? "sonner" : "utiliser") + " ton " + art.nom.toLowerCase() + ".");
+      return false;
+    }
+    if (idC === "sifflet") {
+      if (etat.actives.length >= NB_MAX_ACTIVES) {
+        Core.statut("Ton sifflet reste à ta ceinture : trois commissions courent déjà, rends-en une d'abord.");
+        return false;
+      }
+      consommer(idC);
+      Core.statut("🎺 Le sifflet d'appel sonne : la Guilde reconsulte ses registres autour de toi.");
+      majMarqueurs();
+      var attente = generer(true);
+      attente.then(function () {
+        if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+      });
+      return true;
+    }
+    if (idC === "encre") {
+      var neuves = Core.revelerGuilde(p[1], p[0], 400);
+      if (!neuves) {
+        Core.statut("L'encre révélatrice reste au flacon : le terrain alentour est déjà tout cartographié.");
+        return false;
+      }
+      consommer(idC);
+      Core.statut("🧪 L'encre révélatrice dévale 400 m de terrain autour de toi : " + neuves + " nouvelle(s) feuille(s) rejoint(en)t ta carte.");
+      return true;
+    }
+    if (idC === "galette") {
+      consommer(idC);
+      etat.bonusXp += 1;
+      Core.sauver();
+      Core.statut("🥖 La galette de route est croquée : la prochaine mission rendue paiera ses XP double.");
+      return true;
+    }
+    if (idC === "cirage") {
+      consommer(idC);
+      var base = Math.max(Date.now(), etat.cirageJusqua || 0);
+      etat.cirageJusqua = base + 30 * 60 * 1000;
+      Core.sauver();
+      Core.statut("👢 Les bottes reluisent de cirage : la cueillette porte à 60 m pendant 30 minutes.");
+      return true;
+    }
+    return false;
+  }
+
+  // Retirer un consommable du sac (une seule unité, le ×N regroupé reste).
+  function consommer(idC) {
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      if (etat.inventaire[i].consommable === idC) {
+        etat.inventaire.splice(i, 1);
+        break;
+      }
+    }
+    Core.sauver();
+    if ($("volet-inventaire") && !$("volet-inventaire").classList.contains("cache")) majInventaire();
+  }
+
+  // L'élément cartographique mystère : couleurs, enseignes, toponymes et
+  // polices de la boutique, jamais un style complet, jamais plus de 100 fl,
+  // jamais un article déjà possédé.
+  function poolMystereColporteur() {
+    var pool = [];
+    var familles = [
+      { articles: COULEURS_CARTO },
+      { articles: ENSEIGNES_BOUTIQUE },
+      { articles: TOPONYMES_BOUTIQUE },
+      { articles: POLICES_BOUTIQUE }
+    ];
+    for (var f = 0; f < familles.length; f++) {
+      var articles = familles[f].articles;
+      for (var a = 0; a < articles.length; a++) {
+        var art = articles[a];
+        if (art.prix > 100) continue;
+        if (possedeArticle(art.id)) continue;
+        pool.push(art);
+      }
+    }
+    return pool;
+  }
+
+  // Tenter le mystère : le colporteur tire un élément au sort et
+  // l'applique à ta carte comme Capucine l'aurait fait.
+  function acheterMystereColporteur(prix) {
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position inconnue : la besace du colporteur attend que tu la trouves.");
+      return false;
+    }
+    var amb = marchandAmbulantProche(p[1], p[0]);
+    if (!amb || Core.distanceMetres(p[1], p[0], amb.lat, amb.lon) > ECHOPPE_TOLERANCE_M) {
+      Core.statut("La besace est close : approche-toi du colporteur pour tenter le mystère.");
+      return false;
+    }
+    var pool = poolMystereColporteur();
+    if (!pool.length) {
+      Core.statut(amb.nom + " : « Ma besace est vide, arpenteur : tu possèdes déjà tout ce que je porte. »");
+      return false;
+    }
+    if (Core.data.florins < prix) {
+      Core.statut(amb.nom + " secoue la besace : « Le mystère coûte " + prix + " fl, arpenteur. Les chemins t'attendent. »");
+      return false;
+    }
+    var tire = pool[Math.floor(Math.random() * pool.length)];
+    Core.ajouterFlorins(-prix);
+    etat.boutique.achats.push(tire.id);
+    if (COULEURS_CARTO.indexOf(tire) !== -1) etat.boutique.couleurs.push(tire.id);
+    else if (ENSEIGNES_BOUTIQUE.indexOf(tire) !== -1) etat.boutique.enseignes.push(tire.id);
+    else if (TOPONYMES_BOUTIQUE.indexOf(tire) !== -1) etat.boutique.toponymes.push(tire.id);
+    else if (tire.id !== "regular") etat.boutique.police = tire.id;
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    Core.statut(amb.nom + " sort de sa besace : " + tire.nom + " " + (tire.note ? "(" + tire.note + ")" : "") + " −" + prix + " fl.");
+    if ($("volet-colporteur") && !$("volet-colporteur").classList.contains("cache")) majColporteur();
+    if ($("volet-legende") && !$("volet-legende").classList.contains("cache")) majLegendeSiOuverte();
+    return true;
+  }
+
+  function majLegendeSiOuverte() {
+    if ($("volet-legende") && !$("volet-legende").classList.contains("cache")) ouvrirLegende();
+  }
+
+  // Le panneau de la besace : consommables et mystère, prix du jour.
+  function majColporteur(amb) {
+    var corps = $("corps-colporteur");
+    if (!corps) return;
+    if (!amb) {
+      var p = Core.position();
+      amb = p ? marchandAmbulantProche(p[1], p[0]) : null;
+    }
+    corps.textContent = "";
+    var intro = document.createElement("div");
+    intro.className = "journal-info";
+    intro.innerHTML = "<strong>" + (amb ? amb.nom : "Colporteur des chemins") + "</strong> · besace ouverte · <strong>" + Core.data.florins + " fl</strong> en bourse. « Tout se monnaye sur les routes, arpenteur : mes prix changent à chaque fois que j'ouvre la besace. »";
+    corps.appendChild(intro);
+
+    var conso = blocDeplie("◆ Consommables de l'arpenteur", true, "colporteur-consommables");
+    for (var i = 0; i < CONSOMMABLES.length; i++) {
+      (function (art) {
+        var prix = prixColporteur();
+        var boutons = [];
+        boutons.push(boutonBoutique("Acheter (" + prix + " fl)", function () { acheterConsommable(art.id, prix); }));
+        conso.appendChild(ligneBoutique(art.emoji + " " + art.nom + " · " + art.effet, boutons));
+      })(CONSOMMABLES[i]);
+    }
+    conso.appendChild(texteBloc("Un consommable rejoint ton sac et s'utilise depuis là, autant de fois que tu en portes. Le prix de la besace varie entre 5 et 20 florins, d'une ouverture à l'autre."));
+    corps.appendChild(conso);
+
+    var mystere = blocDeplie("◆ Élément cartographique mystère", true, "colporteur-mystere");
+    var pool = poolMystereColporteur();
+    if (pool.length) {
+      var prixE = prixColporteur();
+      var boutonsM = [];
+      boutonsM.push(boutonBoutique("Tenter (" + prixE + " fl)", function () { acheterMystereColporteur(prixE); }));
+      mystere.appendChild(ligneBoutique("Élément cartographique mystère · le colporteur tire au sort une couleur, une enseigne, un toponyme ou une police que tu ne possèdes pas (" + pool.length + " en besace)", boutonsM));
+    } else {
+      var videB = document.createElement("span");
+      videB.className = "sac-valeur";
+      videB.textContent = "besace vide : tu possèdes déjà tout ce qu'il porte";
+      mystere.appendChild(ligneBoutique("Élément cartographique mystère · jamais un style complet, jamais un article de plus de 100 fl", [videB]));
+    }
+    mystere.appendChild(texteBloc("Le mystère ne sort ni style complet, ni rien de plus de 100 florins : des couleurs, des enseignes, des toponymes et des polices, comme chez Capucine."));
+    corps.appendChild(mystere);
+
+    corps.appendChild(texteBloc("Le colporteur rachète aussi ton sac : ouvre l'inventaire (🎒) pour lui vendre tes trophées et curiosités, ici à portée de voix."));
+  }
+
+  function ouvrirColporteur() {
+    // La besace s'ouvre auprès du colporteur : hors de portée de voix, rien à faire
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position inconnue : active la localisation pour croiser un colporteur.");
+      return;
+    }
+    var amb = marchandAmbulantProche(p[1], p[0]);
+    if (!amb) {
+      Core.statut("Aucun colporteur aux alentours : ils errent de cellule en cellule, marche pour en croiser un.");
+      return;
+    }
+    var d = Core.distanceMetres(p[1], p[0], amb.lat, amb.lon);
+    if (d > ECHOPPE_TOLERANCE_M) {
+      Core.statut(amb.nom + " est à " + versChaine(d) + " : approche-toi pour ouvrir sa besace.");
+      return;
+    }
+    majColporteur(amb);
+    afficherVolet("volet-colporteur");
   }
 
   // ------------------------------------------------------------------
@@ -1552,9 +1822,15 @@ window.Commissions = (function () {
     }
     etat.faites++;
     var pnj = H.PNJ[c.pnj];
-    Core.ajouterXp(c.xp);
+    var xpGagne = c.xp;
+    var galette = etat.bonusXp > 0;
+    if (galette) {
+      xpGagne = c.xp * 2;
+      etat.bonusXp = 0;
+    }
+    Core.ajouterXp(xpGagne);
     Core.ajouterFlorins(c.florins);
-    consigner(c.titre, c.xp, c.florins);
+    consigner(c.titre, xpGagne, c.florins);
     var objet = OBJETS_COMMISSION[c.type];
     var tropheEnAttente = false;
     if (objet) {
@@ -1567,17 +1843,19 @@ window.Commissions = (function () {
         etat.tropheesEnAttente.push({ nom: objet.nom, emoji: objet.emoji, valeur: objet.valeur, quand: Date.now() });
       }
     }
-    Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + c.xp + " XP, +" + c.florins + " fl." +
+    Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + xpGagne + " XP, +" + c.florins + " fl." +
+      (galette ? " · la galette a doublé les XP" : "") +
       (objet ? (tropheEnAttente ? " · ton sac déborde : " + objet.nom + " " + objet.emoji + " attendra une place libre chez " + pnj.nom + "." : " · " + objet.nom + " " + objet.emoji + " glissé dans ton sac !") : ""));
     // Le verdict en carton parchemin (v0.2.20) : réussite et son détail,
     // pourcentage du rendu compris quand le mini-jeu en mesure un
     if (Core && typeof Core.celebrer === "function") {
       var detail;
       if ((c.type === "croquis" || c.type === "graffiti") && score !== undefined) {
-        detail = "Rendu à " + score + " % (seuil : " + c.params.seuil + " %). +" + c.xp + " XP, +" + c.florins + " fl.";
+        detail = "Rendu à " + score + " % (seuil : " + c.params.seuil + " %). +" + xpGagne + " XP, +" + c.florins + " fl.";
       } else {
-        detail = "+" + c.xp + " XP, +" + c.florins + " fl.";
+        detail = "+" + xpGagne + " XP, +" + c.florins + " fl.";
       }
+      if (galette) detail += " 🥖 La galette a doublé les XP !";
       if (objet && !tropheEnAttente) detail += " " + objet.emoji + " " + objet.nom + " glissé dans ton sac !";
       Core.celebrer("Mission réussie !", detail);
     }
@@ -1886,9 +2164,15 @@ window.Commissions = (function () {
       effacerItineraire();
       messageItineraire = "Destination atteinte : itinéraire effacé de la carte.";
     }
-    Core.ajouterXp(ch.xp);
+    var xpGagneH = ch.xp;
+    var galetteH = etat.bonusXp > 0;
+    if (galetteH) {
+      xpGagneH = ch.xp * 2;
+      etat.bonusXp = 0;
+    }
+    Core.ajouterXp(xpGagneH);
     Core.ajouterFlorins(ch.florins);
-    consigner("Quête « " + ch.titre + " »", ch.xp, ch.florins);
+    consigner("Quête « " + ch.titre + " »", xpGagneH, ch.florins);
     etat.chapitresFinis.push(ch.id);
     etat.chapitre++;
     etat.lettreLue = false;
@@ -1901,9 +2185,9 @@ window.Commissions = (function () {
     var suivante = chapitreCourant();
     var memeChapitre = !!(suivante && suivante.chap === ch.chap);
     if (memeChapitre) {
-      Core.statut("Quête « " + ch.titre + " » accomplie : +" + ch.xp + " XP, +" + ch.florins + " fl. " + ch.succes);
+      Core.statut("Quête « " + ch.titre + " » accomplie : +" + xpGagneH + " XP, +" + ch.florins + " fl. " + ch.succes + (galetteH ? " · la galette a doublé les XP." : ""));
     } else {
-      Core.statut("Chapitre « " + (H.TITRES_CHAPITRES[ch.chap] || ch.titre) + " » accompli : +" + ch.xp + " XP, +" + ch.florins + " fl. " + ch.succes);
+      Core.statut("Chapitre « " + (H.TITRES_CHAPITRES[ch.chap] || ch.titre) + " » accompli : +" + xpGagneH + " XP, +" + ch.florins + " fl. " + ch.succes + (galetteH ? " · la galette a doublé les XP." : ""));
     }
     if (suivante) {
       setTimeout(function () {
@@ -2904,7 +3188,13 @@ window.Commissions = (function () {
     if (refAmb && pJ) {
       var dAmb = Core.distanceMetres(pJ[1], pJ[0], refAmb.lat, refAmb.lon);
       var dirAmb = cardinal(capVers(pJ[1], pJ[0], refAmb.lat, refAmb.lon));
-      ambBloc.appendChild(texteBloc(refAmb.nom + " tient la voie à " + versChaine(dAmb) + " au " + dirAmb + " de toi : c'est lui, ou une échoppe, qui rachète ton sac, à portée de voix."));
+      ambBloc.appendChild(texteBloc(refAmb.nom + " tient la voie à " + versChaine(dAmb) + " au " + dirAmb + " de toi : il rachète ton sac et ouvre sa besace (consommables et élément cartographique mystère). Un clic sur son marqueur $ fait les deux."));
+      if (dAmb <= ECHOPPE_TOLERANCE_M) {
+        var actAmb = document.createElement("div");
+        actAmb.className = "mini-jeu-actions";
+        actAmb.appendChild(boutonBloc("Ouvrir la besace", "btn-principal", function () { ouvrirColporteur(); }));
+        ambBloc.appendChild(actAmb);
+      }
     } else {
       ambBloc.appendChild(texteBloc("Aucun colporteur aux alentours : ils errent de cellule en cellule, marche pour en croiser un (ou rends visite à une échoppe)."));
     }
@@ -2996,7 +3286,7 @@ window.Commissions = (function () {
     if (role === "histoire") return { titre: "Rendez-vous de la Guilde", texte: "lettre, dialogue ou mission du chapitre en cours" };
     if (role === "capucine") return { titre: "Échoppe de Capucine Rey", texte: "fournitures de cartographie : entre quand tu es à portée" };
     if (role === "barnabe") return { titre: "Optique de Barnabé Rouquin", texte: "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée" };
-    if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : achète tes objets à portée de voix" };
+    if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : un clic sur son marqueur $ ouvre sa besace (vente, consommables, mystère)" };
     // Trouvailles, butin et fiches partagent la source « trouvailles » : pas
     // de role, mais un titre que l'on confronte aux catalogues de la Guilde.
     var nom = p.titre || "";
@@ -3032,7 +3322,7 @@ window.Commissions = (function () {
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
     marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
-    marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : il achète tes trophées et curiosités à portée de voix"));
+    marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : un clic sur son marqueur $ ouvre sa besace, qui rachète ton sac et vend consommables et mystère"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; le halo de vision suit ton regard en vue subjective"));
     marqueurs.appendChild(ligneLegendeCouleur(couleurs.trace || "#1A1408", "Itinéraire de la Guilde", "petits tirets d'encre noire vers la destination tracée, visibles même sur le papier vierge"));
     marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit. Le bouton « 🧭 Regard » allume la vue subjective : la carte tourne dans le sens où tu regardes."));
@@ -3183,7 +3473,7 @@ window.Commissions = (function () {
       var o = etat.inventaire[i];
       if (o.trouvaille) continue; // les trouvailles dorment au coffre
       if (!groupes[o.nom]) {
-        groupes[o.nom] = { nom: o.nom, emoji: o.emoji, valeur: o.valeur, n: 0 };
+        groupes[o.nom] = { nom: o.nom, emoji: o.emoji, valeur: o.valeur, n: 0, consommable: o.consommable || null };
         ordre.push(o.nom);
       }
       groupes[o.nom].n++;
@@ -3204,9 +3494,16 @@ window.Commissions = (function () {
         ligne.appendChild(identite);
         var valeur = document.createElement("span");
         valeur.className = "sac-valeur";
-        valeur.textContent = "un marchand rachète " + objet.valeur + " fl. pièce";
         ligne.appendChild(valeur);
-        ligne.appendChild(boutonVendre(objet.nom, objet.valeur));
+        if (objet.consommable) {
+          valeur.textContent = "consommable : il s'utilise depuis le sac";
+          ligne.appendChild(boutonBloc("Utiliser", "btn-secondaire", function () {
+            utiliserConsommable(objet.consommable);
+          }));
+        } else {
+          valeur.textContent = "un marchand rachète " + objet.valeur + " fl. pièce";
+          ligne.appendChild(boutonVendre(objet.nom, objet.valeur));
+        }
         corps.appendChild(ligne);
       })(groupes[ordre[g]]);
     }
@@ -3525,6 +3822,8 @@ window.Commissions = (function () {
       if (lu.dragon && lu.dragon.compagnie) {
         etat.dragon = { compagnie: true };
       }
+      etat.bonusXp = lu.bonusXp || 0;
+      etat.cirageJusqua = lu.cirageJusqua || 0;
     }
     // La graine des trouvailles, propre à cet arpenteur, naît au premier lancement
     if (!etat.trouvailles.graine) {
@@ -3576,6 +3875,7 @@ window.Commissions = (function () {
     ouvrirInventaire: ouvrirInventaire,
     ouvrirBoutique: ouvrirBoutique,
     ouvrirOptique: ouvrirOptique,
+    ouvrirColporteur: ouvrirColporteur,
     outilAchete: possedeOptique,
     bonusPorteeVisee: bonusPorteeVisee,
     facteurAltitudeVisee: facteurAltitudeVisee,
@@ -3590,6 +3890,15 @@ window.Commissions = (function () {
       chapitreCourant: chapitreCourant,
       abandonnerCommission: abandonnerCommission,
       recommencerHistoire: recommencerHistoire,
+      CONSOMMABLES: function () { return CONSOMMABLES; },
+      prixColporteur: prixColporteur,
+      acheterConsommable: acheterConsommable,
+      utiliserConsommable: utiliserConsommable,
+      consommableDansSac: consommableDansSac,
+      poolMystereColporteur: poolMystereColporteur,
+      acheterMystereColporteur: acheterMystereColporteur,
+      rayonCueillette: rayonCueillette,
+      majColporteur: majColporteur,
       generer: generer,
       composer: composer,
       tracerItineraire: tracerItineraire,
