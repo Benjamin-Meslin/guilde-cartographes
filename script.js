@@ -397,7 +397,7 @@
 
   // ---------- Célébrations : le carton parchemin des grands moments ----------
   var veilleCelebration = null;
-  function celebrer(titre, texte) {
+  function celebrer(titre, texte, echec) {
     var el = $("celebration");
     if (!el) return;
     el.textContent = "";
@@ -410,12 +410,15 @@
     el.appendChild(p);
     el.classList.remove("cache");
     el.classList.remove("celebration-ouverte");
+    el.classList.remove("celebration-echec");
     void el.offsetWidth; // force le recalcul : l'animation rejoue même si le carton était déjà passé par là
     el.classList.add("celebration-ouverte");
+    if (echec) el.classList.add("celebration-echec"); // verdict manqué : liseré rouge braise
     if (veilleCelebration) clearTimeout(veilleCelebration);
     veilleCelebration = setTimeout(function () {
       el.classList.add("cache");
       el.classList.remove("celebration-ouverte");
+      el.classList.remove("celebration-echec");
       veilleCelebration = null;
     }, 4200);
   }
@@ -1024,6 +1027,7 @@
     revelerGuilde: revelerGuilde,
     viser: viser,
     appliquerHabillage: appliquerHabillage,
+    celebrer: celebrer,
     _test: {
       chargerContenuSauvegarde: chargerContenuSauvegarde,
       visees: function () { return visees; },

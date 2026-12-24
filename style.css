@@ -717,6 +717,16 @@ html, body {
   animation: celebration-entree 0.35s ease-out;
 }
 
+/* Verdict manqué (v0.2.20) : liseré et titre rouge braise */
+#celebration.celebration-echec {
+  border-color: #9A2436;
+  box-shadow: 4px 4px 0 rgba(154, 36, 54, 0.3);
+}
+
+#celebration.celebration-echec .celebration-titre {
+  color: #9A2436;
+}
+
 #celebration .celebration-titre {
   display: block;
   font-family: "Cinzel", Georgia, serif;
@@ -739,6 +749,85 @@ html, body {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
   }
+}
+
+/* ---------- Sac et coffre : places, onglets, badges (v0.2.19) ---------- */
+.sac-onglets {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sac-onglet {
+  flex: 1;
+  padding: 8px 10px;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 13px;
+  background: transparent;
+  border: 2px solid var(--encre-claire);
+  border-radius: 6px;
+  color: var(--encre);
+  cursor: pointer;
+}
+
+.sac-onglet.actif {
+  background: var(--encre);
+  border-color: var(--encre);
+  color: var(--papier);
+}
+
+.sac-places {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--encre-claire);
+}
+
+.coffre-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.coffre-case {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border: 1px dashed var(--encre-claire);
+  border-radius: 8px;
+  background: var(--papier-fonce);
+  text-align: center;
+}
+
+.coffre-case.coffre-absente {
+  opacity: 0.45;
+}
+
+.coffre-case.coffre-consultable {
+  cursor: pointer;
+  border-style: solid;
+}
+
+.coffre-lettre {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgba(46,38,24,0.5);
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 12px;
+  background: var(--accent);
+  color: var(--papier);
+}
+
+.coffre-nom {
+  font-size: 12px;
+  line-height: 1.25;
 }
 
 /* ---------- Téléphone ---------- */

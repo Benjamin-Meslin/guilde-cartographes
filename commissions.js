@@ -27,6 +27,14 @@ window.Commissions = (function () {
   var XP_PALIERS = [10, 25, 50, 100];
   var FL_PALIERS = [10, 20, 35, 60];
 
+  // Le sac de l'arpenteur : une place par TYPE d'objet (le ×N regroupé n'en
+  // prend qu'une). Huit places au départ, quatre de plus par agrafe de
+  // Capucine. Le coffre, lui, ne compte pas : trouvailles et fiches s'y
+  // accumulent sans limite.
+  var PLACES_SAC_DEFAUT = 8;
+  var PLACES_PAR_EXTENSION = 4;
+  var PRIX_EXTENSION_SAC = 80;
+
   var etat = {
     actives: [],
     faites: 0,
@@ -38,6 +46,8 @@ window.Commissions = (function () {
     itineraire: null,
     historique: [],
     inventaire: [],
+    sacExtensions: 0,
+    tropheesEnAttente: [],
     trouvailles: { graine: 0, ramassees: [] },
     butin: { ramasses: [] },
     fiches: { trouvees: [] },
@@ -762,8 +772,7 @@ window.Commissions = (function () {
           if (!b) continue;
           if (!b.accoste) continue;
           if (Core.distanceMetres(lat, lon, b.lat, b.lon) > TROUVAILLE_RAYON_M) continue;
-          ramasserButinCellule(b);
-          prise = true;
+          if (ramasserButinCellule(b)) prise = true;
         }
         // la fiche de cartographe : le savoir rejoint la collection,
         // pas le sac ; son volet s'ouvre à la première approche
@@ -843,18 +852,74 @@ window.Commissions = (function () {
     return b;
   }
 
+  // ------------------------------------------------------------------
+  // Le sac et ses places : une place par TYPE d'objet. Le coffre aux
+  // trésors (trouvailles, fiches) vit hors du comptage : illimité.
+  // ------------------------------------------------------------------
+  function capaciteSac() {
+    return PLACES_SAC_DEFAUT + PLACES_PAR_EXTENSION * (etat.sacExtensions || 0);
+  }
+
+  function typesSac() {
+    var vus = {};
+    var n = 0;
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      var o = etat.inventaire[i];
+      if (o.trouvaille) continue; // les trouvailles dorment au coffre, hors des places du sac
+      if (!vus[o.nom]) { vus[o.nom] = true; n++; }
+    }
+    return n;
+  }
+
+  function typeDansSac(nom) {
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      if (!etat.inventaire[i].trouvaille && etat.inventaire[i].nom === nom) return true;
+    }
+    return false;
+  }
+
+  // Un objet rentre s'il empile un type déjà porté, ou s'il reste une place
+  function sacPeutAccueillir(nom) {
+    if (typeDansSac(nom)) return true;
+    return typesSac() < capaciteSac();
+  }
+
+  // Les trophées retenus par un sac plein rejoignent celui-ci à la première
+  // place libre (une vente, une agrafe de Capucine) : rien ne se perd.
+  function reprendreTropheesAttente() {
+    if (!etat.tropheesEnAttente || !etat.tropheesEnAttente.length) return false;
+    var pris = false;
+    while (etat.tropheesEnAttente.length && sacPeutAccueillir(etat.tropheesEnAttente[0].nom)) {
+      var t = etat.tropheesEnAttente.shift();
+      etat.inventaire.push(t);
+      Core.statut("Ton sac respire : " + t.nom + " " + t.emoji + " le rejoint enfin.");
+      pris = true;
+    }
+    if (pris) Core.sauver();
+    return pris;
+  }
+
   function ramasserButinCellule(b) {
-    etat.butin.ramasses.push(b.cle);
     if (b.famille === "piece") {
+      etat.butin.ramasses.push(b.cle);
       Core.ajouterFlorins(b.valeur);
       Core.statut("Une pièce de florin ! +" + b.valeur + " fl : la Guilde note tout.");
     } else if (b.famille === "coffre") {
+      etat.butin.ramasses.push(b.cle);
       Core.ajouterFlorins(b.valeur);
       Core.statut("Un coffre oublié ! +" + b.valeur + " fl dedans, l'encre était libre.");
     } else {
+      // Le sac déborde : la curiosité reste au sol, dans sa cellule, visible
+      // sur la carte ; elle se ramassera après une vente ou une agrafe.
+      if (!sacPeutAccueillir(b.type.nom)) {
+        Core.statut("Ton sac est plein (" + typesSac() + "/" + capaciteSac() + " places) : " + b.type.nom + " " + b.type.emoji + " reste au sol. Vends, ou étends ton sac chez Capucine.");
+        return false;
+      }
+      etat.butin.ramasses.push(b.cle);
       etat.inventaire.push({ nom: b.type.nom, emoji: b.type.emoji, valeur: b.type.valeur, quand: Date.now() });
       Core.statut("Curiosité ! " + b.type.nom + " " + b.type.emoji + " rejoint ton sac (la Guilde rachète " + b.type.valeur + " fl).");
     }
+    return true;
   }
 
   function titreCommission(type, params, palier) {
@@ -1100,6 +1165,9 @@ window.Commissions = (function () {
   function surFix(lat, lon) {
     var changements = false;
 
+    // Trophées retenus par un sac plein : la première place libre les accueille
+    if (reprendreTropheesAttente()) changements = true;
+
     // commissions actives
     for (var i = etat.actives.length - 1; i >= 0; i--) {
       var c = etat.actives[i];
@@ -1295,6 +1363,17 @@ window.Commissions = (function () {
       if (reussi) {
         terminerCommission(c, score);
       } else {
+        // Verdict manqué en carton (v0.2.20) : la mission n'est pas
+        // consommée, le mini-jeu se relance, l'arpenteur retente
+        if (Core && typeof Core.celebrer === "function") {
+          var texteEchec;
+          if ((c.type === "croquis" || c.type === "graffiti") && score !== undefined) {
+            texteEchec = "Rendu à " + score + " % (seuil : " + c.params.seuil + " %). Retente, arpenteur.";
+          } else {
+            texteEchec = "La Guilde attend mieux : retente, arpenteur.";
+          }
+          Core.celebrer("Mission échouée", texteEchec, true);
+        }
         var pnj = H.PNJ[c.pnj];
         lancerMiniJeu(c, pnj.nom + " : « " + pnj.encouragement + " »");
       }
@@ -1338,11 +1417,31 @@ window.Commissions = (function () {
     Core.ajouterFlorins(c.florins);
     consigner(c.titre, c.xp, c.florins);
     var objet = OBJETS_COMMISSION[c.type];
+    var tropheEnAttente = false;
     if (objet) {
-      etat.inventaire.push({ nom: objet.nom, emoji: objet.emoji, valeur: objet.valeur, quand: Date.now() });
+      if (sacPeutAccueillir(objet.nom)) {
+        etat.inventaire.push({ nom: objet.nom, emoji: objet.emoji, valeur: objet.valeur, quand: Date.now() });
+      } else {
+        // Sac plein : le PNJ conserve le trophée sur son bureau ; il rejoindra
+        // le sac à la première place libre. Rien ne se perd.
+        tropheEnAttente = true;
+        etat.tropheesEnAttente.push({ nom: objet.nom, emoji: objet.emoji, valeur: objet.valeur, quand: Date.now() });
+      }
     }
     Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + c.xp + " XP, +" + c.florins + " fl." +
-      (objet ? " · " + objet.nom + " " + objet.emoji + " glissé dans ton sac !" : ""));
+      (objet ? (tropheEnAttente ? " · ton sac déborde : " + objet.nom + " " + objet.emoji + " attendra une place libre chez " + pnj.nom + "." : " · " + objet.nom + " " + objet.emoji + " glissé dans ton sac !") : ""));
+    // Le verdict en carton parchemin (v0.2.20) : réussite et son détail,
+    // pourcentage du rendu compris quand le mini-jeu en mesure un
+    if (Core && typeof Core.celebrer === "function") {
+      var detail;
+      if ((c.type === "croquis" || c.type === "graffiti") && score !== undefined) {
+        detail = "Rendu à " + score + " % (seuil : " + c.params.seuil + " %). +" + c.xp + " XP, +" + c.florins + " fl.";
+      } else {
+        detail = "+" + c.xp + " XP, +" + c.florins + " fl.";
+      }
+      if (objet && !tropheEnAttente) detail += " " + objet.emoji + " " + objet.nom + " glissé dans ton sac !";
+      Core.celebrer("Mission réussie !", detail);
+    }
     Core.sauver();
     majMarqueurs();
     fermerVolets();
@@ -1748,6 +1847,21 @@ window.Commissions = (function () {
         return false;
       }
     }
+    // Extension de sac : quatre places de plus, achetable autant de fois
+    // que la bourse le permet (article répétitif, jamais « possédé »)
+    if (idArticle === "extension-sac") {
+      if (Core.data.florins < PRIX_EXTENSION_SAC) {
+        Core.statut("Capucine soupire : « L'agrafe de sac coûte " + PRIX_EXTENSION_SAC + " fl, arpenteur. Les coffres des chemins t'attendent. »");
+        return false;
+      }
+      Core.ajouterFlorins(-PRIX_EXTENSION_SAC);
+      etat.sacExtensions = (etat.sacExtensions || 0) + 1;
+      Core.sauver();
+      majBoutique();
+      if ($("volet-inventaire") && !$("volet-inventaire").classList.contains("cache")) majInventaire();
+      Core.statut("Capucine Rey : « " + PLACES_PAR_EXTENSION + " places de plus, voilà un sac qui respire ! » −" + PRIX_EXTENSION_SAC + " fl. Ton sac porte désormais " + capaciteSac() + " places.");
+      return true;
+    }
     // Couleur mystère : Capucine tire au hasard une couleur que tu ne possèdes pas
     if (idArticle === "mystere") {
       var libres = [];
@@ -2123,6 +2237,15 @@ window.Commissions = (function () {
     }
     terrain.appendChild(texteBloc("Les lignes topographiques tracent les courbes de niveau ; l'ombrage dessine le relief en creux et en lumière. (Modèle d'élévation Mapzen, tuiles AWS.)"));
     corps.appendChild(terrain);
+
+    var fournitures = blocDeplie("◆ Fournitures de l'arpenteur", false, "boutique-fournitures");
+    (function () {
+      var boutonsExt = [];
+      boutonsExt.push(boutonBoutique("Étendre (+" + PRIX_EXTENSION_SAC + " fl)", function () { acheterArticle("extension-sac"); }));
+      fournitures.appendChild(ligneBoutique("Extension de sac (+" + PLACES_PAR_EXTENSION + " places) · ton sac porte " + capaciteSac() + " places, " + typesSac() + " prise(s)", boutonsExt));
+    })();
+    fournitures.appendChild(texteBloc("Le sac de l'arpenteur offre une place par type d'objet : le ×N regroupé n'en prend qu'une. Huit places au départ ; chaque agrafe en ajoute quatre, sans limite. Le coffre aux trésors (trouvailles et fiches), lui, ne compte jamais."));
+    corps.appendChild(fournitures);
 
     var colophon = document.createElement("p");
     colophon.className = "mini-jeu-note";
@@ -2645,16 +2768,50 @@ window.Commissions = (function () {
   }
 
   // ------------------------------------------------------------------
-  // Sac de l'arpenteur (trophées des commissions, revente à la Guilde)
+  // Sac de l'arpenteur (places limitées) et coffre aux trésors (illimité) :
+  // deux sous-onglets d'un même volet. Le sac porte trophées et curiosités ;
+  // le coffre expose les trouvailles de l'Atlas et les fiches de cartographes,
+  // façon badges, sans jamais compter dans les places du sac.
   // ------------------------------------------------------------------
+  var ongletSacAffiche = "sac";
+
+  function boutonOngletSac(texte, idOnglet) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "sac-onglet" + (ongletSacAffiche === idOnglet ? " actif" : "");
+    b.textContent = texte;
+    b.addEventListener("click", function () {
+      ongletSacAffiche = idOnglet;
+      majInventaire();
+    });
+    return b;
+  }
+
   function majInventaire() {
     var corps = $("corps-inventaire");
     if (!corps) return;
+    reprendreTropheesAttente();
     corps.textContent = "";
+    var onglets = document.createElement("div");
+    onglets.className = "sac-onglets";
+    onglets.appendChild(boutonOngletSac("🎒 Sac", "sac"));
+    onglets.appendChild(boutonOngletSac("💎 Coffre", "coffre"));
+    corps.appendChild(onglets);
+    if (ongletSacAffiche === "coffre") afficherCoffre(corps);
+    else afficherSac(corps);
+  }
+
+  function afficherSac(corps) {
+    var places = document.createElement("p");
+    places.className = "sac-places";
+    places.textContent = typesSac() + "/" + capaciteSac() + " places prises" + (typesSac() >= capaciteSac() ? " : sac plein !" : "");
+    corps.appendChild(places);
+
     var groupes = {};
     var ordre = [];
     for (var i = 0; i < etat.inventaire.length; i++) {
       var o = etat.inventaire[i];
+      if (o.trouvaille) continue; // les trouvailles dorment au coffre
       if (!groupes[o.nom]) {
         groupes[o.nom] = { nom: o.nom, emoji: o.emoji, valeur: o.valeur, n: 0 };
         ordre.push(o.nom);
@@ -2664,9 +2821,8 @@ window.Commissions = (function () {
     if (!ordre.length) {
       var vide = document.createElement("p");
       vide.className = "historique-vide";
-      vide.textContent = "Ton sac est vide. Les commissions payent en XP et en florins et glissent parfois un trophée dedans ; les trouvailles de l'Atlas (gemmes et reliques) s'y glissent aussi, au fil de tes pas sur des terres cartographiées.";
+      vide.textContent = "Ton sac est vide. Les commissions payent en XP et en florins et glissent parfois un trophée dedans ; les curiosités des chemins s'y ramassent aussi.";
       corps.appendChild(vide);
-      return;
     }
     for (var g = 0; g < ordre.length; g++) {
       (function (objet) {
@@ -2686,7 +2842,105 @@ window.Commissions = (function () {
         corps.appendChild(ligne);
       })(groupes[ordre[g]]);
     }
-    corps.appendChild(texteBloc("Les trouvailles de l'Atlas sont des pièces uniques : vends-la et elle ne repoussera nulle part. La boutique de Capucine Rey (v0.3) achètera aussi, et les échanges entre arpenteurs attendront le mode en ligne : garde ce qui te plaît."));
+    // Trophées retenus par un sac plein : ils attendent une place libre
+    if (etat.tropheesEnAttente.length) {
+      var attenteTitre = document.createElement("p");
+      attenteTitre.className = "sac-places";
+      attenteTitre.textContent = "Retenus par la Guilde (sac plein) : ";
+      corps.appendChild(attenteTitre);
+      for (var a = 0; a < etat.tropheesEnAttente.length; a++) {
+        (function (t) {
+          var ligne = document.createElement("div");
+          ligne.className = "sac-ligne";
+          var identite = document.createElement("span");
+          identite.className = "sac-objet";
+          identite.textContent = t.emoji + " " + t.nom;
+          ligne.appendChild(identite);
+          var valeur = document.createElement("span");
+          valeur.className = "sac-valeur";
+          valeur.textContent = "rejoindra ton sac à la première place libre";
+          ligne.appendChild(valeur);
+          corps.appendChild(ligne);
+        })(etat.tropheesEnAttente[a]);
+      }
+    }
+    corps.appendChild(texteBloc("Une place par type d'objet : le ×N regroupé n'en prend qu'une. Chez Capucine Rey, une agrafe ajoute quatre places (" + PRIX_EXTENSION_SAC + " fl), autant de fois que tu veux. Vends le superflu pour faire de la place."));
+  }
+
+  function afficherCoffre(corps) {
+    var intro = document.createElement("p");
+    intro.className = "sac-places";
+    intro.textContent = "Coffre aux trésors : " + etat.trouvailles.ramassees.length + "/" + TROUVAILLES.length + " trouvailles · " + etat.fiches.trouvees.length + "/" + FICHES_CARTOGRAPHES.length + " fiches. Illimité : rien ici ne prend de place dans le sac.";
+    corps.appendChild(intro);
+
+    var grille = document.createElement("div");
+    grille.className = "coffre-grille";
+    for (var ti = 0; ti < TROUVAILLES.length; ti++) {
+      (function (tr) {
+        var prise = etat.trouvailles.ramassees.indexOf(tr.id) !== -1;
+        var c = document.createElement("div");
+        c.className = "coffre-case" + (prise ? "" : " coffre-absente");
+        c.title = prise ? tr.nom + " : trouvée" : "encore dans la nature";
+        var l = document.createElement("span");
+        l.className = "coffre-lettre";
+        l.textContent = tr.lettre;
+        l.style.background = prise ? tr.couleur : "transparent";
+        l.style.borderColor = "rgba(46,38,24,0.5)";
+        c.appendChild(l);
+        var n = document.createElement("span");
+        n.className = "coffre-nom";
+        n.textContent = prise ? tr.nom : "???";
+        c.appendChild(n);
+        grille.appendChild(c);
+      })(TROUVAILLES[ti]);
+    }
+    for (var nf = 0; nf < FICHES_CARTOGRAPHES.length; nf++) {
+      (function (fiche) {
+        var prise = etat.fiches.trouvees.indexOf(fiche.id) !== -1;
+        var c = document.createElement("div");
+        c.className = "coffre-case" + (prise ? "" : " coffre-absente");
+        c.title = prise ? fiche.nom + " : relis sa fiche" : "cartographe inconnu";
+        var l = document.createElement("span");
+        l.className = "coffre-lettre";
+        l.textContent = fiche.lettre;
+        l.style.background = prise ? "#2E2618" : "transparent";
+        l.style.borderColor = "rgba(46,38,24,0.5)";
+        l.style.color = "var(--papier)";
+        c.appendChild(l);
+        var n = document.createElement("span");
+        n.className = "coffre-nom";
+        n.textContent = prise ? fiche.nom : "???";
+        c.appendChild(n);
+        if (prise) {
+          c.addEventListener("click", function () { ouvrirFicheCartographe(fiche); });
+          c.className += " coffre-consultable";
+        }
+        grille.appendChild(c);
+      })(FICHES_CARTOGRAPHES[nf]);
+    }
+    corps.appendChild(grille);
+
+    // Les trouvailles possédées restent vendables depuis le coffre
+    for (var tv = 0; tv < TROUVAILLES.length; tv++) {
+      (function (tr) {
+        if (etat.trouvailles.ramassees.indexOf(tr.id) === -1) return;
+        var ligne = document.createElement("div");
+        ligne.className = "sac-ligne";
+        var identite = document.createElement("span");
+        identite.className = "sac-objet";
+        identite.textContent = tr.emoji + " " + tr.nom;
+        ligne.appendChild(identite);
+        var valeur = document.createElement("span");
+        valeur.className = "sac-valeur";
+        valeur.textContent = "pièce unique, la Guilde la paie " + tr.valeur + " fl.";
+        ligne.appendChild(valeur);
+        ligne.appendChild(boutonBloc("Vendre (+" + tr.valeur + " fl.)", "btn-secondaire", function () {
+          vendreObjet(tr.nom);
+        }));
+        corps.appendChild(ligne);
+      })(TROUVAILLES[tv]);
+    }
+    corps.appendChild(texteBloc("Les trouvailles de l'Atlas sont des pièces uniques : vends-la et elle ne repoussera nulle part. Les fiches de cartographes ne se vendent pas : le savoir ne s'achète pas. Les échanges entre arpenteurs attendront le mode en ligne : garde ce qui te plaît."));
   }
 
   function vendreObjet(nom) {
@@ -2726,6 +2980,8 @@ window.Commissions = (function () {
       etat.itineraire = lu.itineraire || null;
       etat.historique = lu.historique || [];
       etat.inventaire = lu.inventaire || [];
+      etat.sacExtensions = lu.sacExtensions || 0;
+      etat.tropheesEnAttente = Array.isArray(lu.tropheesEnAttente) ? lu.tropheesEnAttente : [];
       if (lu.trouvailles && typeof lu.trouvailles.graine === "number") {
         etat.trouvailles = { graine: lu.trouvailles.graine, ramassees: Array.isArray(lu.trouvailles.ramassees) ? lu.trouvailles.ramassees : [] };
       }
@@ -2832,6 +3088,10 @@ window.Commissions = (function () {
       fichesCartographes: function () { return FICHES_CARTOGRAPHES; },
       ouvrirFicheCartographe: ouvrirFicheCartographe,
       butinCellule: butinCellule,
+      ramasserButinCellule: ramasserButinCellule,
+      capaciteSac: capaciteSac,
+      typesSac: typesSac,
+      sacPeutAccueillir: sacPeutAccueillir,
       contexteAccostage: contexteAccostage,
       positionAccostee: positionAccostee,
       hashEchoppe: hashEchoppe,
