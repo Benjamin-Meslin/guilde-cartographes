@@ -1645,6 +1645,23 @@ window.Commissions = (function () {
     afficherVolet("volet-pnj");
   }
 
+  // v0.2.30 : un clic sur le marqueur de Capucine ou de Barnabé ouvre le
+  // carton de dialogue du marchand, sans attendre le salut de l'approche
+  // (le pop de salut reste une fois par passage à l'approche). Le bouton
+  // du carton mène à son commerce, la garde de distance est inchangée.
+  function ouvrirPopMarqueur(role) {
+    var pnj = null;
+    if (role === "capucine") {
+      pnj = { cle: "capucine", nom: "Capucine Rey", emoji: "🕯", role: "Fournisseuse de la Guilde", bouton: "Entrer dans l'échoppe", ouvrir: ouvrirBoutique };
+    } else if (role === "barnabe") {
+      pnj = { cle: "barnabe", nom: "Barnabé Rouquin", emoji: "🔭", role: "Opticien de la Guilde", bouton: "Entrer dans l'optique", ouvrir: ouvrirOptique };
+    } else {
+      return false;
+    }
+    ouvrirPopPnj(pnj);
+    return true;
+  }
+
   // Les PNJ à portée de voix, puis le pop : une seule salutation par PNJ
   // et par approche, jamais par-dessus un volet déjà ouvert.
   function verifierPnj(lat, lon) {
@@ -4049,6 +4066,7 @@ window.Commissions = (function () {
     ouvrirBoutique: ouvrirBoutique,
     ouvrirOptique: ouvrirOptique,
     ouvrirColporteur: ouvrirColporteur,
+    ouvrirPopMarqueur: ouvrirPopMarqueur,
     outilAchete: possedeOptique,
     bonusPorteeVisee: bonusPorteeVisee,
     facteurAltitudeVisee: facteurAltitudeVisee,

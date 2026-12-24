@@ -1260,6 +1260,8 @@
       fixerCap: function (cap) { dernierCap = cap; },
       fixerAltitude: function (alt) { derniereAltitude = alt; },
       poserVisee: poserVisee,
+      surClicCarte: surClicCarte,
+      fixerCarte: function (c) { carte = c; },
       surCap: surCap,
       inverserCapteur: inverserCapteur,
       capteurCapInverse: function () { return data.capteurCapInverse === true; },
@@ -1296,6 +1298,13 @@
     // (reprise du sac, consommables, élément cartographique mystère).
     if (p.role === "ambulant" && window.Commissions && typeof window.Commissions.ouvrirColporteur === "function") {
       window.Commissions.ouvrirColporteur();
+      return;
+    }
+    // v0.2.30 : un clic sur Capucine ou Barnabé ouvre leur dialogue, le
+    // bouton du carton mène à leur commerce (garde de distance inchangée).
+    if ((p.role === "capucine" || p.role === "barnabe") && window.Commissions &&
+        typeof window.Commissions.ouvrirPopMarqueur === "function" &&
+        window.Commissions.ouvrirPopMarqueur(p.role)) {
       return;
     }
     var titre = p.titre || "";
