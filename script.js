@@ -395,6 +395,31 @@
     sauver();
   }
 
+  // ---------- Célébrations : le carton parchemin des grands moments ----------
+  var veilleCelebration = null;
+  function celebrer(titre, texte) {
+    var el = $("celebration");
+    if (!el) return;
+    el.textContent = "";
+    var fort = document.createElement("strong");
+    fort.className = "celebration-titre";
+    fort.textContent = titre;
+    el.appendChild(fort);
+    var p = document.createElement("p");
+    p.textContent = texte;
+    el.appendChild(p);
+    el.classList.remove("cache");
+    el.classList.remove("celebration-ouverte");
+    void el.offsetWidth; // force le recalcul : l'animation rejoue même si le carton était déjà passé par là
+    el.classList.add("celebration-ouverte");
+    if (veilleCelebration) clearTimeout(veilleCelebration);
+    veilleCelebration = setTimeout(function () {
+      el.classList.add("cache");
+      el.classList.remove("celebration-ouverte");
+      veilleCelebration = null;
+    }, 4200);
+  }
+
   // ---------- Persistance ----------
   function sauver() {
     data.feuilles = Array.from(feuilles);
@@ -464,15 +489,20 @@
       derniereAltitude = pos.coords.altitude;
     }
     if (marqueur) marqueur.setLngLat(dernierePosition);
-    // Sans boussole capteur, la direction de marche oriente la vue subjective.
-    // Seuil volontairement haut : un GPS immobile invente parfois une vitesse,
-    // et la carte ne doit pas tourner toute seule sur un téléphone posé.
-    if (capActif && !capRecu && pos.coords.heading !== null && pos.coords.heading !== undefined && isFinite(pos.coords.heading) &&
+    // La vue subjective suit le regard. Sans boussole capteur, la direction de
+    // marche oriente la carte ; avec boussole, le cap GPS la recalle en marchant
+    // (les boussoles de téléphone dérivent). Seuil volontairement haut : un GPS
+    // immobile invente parfois une vitesse, la carte ne doit pas tourner seule.
+    if (capActif && pos.coords.heading !== null && pos.coords.heading !== undefined && isFinite(pos.coords.heading) &&
         pos.coords.speed !== undefined && pos.coords.speed !== null && pos.coords.speed > 1.2) {
       var cap = ((pos.coords.heading % 360) + 360) % 360;
-      dernierCap = cap;
-      haloRegard(cap);
-      orienterCarte(cap);
+      if (capRecu) {
+        recalerCap(cap);
+      } else {
+        dernierCap = cap;
+        haloRegard(cap);
+        orienterCarte(cap);
+      }
     }
     var nouvelles = reveler(lat, lon);
     if (nouvelles > 0) {
@@ -522,7 +552,11 @@
   function lisserCap(cap) {
     if (capLisse === null) { capLisse = cap; return cap; }
     var ecart = ((cap - capLisse) % 360 + 540) % 360 - 180;
-    capLisse = (capLisse + ecart * 0.3 + 360) % 360;
+    // Lissage adaptatif : la boussole frémit à l'arrêt (lissage fort sur les
+    // petits écarts), mais la carte doit suivre vite un vrai mouvement de
+    // tête (lissage léger au-delà de 25° d'écart).
+    var douceur = Math.abs(ecart) < 8 ? 0.15 : (Math.abs(ecart) > 25 ? 0.45 : 0.3);
+    capLisse = (capLisse + ecart * douceur + 360) % 360;
     return capLisse;
   }
 
@@ -543,10 +577,26 @@
     var cible = ((-cap % 360) + 360) % 360;
     if (dernierBearingCarte !== null) {
       var ecart = Math.abs(((cible - dernierBearingCarte) % 360 + 540) % 360 - 180);
-      if (ecart < 5) return; // on ne secoue pas la carte pour un frémissement
+      if (ecart < 3) return; // on ne secoue pas la carte pour un frémissement
     }
     dernierBearingCarte = cible;
-    carte.easeTo({ bearing: cible, duration: 250 });
+    // Rotation courte : les caps s'enchaînent et chaque easeTo annulerait le
+    // précédent dans un effet élastique ; 120 ms suivent le regard sans onduler.
+    carte.easeTo({ bearing: cible, duration: 120 });
+  }
+
+  // Recalage du regard : en marchant, le cap GPS (le vrai cap de déplacement)
+  // corrige la dérive de la boussole du téléphone, qui subit les distorsions
+  // magnétiques locales. Léger (10 % par fix) et seulement au-delà de 12°
+  // d'écart : la boussole garde sa réactivité, le GPS la remet droit.
+  function recalerCap(capGps) {
+    if (capLisse === null) return;
+    var ecart = ((capGps - capLisse) % 360 + 540) % 360 - 180;
+    if (Math.abs(ecart) < 12) return; // la boussole a peut-être raison
+    capLisse = (capLisse + ecart * 0.1 + 360) % 360;
+    dernierCap = capLisse;
+    haloRegard(capLisse);
+    orienterCarte(capLisse);
   }
 
   function surCap(evenement) {
@@ -593,13 +643,16 @@
       eteindreHalo();
       capLisse = null;
       dernierBearingCarte = null;
-      if (carte) carte.easeTo({ bearing: 0, duration: 300 });
+      if (carte) carte.easeTo({ bearing: 0, pitch: 0, duration: 300 });
       if (bouton) bouton.setAttribute("aria-pressed", "false");
       statut("Vue subjective coupée : le nord reprend sa place en haut de la carte.");
       return;
     }
     capActif = true;
     if (bouton) bouton.setAttribute("aria-pressed", "true");
+    // Vue à la première personne : la carte se penche vers l'horizon, tu
+    // regardes au loin ; le monde redeviendra plat au retour au nord.
+    if (carte) carte.easeTo({ pitch: 45, duration: 400 });
     var DOE = window.DeviceOrientationEvent;
     if (DOE && typeof DOE.requestPermission === "function") {
       // iOS 13+ : la permission capteur se demande dans un geste utilisateur
@@ -660,12 +713,18 @@
       return false;
     }
     var rayon = Math.min(TRIANGLE_RAYON_MAX_M, Math.sqrt(aire) / 1.6);
+    // Le savoir se paie au territoire : un XP par hectare du cœur révélé au
+    // monde (minimum 1 : même un tout petit triangle apprend quelque chose).
+    var superficieRevelee = Math.PI * rayon * rayon;
+    var xpTriangulation = Math.max(1, Math.round(superficieRevelee / 10000));
     revelerGuilde(latMoy, (a.finLon + b.finLon + c.finLon) / 3, rayon);
     visees = [];
     majTriangulation();
     majBrouillard();
     sauver();
     statut("Triangulation réussie ! Le cœur du triangle, " + Math.round(rayon) + " m de rayon, rejoint la carte de la Guilde.");
+    celebrer("Triangulation réussie !", "Le cœur du triangle, " + Math.round(rayon) + " m de rayon, rejoint la carte de la Guilde : +" + xpTriangulation + " XP.");
+    ajouterXp(xpTriangulation); // en dernier : une éventuelle promotion garde le dernier mot au statut
     return true;
   }
 
@@ -712,9 +771,13 @@
       return;
     }
     var altitude = derniereAltitude || 0;
-    // Jumelles et longue-vue de l'opticien étendent la portée de chaque visée
+    // Jumelles et longue-vue de l'opticien étendent la portée de chaque visée :
+    // des mètres à plat, ET le gain d'altitude est amplifié par l'optique
+    // (nu x1, jumelles x1,5, longue-vue x2, les deux x3) : depuis une hauteur,
+    // le bon matériel paie l'altitude bien au-delà de son prix à plat.
     var bonusPortee = (window.Commissions && typeof window.Commissions.bonusPorteeVisee === "function") ? window.Commissions.bonusPorteeVisee() : 0;
-    var portee = Math.max(VISEE_PORTEE_MIN_M + bonusPortee, Math.min(VISEE_PORTEE_MAX_M + bonusPortee, VISEE_PORTEE_MIN_M + bonusPortee + altitude * VISEE_ALTITUDE_M_PAR_METRE));
+    var facteurAltitude = (window.Commissions && typeof window.Commissions.facteurAltitudeVisee === "function") ? window.Commissions.facteurAltitudeVisee() : 1;
+    var portee = Math.max(VISEE_PORTEE_MIN_M + bonusPortee, Math.min(VISEE_PORTEE_MAX_M + bonusPortee, VISEE_PORTEE_MIN_M + bonusPortee + altitude * VISEE_ALTITUDE_M_PAR_METRE * facteurAltitude));
     var fin = destination(dernierePosition[1], dernierePosition[0], dernierCap, portee);
     var visee = { lat: dernierePosition[1], lon: dernierePosition[0], cap: dernierCap, portee: portee, finLat: fin.lat, finLon: fin.lon };
     if (visees.length >= 3) visees.shift(); // la plus ancienne visée s'envole
@@ -968,7 +1031,8 @@
       destination: destination,
       dernierCap: function () { return dernierCap; },
       fixerCap: function (cap) { dernierCap = cap; },
-      fixerAltitude: function (alt) { derniereAltitude = alt; }
+      fixerAltitude: function (alt) { derniereAltitude = alt; },
+      poserVisee: poserVisee
     }
   };
   window.Core = Core;

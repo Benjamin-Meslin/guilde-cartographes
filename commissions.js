@@ -1850,8 +1850,8 @@ window.Commissions = (function () {
   // ------------------------------------------------------------------
   var OUTILS_OPTIQUE = [
     { id: "triangulation", nom: "Instrument de triangulation", prix: 250, note: "l'art des trois visées rejoint ta panoplie : le bouton 🔭 Visée s'éveille" },
-    { id: "jumelles", nom: "Jumelles de marine", prix: 180, note: "chaque visée porte 400 m plus loin" },
-    { id: "longuevue", nom: "Longue-vue de belvédère", prix: 450, note: "chaque visée porte 1 000 m plus loin" }
+    { id: "jumelles", nom: "Jumelles de marine", prix: 180, note: "chaque visée porte 400 m plus loin ; depuis une hauteur, l'altitude pèse une fois et demie" },
+    { id: "longuevue", nom: "Longue-vue de belvédère", prix: 450, note: "chaque visée porte 1 000 m plus loin ; depuis une hauteur, l'altitude pèse double" }
   ];
 
   var BOUSSOLES_OPTIQUE = {
@@ -1871,6 +1871,17 @@ window.Commissions = (function () {
     if (possedeOptique("jumelles")) bonus += 400;
     if (possedeOptique("longuevue")) bonus += 1000;
     return bonus;
+  }
+
+  // L'optique n'ajoute pas que des mètres : elle amplifie le gain que
+  // l'altitude procure à chaque visée. Nu : x1 ; jumelles : x1,5 ;
+  // longue-vue : x2 ; les deux se cumulent : x3. Depuis une hauteur,
+  // la qualité de l'équipement change vraiment la donne.
+  function facteurAltitudeVisee() {
+    var facteur = 1;
+    if (possedeOptique("jumelles")) facteur *= 1.5;
+    if (possedeOptique("longuevue")) facteur *= 2;
+    return facteur;
   }
 
   function acheterOptique(idArticle) {
@@ -1948,7 +1959,7 @@ window.Commissions = (function () {
         instruments.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note : " · " + art.note + " · " + art.prix + " fl"), boutons));
       })(OUTILS_OPTIQUE[o]);
     }
-    instruments.appendChild(texteBloc("L'Instrument de triangulation éveille le bouton 🔭 Visée : trois photos du paysage, prises dans trois directions, dessinent un triangle dont le cœur rejoint la carte. Les jumelles et la longue-vue allongent chaque visée."));
+    instruments.appendChild(texteBloc("L'Instrument de triangulation éveille le bouton 🔭 Visée : trois photos du paysage, prises dans trois directions, dessinent un triangle dont le cœur rejoint la carte. Les jumelles et la longue-vue allongent chaque visée, et depuis une hauteur leur optique amplifie le gain d'altitude."));
     corps.appendChild(instruments);
 
     var boussoles = blocDeplie("◆ Boussoles de la Guilde", false, "optique-boussoles");
@@ -2795,6 +2806,7 @@ window.Commissions = (function () {
     ouvrirOptique: ouvrirOptique,
     outilAchete: possedeOptique,
     bonusPorteeVisee: bonusPorteeVisee,
+    facteurAltitudeVisee: facteurAltitudeVisee,
     majInventaire: majInventaire,
     tracerItineraire: tracerItineraire,
     effacerItineraire: effacerItineraire,
@@ -2830,6 +2842,7 @@ window.Commissions = (function () {
       basculerBoussole: basculerBoussole,
       possedeOptique: possedeOptique,
       bonusPorteeVisee: bonusPorteeVisee,
+      facteurAltitudeVisee: facteurAltitudeVisee,
       outilsOptique: function () { return OUTILS_OPTIQUE; },
       boussolesOptique: function () { return BOUSSOLES_OPTIQUE; },
       positionEchoppe: positionEchoppe,
