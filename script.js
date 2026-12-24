@@ -37,12 +37,21 @@
   // zéro requête réseau). Glyphes : lettres et caractères sûrs en Noto Sans
   // uniquement (pas d'emoji, les pbf OpenFreeMap ne les portent pas).
   var ENSEIGNES_POI = {
-    cimetieres: { sourceLayer: "poi", classes: ["cemetery"], lettres: { parchemin: "†", fantasy: "†", sf: "†", urbain: "†", militaire: "‡" }, couleur: "#6E5E7E", nom: "Cimetières" },
-    villes: { sourceLayer: "place", classes: ["city", "town", "village", "hamlet"], lettres: { parchemin: "V", fantasy: "V", sf: "V", urbain: "V", militaire: "V" }, couleur: "#8A6A2E", nom: "Villes et villages" },
-    bars: { sourceLayer: "poi", classes: ["bar", "beer", "cafe"], lettres: { parchemin: "B", fantasy: "B", sf: "B", urbain: "B", militaire: "B" }, couleur: "#8A3A2B", nom: "Bars et cafés" },
-    commerces: { sourceLayer: "poi", classes: ["shop", "grocery", "bakery", "alcohol_shop", "clothing_store"], lettres: { parchemin: "C", fantasy: "C", sf: "C", urbain: "C", militaire: "C" }, couleur: "#4A7A3A", nom: "Commerces" },
-    cultes: { sourceLayer: "poi", classes: ["place_of_worship"], lettres: { parchemin: "‡", fantasy: "‡", sf: "‡", urbain: "‡", militaire: "‡" }, couleur: "#5A5A8A", nom: "Lieux de culte" },
-    sante: { sourceLayer: "poi", classes: ["hospital", "pharmacy", "doctors", "dentist"], lettres: { parchemin: "+", fantasy: "+", sf: "+", urbain: "+", militaire: "+" }, couleur: "#B03A3A", nom: "Soins et pharmacies" }
+    cimetieres: { sourceLayer: "poi", classes: ["cemetery"], lettres: { parchemin: "†", fantasy: "†", sf: "†", urbain: "†", militaire: "‡", western: "†", nature: "†" }, couleur: "#6E5E7E", nom: "Cimetières" },
+    villes: { sourceLayer: "place", classes: ["city", "town", "village", "hamlet"], lettres: { parchemin: "V", fantasy: "V", sf: "V", urbain: "V", militaire: "V", western: "V", nature: "V" }, couleur: "#8A6A2E", nom: "Villes et villages" },
+    bars: { sourceLayer: "poi", classes: ["bar", "beer", "cafe"], lettres: { parchemin: "B", fantasy: "B", sf: "B", urbain: "B", militaire: "B", western: "B", nature: "B" }, couleur: "#8A3A2B", nom: "Bars et cafés" },
+    commerces: { sourceLayer: "poi", classes: ["shop", "grocery", "bakery", "alcohol_shop", "clothing_store"], lettres: { parchemin: "C", fantasy: "C", sf: "C", urbain: "C", militaire: "C", western: "C", nature: "C" }, couleur: "#4A7A3A", nom: "Commerces" },
+    cultes: { sourceLayer: "poi", classes: ["place_of_worship"], lettres: { parchemin: "‡", fantasy: "‡", sf: "‡", urbain: "‡", militaire: "‡", western: "‡", nature: "‡" }, couleur: "#5A5A8A", nom: "Lieux de culte" },
+    sante: { sourceLayer: "poi", classes: ["hospital", "pharmacy", "doctors", "dentist"], lettres: { parchemin: "+", fantasy: "+", sf: "+", urbain: "+", militaire: "+", western: "+", nature: "+" }, couleur: "#B03A3A", nom: "Soins et pharmacies" },
+    // Enseignes thématiques (v0.2.27) : une par style, posées comme les
+    // autres sur n'importe quelle carte déjà cartographiée.
+    auberges: { sourceLayer: "poi", classes: ["hotel", "hostel", "restaurant", "fast_food"], lettres: { parchemin: "A", fantasy: "A", sf: "A", urbain: "A", militaire: "A", western: "A", nature: "A" }, couleur: "#A8784A", nom: "Auberges et restaurants" },
+    chateaux: { sourceLayer: "poi", classes: ["castle", "monument", "memorial", "artwork"], lettres: { parchemin: "T", fantasy: "T", sf: "T", urbain: "T", militaire: "T", western: "T", nature: "T" }, couleur: "#7A6A9A", nom: "Châteaux et monuments" },
+    savoirs: { sourceLayer: "poi", classes: ["library", "school", "university"], lettres: { parchemin: "S", fantasy: "S", sf: "S", urbain: "S", militaire: "S", western: "S", nature: "S" }, couleur: "#3A6A9A", nom: "Savoirs" },
+    mairies: { sourceLayer: "poi", classes: ["townhall", "post"], lettres: { parchemin: "M", fantasy: "M", sf: "M", urbain: "M", militaire: "M", western: "M", nature: "M" }, couleur: "#8A6A3A", nom: "Mairies et postes" },
+    gardes: { sourceLayer: "poi", classes: ["police", "fire_station"], lettres: { parchemin: "G", fantasy: "G", sf: "G", urbain: "G", militaire: "G", western: "G", nature: "G" }, couleur: "#B04A3A", nom: "Gardes et secours" },
+    banques: { sourceLayer: "poi", classes: ["bank", "atm"], lettres: { parchemin: "D", fantasy: "D", sf: "D", urbain: "D", militaire: "D", western: "D", nature: "D" }, couleur: "#6A8A4A", nom: "Banques" },
+    sommets: { sourceLayer: "mountain_peak", classes: ["peak", "volcano"], lettres: { parchemin: "▲", fantasy: "▲", sf: "▲", urbain: "▲", militaire: "▲", western: "▲", nature: "▲" }, couleur: "#8A8A8A", nom: "Sommets" }
   };
 
   // ---------- Style de carte parchemin ----------
@@ -176,6 +185,27 @@
         paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1 } },
       { id: "toponymes-rues", type: "symbol", source: "openmaptiles", "source-layer": "transportation_name",
         minzoom: 14,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": ["coalesce", ["get", "name:fr"], ["get", "name"]],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 10,
+          "visibility": "none"
+        },
+        paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1 } },
+      // Toponymes universels (v0.2.27) : hameaux et lieux-dits isolés, et
+      // noms des cours d'eau, posés sous le papier vierge comme les autres.
+      { id: "toponymes-hameaux", type: "symbol", source: "openmaptiles", "source-layer": "place",
+        filter: ["match", ["get", "class"], ["locality", "isolated_dwelling"], true, false],
+        minzoom: 13,
+        layout: {
+          "text-field": ["coalesce", ["get", "name:fr"], ["get", "name"]],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 9,
+          "visibility": "none"
+        },
+        paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1 } },
+      { id: "toponymes-rivieres", type: "symbol", source: "openmaptiles", "source-layer": "water_name",
         layout: {
           "symbol-placement": "line",
           "text-field": ["coalesce", ["get", "name:fr"], ["get", "name"]],
@@ -606,15 +636,15 @@
   function haloRegard(cap) {
     if (!capActif || !elHalo) return;
     elHalo.style.display = "block";
-    // La carte tourne sous le marqueur (orienterCarte : bearing = −cap)
-    // mais le halo, posé en DOM, ne tourne pas avec elle. Pour rester
-    // collé au regard puis revenir TOUJOURS pointer vers le haut de
-    // l'écran, il compense le bearing courant de la carte (la v0.2.8 le
-    // faisait pour l'ancienne flèche ; le halo de la v0.2.11 l'avait
-    // perdu). Normalisation sur ]−180, 180] pour que la transition CSS
-    // prenne toujours le chemin court autour de zéro.
+    // La carte tourne sous le marqueur (orienterCarte : bearing = cap, ce
+    // que tu as devant toi est en haut) mais le halo, posé en DOM, ne
+    // tourne pas avec elle. Pour rester collé au regard, il retranche le
+    // bearing courant de la carte : au repos (bearing 0) le cône pointe
+    // vers le cap, et une fois la carte orientée (bearing = cap) il
+    // revient TOUJOURS pointer vers le haut de l'écran. Normalisation
+    // sur ]−180, 180] pour que la transition CSS prenne le chemin court.
     var b = (carte && typeof carte.getBearing === "function") ? carte.getBearing() : 0;
-    var rotation = ((cap + b) % 360 + 540) % 360 - 180;
+    var rotation = ((cap - b) % 360 + 540) % 360 - 180;
     elHalo.style.transform = "rotate(" + Math.round(rotation * 10) / 10 + "deg)";
   }
   function eteindreHalo() {
@@ -623,7 +653,11 @@
 
   function orienterCarte(cap) {
     if (!carte) return;
-    var cible = ((-cap % 360) + 360) % 360;
+    // MapLibre tourne la carte dans le sens horaire : bearing = cap met
+    // la direction du regard (0 = nord, sens horaire) en haut de l'écran.
+    // (v0.2.27 : l'ancien −cap orientait la carte à l'envers, et le halo
+    // compensait en sens inverse : les deux erreurs se masquaient.)
+    var cible = ((cap % 360) + 360) % 360;
     if (dernierBearingCarte !== null) {
       var ecart = Math.abs(((cible - dernierBearingCarte) % 360 + 540) % 360 - 180);
       if (ecart < 3) return; // on ne secoue pas la carte pour un frémissement
@@ -905,6 +939,10 @@
     ["toponymes-quartiers", "text-halo-color", "papier"],
     ["toponymes-rues", "text-color", "encre"],
     ["toponymes-rues", "text-halo-color", "papier"],
+    ["toponymes-hameaux", "text-color", "encre"],
+    ["toponymes-hameaux", "text-halo-color", "papier"],
+    ["toponymes-rivieres", "text-color", "encre"],
+    ["toponymes-rivieres", "text-halo-color", "papier"],
     ["brouillard", "fill-color", "papierVierge"],
     ["brouillard-traits", "line-color", "viergeTrait"],
     ["itineraire", "line-color", "trace"],
@@ -994,12 +1032,18 @@
     if (carte.getLayer("toponymes-quartiers")) {
       carte.setLayoutProperty("toponymes-quartiers", "visibility", actifs.indexOf("quartiers") !== -1 ? "visible" : "none");
     }
+    if (carte.getLayer("toponymes-hameaux")) {
+      carte.setLayoutProperty("toponymes-hameaux", "visibility", actifs.indexOf("hameaux") !== -1 ? "visible" : "none");
+    }
+    if (carte.getLayer("toponymes-rivieres")) {
+      carte.setLayoutProperty("toponymes-rivieres", "visibility", actifs.indexOf("rivieres") !== -1 ? "visible" : "none");
+    }
   }
 
   function majPolice(idPolice) {
     if (!carte) return;
     var pile = [POLICES_CARTE[idPolice] || POLICES_CARTE.regular];
-    var calques = ["noms-lieux", "toponymes-quartiers", "toponymes-rues", "contour-labels"];
+    var calques = ["noms-lieux", "toponymes-quartiers", "toponymes-rues", "toponymes-hameaux", "toponymes-rivieres", "contour-labels"];
     for (var i = 0; i < calques.length; i++) {
       if (carte.getLayer(calques[i])) carte.setLayoutProperty(calques[i], "text-font", pile);
     }

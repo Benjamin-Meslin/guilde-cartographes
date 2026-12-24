@@ -21,9 +21,10 @@ window.Commissions = (function () {
   var RAYON_ACTIVATION_M = 60;
   var NB_MAX_ACTIVES = 3;
   var RAYON_ACTION_M = 1500;
-  // La recherche de commissions s'élargit par paliers : 1,5 km, puis 6, puis 20.
-  // Même hors de la carte visible, les commissions proches restent dans le journal.
-  var RAYONS_RECHERCHE = [2000, 6000, 20000];
+  // La recherche de commissions s'élargit par paliers : 1 km d'abord (à
+  // portée de pas), puis 2, puis 6, puis 20. Même hors de la carte visible,
+  // les commissions proches restent dans le journal.
+  var RAYONS_RECHERCHE = [1000, 2000, 6000, 20000];
   var XP_PALIERS = [10, 25, 50, 100];
   var FL_PALIERS = [10, 20, 35, 60];
 
@@ -58,7 +59,10 @@ window.Commissions = (function () {
     // La galette de route double les XP de la prochaine mission rendue (une fois).
     bonusXp: 0,
     // Le cirage de bottes élargit la cueillette : rayon doublé, 30 minutes par pot.
-    cirageJusqua: 0
+    cirageJusqua: 0,
+    // PNJ déjà salués à l'approche (v0.2.27) : un pop par marchand et par
+    // passage à portée de voix, réarmé dès qu'aucun PNJ n'est plus à portée.
+    pnjSalue: {}
   };
 
   var derniereGeneration = 0;
@@ -1018,7 +1022,10 @@ window.Commissions = (function () {
     }
     if (idC === "sifflet") {
       if (etat.actives.length >= NB_MAX_ACTIVES) {
-        Core.statut("Ton sifflet reste à ta ceinture : trois commissions courent déjà, rends-en une d'abord.");
+        var gSifflet = nbGraffitiActives();
+        Core.statut("Ton sifflet reste à ta ceinture : trois commissions courent déjà"
+          + (gSifflet > 0 ? " (dont " + gSifflet + " fresque(s) urbaine(s) sans marqueur sur la carte : à toi de la dénicher, le journal la rappelle)" : "")
+          + ", rends-en une d'abord.");
         return false;
       }
       consommer(idC);
@@ -1291,19 +1298,20 @@ window.Commissions = (function () {
     }
   }
 
-  // Recherche par paliers : 2 km à portée de pas, puis 6, puis 20. La Guilde
-  // n'élargit QUE si le rayon courant n'a rapporté aucun POI (v0.2.23) :
-  // tant qu'il y a de quoi t'occuper à 2 km, les commissions restent à
-  // portée de marche, même si les trois places ne se remplissent pas.
-  function chercherAutour(p, palier, estVille, tour) {
+  // Recherche par paliers (v0.2.27) : 1 km à portée de pas, puis 2, puis 6,
+  // puis 20. La Guilde élargit TANT QUE des places restent vides : les
+  // commissions se cherchent d'abord à portée de marche, et une place
+  // libre ne reste jamais vide tant qu'un rayon plus large peut la remplir.
+  function chercherAutour(p, palier, estVille, tour, cumul) {
+    var deja = cumul || 0;
     return overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYONS_RECHERCHE[tour])
       .then(function (pois) {
         var enDernier = tour + 1 >= RAYONS_RECHERCHE.length;
-        var rapportes = composer(pois, palier, estVille, enDernier);
-        if (rapportes === 0 && etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
+        var ajoutees = composer(pois, palier, estVille, enDernier, deja);
+        if (etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
           messageGeneration = "La Guilde élargit ses registres : elle fouille à " + (RAYONS_RECHERCHE[tour + 1] / 1000) + " km autour de toi...";
           Core.statut(messageGeneration);
-          return chercherAutour(p, palier, estVille, tour + 1);
+          return chercherAutour(p, palier, estVille, tour + 1, deja + ajoutees);
         }
       });
   }
@@ -1349,7 +1357,19 @@ window.Commissions = (function () {
       });
   }
 
-  function composer(pools, palier, estVille, enDernier) {
+  // Les fresques urbaines en cours : elles ne posent aucun marqueur sur la
+  // carte, l'arpenteur ne les voit pas. Chaque message de la Guilde les
+  // rappelle pour que trois commissions portées n'en montrent que deux.
+  function nbGraffitiActives() {
+    var n = 0;
+    for (var g = 0; g < etat.actives.length; g++) {
+      if (etat.actives[g].type === "graffiti") n++;
+    }
+    return n;
+  }
+
+  function composer(pools, palier, estVille, enDernier, cumul) {
+    var deja = cumul || 0;
     var typesPresents = {};
     for (var i = 0; i < etat.actives.length; i++) typesPresents[etat.actives[i].type] = true;
 
@@ -1468,33 +1488,44 @@ window.Commissions = (function () {
       etat.actives.push(c);
       ajoutees++;
     }
+    // Le bilan ne s'annonce qu'en fin de cascade : dernier rayon atteint, ou
+    // les trois places pleines. Sinon, silence : un rayon plus large suit et
+    // remplira les places encore vides (v0.2.27).
+    var bilan = deja + ajoutees;
+    var final = enDernier || etat.actives.length >= NB_MAX_ACTIVES;
     if (ajoutees > 0) {
-      messageGeneration = ajoutees + " commission(s) de la Guilde affichée(s) sur ta carte.";
-      Core.statut(messageGeneration);
       Core.sauver();
       majMarqueurs();
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
-    } else if (etat.actives.length >= NB_MAX_ACTIVES) {
-      messageGeneration = "Tu portes déjà " + NB_MAX_ACTIVES + " commissions : rends-en une pour en chercher d'autres.";
+    }
+    if (bilan > 0 && final) {
+      messageGeneration = bilan + " commission(s) de la Guilde affichée(s) sur ta carte.";
+      var gActives = nbGraffitiActives();
+      if (gActives > 0) {
+        messageGeneration += " Dont " + gActives + " fresque(s) urbaine(s) sans marqueur sur la carte : à toi de la dénicher, le journal la rappelle.";
+      }
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
-    } else if (totalPois > 0) {
-      // des POI existent à portée, mais les commissions en cours les occupent
-      // déjà : inutile d'aller chercher plus loin, rends-en une d'abord
-      messageGeneration = "Les POI proches portent déjà tes commissions en cours : rends-en une pour rouvrir les registres.";
+    } else if (final && bilan === 0 && etat.actives.length >= NB_MAX_ACTIVES) {
+      var gPleines = nbGraffitiActives();
+      messageGeneration = "Tu portes déjà " + NB_MAX_ACTIVES + " commissions"
+        + (gPleines > 0 ? " (dont " + gPleines + " fresque(s) urbaine(s) sans marqueur sur la carte : à toi de la dénicher, le journal la rappelle)" : "")
+        + " : rends-en une pour en chercher d'autres.";
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
-    } else if (enDernier === false) {
-      // un palier plus large va suivre : pas de message d'échec, la Guilde continue de fouiller
-      return 0;
-    } else {
-      messageGeneration = enDernier
-        ? "Aucun POI de la Guilde trouvé autour de toi, même en élargissant la recherche (zone trop sauvage ?). Élargis tes pas, puis réessaie."
-        : "Aucun POI de la Guilde trouvé autour de toi (zone trop vierge ?). Élargis tes pas, puis réessaie.";
+    } else if (final && bilan === 0 && totalPois > 0) {
+      // des POI existent même au dernier rayon, mais les commissions en cours
+      // les occupent déjà : inutile d'aller chercher plus loin, rends-en une
+      messageGeneration = "Les POI des alentours portent déjà tes commissions en cours : rends-en une pour rouvrir les registres.";
+      Core.statut(messageGeneration);
+      if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+    } else if (final && bilan === 0) {
+      messageGeneration = "Aucun POI de la Guilde trouvé autour de toi, même en élargissant la recherche jusqu'à " + (RAYONS_RECHERCHE[RAYONS_RECHERCHE.length - 1] / 1000) + " km (zone trop sauvage ?). Élargis tes pas, puis réessaie.";
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     }
-    return totalPois;
+    // sinon : silence, la cascade continue de fouiller un rayon plus large
+    return ajoutees;
   }
 
   // ------------------------------------------------------------------
@@ -1571,6 +1602,79 @@ window.Commissions = (function () {
   // ------------------------------------------------------------------
   // Proximité (sur chaque fix GPS)
   // ------------------------------------------------------------------
+  // ------------------------------------------------------------------
+  // Pop des PNJ des chemins (v0.2.27) : à portée de voix (150 m), chaque
+  // marchand salue l'arpenteur une fois par approche : un carton ouvre
+  // son dialogue, un bouton mène à son commerce, « Plus tard » passe son
+  // chemin. Le salut se réarme dès qu'aucun PNJ n'est plus à portée.
+  // ------------------------------------------------------------------
+  var REPLIQUES_PNJ = {
+    capucine: "Tiens, un arpenteur ! Ta bourse et moi allons bien nous entendre : entre donc, ça sent la chandelle et l'encre fraîche.",
+    barnabe: "Approche de l'œil, arpenteur ! Mes instruments voient plus loin que tes jambes ne marchent : viens choisir ton matériel.",
+    ambulant: "Voilà de la poussière qui marche ! Ouvre ma besace : consommables, élément mystère, et je rachète ton sac au passage."
+  };
+
+  function ouvrirPopPnj(pnj) {
+    etat.pnjSalue[pnj.cle] = true;
+    var corps = $("corps-pnj");
+    if (!corps) return;
+    corps.textContent = "";
+    var entete = document.createElement("div");
+    entete.className = "pnj-bande";
+    entete.innerHTML = '<span class="pnj-emoji">' + pnj.emoji + '</span><div><strong>' + pnj.nom + '</strong><br><em>' + pnj.role + '</em></div>';
+    corps.appendChild(entete);
+    var replique = document.createElement("p");
+    replique.className = "pnj-replique";
+    replique.textContent = "« " + (REPLIQUES_PNJ[pnj.cle] || "Salut, arpenteur des chemins.") + " »";
+    corps.appendChild(replique);
+    var actions = document.createElement("div");
+    actions.className = "mini-jeu-actions";
+    var btnCommerce = document.createElement("button");
+    btnCommerce.type = "button";
+    btnCommerce.className = "btn-principal";
+    btnCommerce.textContent = pnj.bouton;
+    btnCommerce.addEventListener("click", pnj.ouvrir);
+    actions.appendChild(btnCommerce);
+    var btnPlusTard = document.createElement("button");
+    btnPlusTard.type = "button";
+    btnPlusTard.className = "btn-secondaire";
+    btnPlusTard.textContent = "Plus tard";
+    btnPlusTard.addEventListener("click", fermerVolets);
+    actions.appendChild(btnPlusTard);
+    corps.appendChild(actions);
+    afficherVolet("volet-pnj");
+  }
+
+  // Les PNJ à portée de voix, puis le pop : une seule salutation par PNJ
+  // et par approche, jamais par-dessus un volet déjà ouvert.
+  function verifierPnj(lat, lon) {
+    var pnjs = [];
+    var ech = echoppeProche(lat, lon);
+    if (Core.distanceMetres(lat, lon, ech.lat, ech.lon) <= ECHOPPE_TOLERANCE_M) {
+      pnjs.push({ cle: "capucine", nom: "Capucine Rey", emoji: "🕯", role: "Fournisseuse de la Guilde", bouton: "Entrer dans l'échoppe", ouvrir: ouvrirBoutique });
+    }
+    var opt = optiqueProche(lat, lon);
+    if (Core.distanceMetres(lat, lon, opt.lat, opt.lon) <= ECHOPPE_TOLERANCE_M) {
+      pnjs.push({ cle: "barnabe", nom: "Barnabé Rouquin", emoji: "🔭", role: "Opticien de la Guilde", bouton: "Entrer dans l'optique", ouvrir: ouvrirOptique });
+    }
+    var amb = marchandAmbulantProche(lat, lon);
+    if (amb && Core.distanceMetres(lat, lon, amb.lat, amb.lon) <= ECHOPPE_TOLERANCE_M) {
+      pnjs.push({ cle: "ambulant", nom: amb.nom, emoji: "🎒", role: "Colporteur des chemins", bouton: "Ouvrir la besace", ouvrir: ouvrirColporteur });
+    }
+    if (!pnjs.length) {
+      etat.pnjSalue = {}; // plus personne à portée : les saluts se réarment
+      return false;
+    }
+    var voile = $("voile");
+    if (voile && !voile.classList.contains("cache")) return false; // un volet est déjà ouvert
+    for (var i = 0; i < pnjs.length; i++) {
+      if (etat.pnjSalue[pnjs[i].cle]) continue;
+      ouvrirPopPnj(pnjs[i]);
+      return true;
+    }
+    return false;
+  }
+
   function surFix(lat, lon) {
     var changements = false;
 
@@ -1677,6 +1781,10 @@ window.Commissions = (function () {
         presOptiqueAnnonce = false;
       }
     }
+    // PNJ des chemins (v0.2.27) : à portée de voix, le premier marchand
+    // non salué de l'approche ouvre son dialogue et son commerce.
+    verifierPnj(lat, lon);
+
     // Changement de secteur : le marqueur de l'échoppe suit l'arpenteur
     var secteurCourant = Math.floor(lat / ECHOPPE_DLAT) + "|" + Math.floor(lon / ECHOPPE_DLON);
     if (secteurCourant !== secteurEchoppeAffiche) {
@@ -2235,6 +2343,20 @@ window.Commissions = (function () {
         foret: "#5A6E3A", herbe: "#8A9A50", parc: "#7E8E48", ferme: "#D0C080", residentiel: "#D8D4BE",
         eau: "#6A88A0", route: "#9A8A50", chemin: "#8A7A48", routeMajeure: "#6A5E38", autoroute: "#4A4428",
         rail: "#7A7458", batiment: "#C8C0A0", accent: "#7A2820", trace: "#14140A" }
+    },
+    western: {
+      nom: "Atlas des pionniers", prix: 450,
+      palette: { papier: "#F0E4C8", papierVierge: "#E6D8B4", viergeTrait: "#C8B48C", encre: "#3A2A18",
+        foret: "#8A8A4A", herbe: "#D8B878", parc: "#CCB070", ferme: "#E8CC88", residentiel: "#EADDC0",
+        eau: "#6A9AA8", route: "#B07838", chemin: "#A06830", routeMajeure: "#8A5420", autoroute: "#6A3E14",
+        rail: "#8A6A48", batiment: "#DCC49A", accent: "#B03A20", trace: "#2A1A0A" }
+    },
+    nature: {
+      nom: "Atlas des forêts", prix: 450,
+      palette: { papier: "#EAF0E2", papierVierge: "#DFE8D4", viergeTrait: "#BFCFB0", encre: "#1F3A24",
+        foret: "#3E7A46", herbe: "#8FBF6A", parc: "#6FA85A", ferme: "#D4D488", residentiel: "#DCE8CE",
+        eau: "#3A8A8A", route: "#9A8A50", chemin: "#8A7A44", routeMajeure: "#7A6634", autoroute: "#5A4A24",
+        rail: "#7A7A5A", batiment: "#C8D4B0", accent: "#2A7A4A", trace: "#12240E" }
     }
   };
 
@@ -2262,7 +2384,23 @@ window.Commissions = (function () {
     { id: "batiments-ivoire", nom: "Bâtiments d'ivoire", prix: 35, touches: { batiment: "#EFE8D8" } },
     { id: "accent-vermillon", nom: "Accent vermillon", prix: 30, touches: { accent: "#C93A2A" } },
     { id: "trace-sepia", nom: "Trace sépia", prix: 35, touches: { trace: "#5A4632" } },
-    { id: "papier-bleute", nom: "Papier bleuté", prix: 35, touches: { papier: "#E2E8F0", papierVierge: "#D4DCE8", viergeTrait: "#B4C0D0" } }
+    { id: "papier-bleute", nom: "Papier bleuté", prix: 35, touches: { papier: "#E2E8F0", papierVierge: "#D4DCE8", viergeTrait: "#B4C0D0" } },
+    // Éclats thématiques (v0.2.27) : deux touches par style, vendues à part
+    // comme les couleurs libres, et regroupées à la vitrine par atlas d'origine.
+    { id: "encre-sepia", nom: "Encre sépia", prix: 35, style: "parchemin", touches: { encre: "#4A3820" } },
+    { id: "routes-terrees", nom: "Routes terreuses", prix: 30, style: "parchemin", touches: { route: "#A87838", routeMajeure: "#7A5426", autoroute: "#5A3E18" } },
+    { id: "encre-amethyste", nom: "Encre d'améthyste", prix: 35, style: "fantasy", touches: { encre: "#4A2A6A" } },
+    { id: "eau-onirique", nom: "Eaux oniriques", prix: 30, style: "fantasy", touches: { eau: "#8A6AC9" } },
+    { id: "encre-neon", nom: "Encre néon", prix: 35, style: "sf", touches: { encre: "#0A3A4A" } },
+    { id: "routes-orbitales", nom: "Routes orbitales", prix: 30, style: "sf", touches: { route: "#4A8AA0", routeMajeure: "#2A6A80", autoroute: "#1A4A5E" } },
+    { id: "batiments-beton", nom: "Bâtiments de béton", prix: 30, style: "urbain", touches: { batiment: "#C8C8C8" } },
+    { id: "encre-asphalte", nom: "Encre d'asphalte", prix: 35, style: "urbain", touches: { encre: "#2A2A2E" } },
+    { id: "foret-camuflage", nom: "Forêts de camouflage", prix: 35, style: "militaire", touches: { foret: "#4A5A2E" } },
+    { id: "routes-kaki", nom: "Routes kaki", prix: 30, style: "militaire", touches: { route: "#7A7A48", routeMajeure: "#5E5E34", autoroute: "#42421F" } },
+    { id: "encre-cuir", nom: "Encre de cuir", prix: 35, style: "western", touches: { encre: "#3A2A18" } },
+    { id: "eau-oasis", nom: "Eau d'oasis", prix: 30, style: "western", touches: { eau: "#4FA0A8" } },
+    { id: "foret-profonde", nom: "Forêts profondes", prix: 35, style: "nature", touches: { foret: "#2A5A34" } },
+    { id: "eau-vive", nom: "Eaux vives", prix: 30, style: "nature", touches: { eau: "#3A9A8A" } }
   ];
 
   var ENSEIGNES_BOUTIQUE = [
@@ -2271,7 +2409,17 @@ window.Commissions = (function () {
     { id: "bars", nom: "Enseigne des bars et cafés", prix: 35, note: "où se désaltérer sur le chemin" },
     { id: "commerces", nom: "Enseigne des commerces", prix: 45, note: "boutiques, boulangeries, épiceries" },
     { id: "cultes", nom: "Enseigne des lieux de culte", prix: 35, note: "églises, temples et chapelles" },
-    { id: "sante", nom: "Enseigne des soins", prix: 40, note: "hôpitaux, pharmacies et cabinets" }
+    { id: "sante", nom: "Enseigne des soins", prix: 40, note: "hôpitaux, pharmacies et cabinets" },
+    // Enseignes thématiques (v0.2.27) : une par style, mais comme toutes les
+    // enseignes, elles se posent sur n'importe quelle carte : l'Atlas des
+    // pionniers peut marquer ses banques sur un parchemin de la Guilde.
+    { id: "auberges", nom: "Enseigne des auberges", prix: 40, style: "parchemin", note: "hôtels, restaurants et fast-foods où se restaurer" },
+    { id: "chateaux", nom: "Enseigne des châteaux et monuments", prix: 45, style: "fantasy", note: "châteaux, monuments, memorials et œuvres d'art" },
+    { id: "savoirs", nom: "Enseigne des savoirs", prix: 40, style: "sf", note: "bibliothèques, écoles et universités" },
+    { id: "mairies", nom: "Enseigne des mairies et postes", prix: 35, style: "urbain", note: "mairies et bureaux de poste" },
+    { id: "gardes", nom: "Enseigne des gardes et secours", prix: 35, style: "militaire", note: "police et casernes de pompiers" },
+    { id: "banques", nom: "Enseigne des banques", prix: 35, style: "western", note: "banques et distributeurs, où piocher l'or" },
+    { id: "sommets", nom: "Enseigne des sommets", prix: 45, style: "nature", note: "pics et volcans dessinés en triangle" }
   ];
 
   var TERRAIN_BOUTIQUE = [
@@ -2281,7 +2429,11 @@ window.Commissions = (function () {
 
   var TOPONYMES_BOUTIQUE = [
     { id: "rues", nom: "Noms des rues", prix: 120, note: "chaque voie cartographiée porte son nom le long de son tracé" },
-    { id: "quartiers", nom: "Noms des quartiers et lieux-dits", prix: 90, note: "quartiers, faubourgs et hameaux s'écrivent sur la carte" }
+    { id: "quartiers", nom: "Noms des quartiers et lieux-dits", prix: 90, note: "quartiers, faubourgs et hameaux s'écrivent sur la carte" },
+    // Toponymes universels (v0.2.27) : ils s'écrivent comme les autres,
+    // sur les seules terres déjà cartographiées.
+    { id: "rivieres", nom: "Noms des rivières", prix: 110, note: "les cours d'eau portent leur nom le long de leur tracé" },
+    { id: "hameaux", nom: "Noms des hameaux et lieux-dits", prix: 80, note: "hameaux et lieux-dits isolés s'écrivent sur la carte" }
   ];
 
   var POLICES_BOUTIQUE = [
@@ -2708,21 +2860,42 @@ window.Commissions = (function () {
       }
       couleurs.appendChild(ligneBoutique("Couleur mystère · Capucine tire au hasard une couleur que tu ne possèdes pas" + (reste ? " (" + reste + " restante(s))" : ""), boutonsM));
     })();
+    function ajouterLigneCouleur(col, conteneur) {
+      var possede = possedeArticle(col.id);
+      var active = etat.boutique.couleurs.indexOf(col.id) !== -1;
+      var boutons = [];
+      if (!possede) {
+        boutons.push(boutonBoutique("Acheter (" + col.prix + " fl)", function () { acheterArticle(col.id); }));
+      } else {
+        boutons.push(boutonBoutique(active ? "Replier" : "Déplier", function () { basculerCouleur(col.id); }));
+      }
+      conteneur.appendChild(ligneBoutique(col.nom + (possede ? "" : " · " + col.prix + " fl"), boutons));
+    }
     for (var c = 0; c < COULEURS_CARTO.length; c++) {
-      (function (col) {
-        var possede = possedeArticle(col.id);
-        var active = etat.boutique.couleurs.indexOf(col.id) !== -1;
-        var boutons = [];
-        if (!possede) {
-          boutons.push(boutonBoutique("Acheter (" + col.prix + " fl)", function () { acheterArticle(col.id); }));
-        } else {
-          boutons.push(boutonBoutique(active ? "Replier" : "Déplier", function () { basculerCouleur(col.id); }));
-        }
-        couleurs.appendChild(ligneBoutique(col.nom + (possede ? "" : " · " + col.prix + " fl"), boutons));
-      })(COULEURS_CARTO[c]);
+      if (COULEURS_CARTO[c].style) continue; // les éclats thématiques se vendent groupés par atlas
+      ajouterLigneCouleur(COULEURS_CARTO[c], couleurs);
     }
     couleurs.appendChild(texteBloc("Chaque couleur achetée se plaque par-dessus le style en usage : compose ta propre cartographie, tu peux déplier et replier à volonté."));
     corps.appendChild(couleurs);
+
+    // Éclats thématiques (v0.2.27) : les touches nées d'un atlas précis se
+    // vendent groupées sous leur style d'origine, mais elles teignent
+    // n'importe quelle carte, comme les couleurs libres.
+    for (var sid in STYLES_CARTO) {
+      (function (idStyle) {
+        var groupe = [];
+        for (var cg = 0; cg < COULEURS_CARTO.length; cg++) {
+          if (COULEURS_CARTO[cg].style === idStyle) groupe.push(COULEURS_CARTO[cg]);
+        }
+        if (!groupe.length) return;
+        var nomStyle = STYLES_CARTO[idStyle].nom;
+        var elision = /^[AEIOUYÉÈÊÀ]/i.test(nomStyle) ? "l'" : "";
+        var eclats = blocDeplie("◆ Éclats de " + elision + nomStyle, false, "boutique-eclats-" + idStyle);
+        for (var eg = 0; eg < groupe.length; eg++) ajouterLigneCouleur(groupe[eg], eclats);
+        eclats.appendChild(texteBloc("Des touches nées de cet atlas : elles se plaquent par-dessus n'importe quel style, comme les couleurs libres."));
+        corps.appendChild(eclats);
+      })(sid);
+    }
 
     var enseignes = blocDeplie("◆ Enseignes de cartographie", false, "boutique-enseignes");
     for (var e = 0; e < ENSEIGNES_BOUTIQUE.length; e++) {
@@ -2738,7 +2911,7 @@ window.Commissions = (function () {
         enseignes.appendChild(ligneBoutique(art.nom + " · " + art.note + (possede ? "" : " · " + art.prix + " fl"), boutons));
       })(ENSEIGNES_BOUTIQUE[e]);
     }
-    enseignes.appendChild(texteBloc("Chaque enseigne achetée pose ses symboles directement sur ta carte, là où le monde les porte : cimetières, villes, bars, commerces, lieux de culte et soins. Elles ne se dessinent que sur les terres déjà cartographiées."));
+    enseignes.appendChild(texteBloc("Chaque enseigne achetée pose ses symboles directement sur ta carte, là où le monde les porte : cimetières, villes, bars, commerces, lieux de culte, soins, auberges, châteaux, savoirs, mairies, gardes, banques et sommets. Une enseigne née d'un atlas fonctionne sur tous les styles : les banques de l'Atlas des pionniers se posent aussi bien sur un parchemin de la Guilde. Elles ne se dessinent que sur les terres déjà cartographiées."));
     corps.appendChild(enseignes);
 
     var toponymes = blocDeplie("◆ Toponymes de la carte", false, "boutique-toponymes");
@@ -3890,6 +4063,10 @@ window.Commissions = (function () {
       chapitreCourant: chapitreCourant,
       abandonnerCommission: abandonnerCommission,
       recommencerHistoire: recommencerHistoire,
+      verifierPnj: verifierPnj,
+      ouvrirPopPnj: ouvrirPopPnj,
+      nbGraffitiActives: nbGraffitiActives,
+      repliquesPnj: function () { return REPLIQUES_PNJ; },
       CONSOMMABLES: function () { return CONSOMMABLES; },
       prixColporteur: prixColporteur,
       acheterConsommable: acheterConsommable,
