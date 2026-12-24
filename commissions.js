@@ -2335,6 +2335,18 @@ window.Commissions = (function () {
     parchemin: { nom: "Parchemin de la Guilde", prix: 0, palette: null },
     fantasy: {
       nom: "Atlas féerique", prix: 500,
+      // v0.2.32 : la refonte dépasse les couleurs : tirets ondulants, halos
+      // amples, forêts denses, eaux bordées, courtes et ombrage féeriques.
+      rendu: {
+        "chemins": { "line-dasharray": [1.5, 2.2] },
+        "rails": { "line-dasharray": [2.5, 2.5] },
+        "frontieres": { "line-dasharray": [4, 1.5] },
+        "noms-lieux": { "text-letter-spacing": 0.14, "text-halo-width": 1.6 },
+        "foret": { "fill-opacity": 0.7 },
+        "eau": { "fill-outline-color": "#4A5F9E" },
+        "ombrage": { "hillshade-shadow-color": "#5C4468", "hillshade-highlight-color": "#FFF4F8", "hillshade-accent-color": "#8A6A9A" },
+        "contour-lines": { "line-color": "rgba(74,42,106,0.45)" }
+      },
       palette: { papier: "#F2E8F8", papierVierge: "#EDE0F0", viergeTrait: "#D8C6E0", encre: "#2A1F3D",
         foret: "#6B8F6B", herbe: "#9CC08A", parc: "#90B080", ferme: "#E8D8A8", residentiel: "#E4D8EC",
         eau: "#6F8FC9", route: "#B08AC9", chemin: "#A892B8", routeMajeure: "#7A5A9A", autoroute: "#5A3A78",
@@ -2342,6 +2354,18 @@ window.Commissions = (function () {
     },
     sf: {
       nom: "Atlas sidéral", prix: 500,
+      // v0.2.32 : pointillés fins comme des circuits, lettres espacées,
+      // forêts discrètes, eaux bordées de nuit, courbes et ombrage froids.
+      rendu: {
+        "chemins": { "line-dasharray": [1, 1.2] },
+        "rails": { "line-dasharray": [1.5, 1.5] },
+        "frontieres": { "line-dasharray": [1, 2] },
+        "noms-lieux": { "text-letter-spacing": 0.18, "text-halo-width": 1.4 },
+        "foret": { "fill-opacity": 0.4 },
+        "eau": { "fill-outline-color": "#22354E" },
+        "ombrage": { "hillshade-shadow-color": "#1A2430", "hillshade-highlight-color": "#DEE9F2", "hillshade-accent-color": "#4A6A8A" },
+        "contour-lines": { "line-color": "rgba(26,36,48,0.5)" }
+      },
       palette: { papier: "#E8ECF2", papierVierge: "#DEE4EC", viergeTrait: "#C0C8D4", encre: "#1A2430",
         foret: "#4A6A5A", herbe: "#7A9A8A", parc: "#708E78", ferme: "#C8CCA8", residentiel: "#D4DCE4",
         eau: "#3A5A8C", route: "#7A8AA0", chemin: "#6A7A90", routeMajeure: "#4A5A74", autoroute: "#2A3A54",
@@ -2349,6 +2373,18 @@ window.Commissions = (function () {
     },
     urbain: {
       nom: "Atlas des villes", prix: 400,
+      // v0.2.32 : traits continus, halos fins, lettres serrées : la ville
+      // se lit d'un œil, courbes et ombrage discrets de plan urbain.
+      rendu: {
+        "chemins": { "line-dasharray": [1, 0] },
+        "rails": { "line-dasharray": [2.5, 1] },
+        "frontieres": { "line-dasharray": [3, 0.5] },
+        "noms-lieux": { "text-letter-spacing": 0.02, "text-halo-width": 0.8 },
+        "foret": { "fill-opacity": 0.5 },
+        "eau": { "fill-outline-color": "#2E4A5E" },
+        "ombrage": { "hillshade-shadow-color": "#3A3A3A", "hillshade-highlight-color": "#F2F2F0", "hillshade-accent-color": "#707070" },
+        "contour-lines": { "line-color": "rgba(34,34,34,0.5)" }
+      },
       palette: { papier: "#F0F0EA", papierVierge: "#E6E6E0", viergeTrait: "#C8C8C0", encre: "#222222",
         foret: "#7A9A6A", herbe: "#A0B888", parc: "#98B078", ferme: "#E0D8B0", residentiel: "#E8E8E2",
         eau: "#5A8AA8", route: "#909090", chemin: "#808080", routeMajeure: "#5A5A5A", autoroute: "#3A3A3A",
@@ -2356,6 +2392,18 @@ window.Commissions = (function () {
     },
     militaire: {
       nom: "Atlas de campagne", prix: 450,
+      // v0.2.32 : tirets épais d'état-major, frontières hachurées,
+      // lettres posées : courbes et ombrage terriers, eaux bordées.
+      rendu: {
+        "chemins": { "line-dasharray": [3, 1] },
+        "rails": { "line-dasharray": [3.5, 1.5] },
+        "frontieres": { "line-dasharray": [5, 2] },
+        "noms-lieux": { "text-letter-spacing": 0.08, "text-halo-width": 1 },
+        "foret": { "fill-opacity": 0.62 },
+        "eau": { "fill-outline-color": "#384E5C" },
+        "ombrage": { "hillshade-shadow-color": "#4A4428", "hillshade-highlight-color": "#F2EED8", "hillshade-accent-color": "#7A7458" },
+        "contour-lines": { "line-color": "rgba(42,46,24,0.55)" }
+      },
       palette: { papier: "#E8E4D0", papierVierge: "#DED8C0", viergeTrait: "#C0B898", encre: "#2A2E18",
         foret: "#5A6E3A", herbe: "#8A9A50", parc: "#7E8E48", ferme: "#D0C080", residentiel: "#D8D4BE",
         eau: "#6A88A0", route: "#9A8A50", chemin: "#8A7A48", routeMajeure: "#6A5E38", autoroute: "#4A4428",
@@ -2363,6 +2411,18 @@ window.Commissions = (function () {
     },
     western: {
       nom: "Atlas des pionniers", prix: 450,
+      // v0.2.32 : longs tirets poussiéreux, rails à peine posés, halos
+      // larges : courbes et ombrage cuivrés, eaux rares bien bordées.
+      rendu: {
+        "chemins": { "line-dasharray": [4, 2] },
+        "rails": { "line-dasharray": [4, 1.5] },
+        "frontieres": { "line-dasharray": [3.5, 3] },
+        "noms-lieux": { "text-letter-spacing": 0.02, "text-halo-width": 1.8 },
+        "foret": { "fill-opacity": 0.5 },
+        "eau": { "fill-outline-color": "#3A5A64" },
+        "ombrage": { "hillshade-shadow-color": "#6A4E30", "hillshade-highlight-color": "#FFF6E2", "hillshade-accent-color": "#A07848" },
+        "contour-lines": { "line-color": "rgba(58,42,24,0.5)" }
+      },
       palette: { papier: "#F0E4C8", papierVierge: "#E6D8B4", viergeTrait: "#C8B48C", encre: "#3A2A18",
         foret: "#8A8A4A", herbe: "#D8B878", parc: "#CCB070", ferme: "#E8CC88", residentiel: "#EADDC0",
         eau: "#6A9AA8", route: "#B07838", chemin: "#A06830", routeMajeure: "#8A5420", autoroute: "#6A3E14",
@@ -2370,6 +2430,18 @@ window.Commissions = (function () {
     },
     nature: {
       nom: "Atlas des forêts", prix: 450,
+      // v0.2.32 : traits souples, forêts profondes, frontières discrètes :
+      // courbes mousseuses et ombrage de sous-bois, eaux bordées de rive.
+      rendu: {
+        "chemins": { "line-dasharray": [1.2, 1.8] },
+        "rails": { "line-dasharray": [2, 2.5] },
+        "frontieres": { "line-dasharray": [1, 2.5] },
+        "noms-lieux": { "text-letter-spacing": 0.1, "text-halo-width": 1.5 },
+        "foret": { "fill-opacity": 0.78 },
+        "eau": { "fill-outline-color": "#1F5A5A" },
+        "ombrage": { "hillshade-shadow-color": "#2E4A32", "hillshade-highlight-color": "#F2FAEE", "hillshade-accent-color": "#6FA85A" },
+        "contour-lines": { "line-color": "rgba(31,58,36,0.5)" }
+      },
       palette: { papier: "#EAF0E2", papierVierge: "#DFE8D4", viergeTrait: "#BFCFB0", encre: "#1F3A24",
         foret: "#3E7A46", herbe: "#8FBF6A", parc: "#6FA85A", ferme: "#D4D488", residentiel: "#DCE8CE",
         eau: "#3A8A8A", route: "#9A8A50", chemin: "#8A7A44", routeMajeure: "#7A6634", autoroute: "#5A4A24",
@@ -2459,8 +2531,26 @@ window.Commissions = (function () {
     { id: "italique", nom: "Encre penchée", prix: 90, note: "une main de vagabonde dans les lettres (Noto Sans Italic)" }
   ];
 
+  // v0.2.32 : un atlas complet acheté débloque ses éclats et son enseigne
+  // thématique. La possession se dérive à la demande, rien ne migre : les
+  // styles déjà achetés reçoivent la refonte et leurs sous-éléments sans
+  // re-paiement, et le parchemin offert à tous ne débloque rien (sinon
+  // chacun aurait éclats et auberges gratis).
+  function styleQuiDebloque(idArticle) {
+    for (var c = 0; c < COULEURS_CARTO.length; c++) {
+      if (COULEURS_CARTO[c].id === idArticle) return COULEURS_CARTO[c].style || null;
+    }
+    for (var e = 0; e < ENSEIGNES_BOUTIQUE.length; e++) {
+      if (ENSEIGNES_BOUTIQUE[e].id === idArticle) return ENSEIGNES_BOUTIQUE[e].style || null;
+    }
+    return null;
+  }
+
   function possedeArticle(idArticle) {
-    return idArticle === "parchemin" || idArticle === "regular" || etat.boutique.achats.indexOf(idArticle) !== -1;
+    if (idArticle === "parchemin" || idArticle === "regular") return true;
+    if (etat.boutique.achats.indexOf(idArticle) !== -1) return true;
+    var styleMere = styleQuiDebloque(idArticle);
+    return !!styleMere && styleMere !== "parchemin" && etat.boutique.achats.indexOf(styleMere) !== -1;
   }
 
   function descripteurBoutique() {
@@ -2479,7 +2569,8 @@ window.Commissions = (function () {
       enseignes: (etat.boutique.enseignes || []).slice(),
       toponymes: (etat.boutique.toponymes || []).slice(),
       police: etat.boutique.police || "regular",
-      style: etat.boutique.style
+      style: etat.boutique.style,
+      rendu: st.rendu || null
     };
   }
 
@@ -2519,7 +2610,8 @@ window.Commissions = (function () {
     if (idArticle === "mystere") {
       var libres = [];
       for (var cm = 0; cm < COULEURS_CARTO.length; cm++) {
-        if (etat.boutique.achats.indexOf(COULEURS_CARTO[cm].id) === -1) libres.push(COULEURS_CARTO[cm]);
+        // v0.2.32 : jamais revendre un éclat que son atlas débloque déjà
+        if (!possedeArticle(COULEURS_CARTO[cm].id)) libres.push(COULEURS_CARTO[cm]);
       }
       if (!libres.length) {
         Core.statut("Capucine Rey : « Tu possèdes déjà toutes mes couleurs, arpenteur. »");
@@ -2865,7 +2957,8 @@ window.Commissions = (function () {
       var boutonsM = [];
       var reste = 0;
       for (var rm = 0; rm < COULEURS_CARTO.length; rm++) {
-        if (etat.boutique.achats.indexOf(COULEURS_CARTO[rm].id) === -1) reste++;
+        // v0.2.32 : le mystère fuit aussi les éclats débloqués par un atlas
+        if (!possedeArticle(COULEURS_CARTO[rm].id)) reste++;
       }
       if (!reste) {
         var complet = document.createElement("span");
@@ -2880,13 +2973,19 @@ window.Commissions = (function () {
     function ajouterLigneCouleur(col, conteneur) {
       var possede = possedeArticle(col.id);
       var active = etat.boutique.couleurs.indexOf(col.id) !== -1;
+      var inclu = styleQuiDebloque(col.id);
+      var inclus = inclu && inclu !== "parchemin" && etat.boutique.achats.indexOf(inclu) !== -1 &&
+        etat.boutique.achats.indexOf(col.id) === -1;
       var boutons = [];
       if (!possede) {
         boutons.push(boutonBoutique("Acheter (" + col.prix + " fl)", function () { acheterArticle(col.id); }));
       } else {
         boutons.push(boutonBoutique(active ? "Replier" : "Déplier", function () { basculerCouleur(col.id); }));
       }
-      conteneur.appendChild(ligneBoutique(col.nom + (possede ? "" : " · " + col.prix + " fl"), boutons));
+      var suffixe = inclus
+        ? " · inclus dans " + (/^[AEIOUYÉÈÊÀ]/i.test(STYLES_CARTO[inclu].nom) ? "l'" : "") + STYLES_CARTO[inclu].nom
+        : (possede ? "" : " · " + col.prix + " fl");
+      conteneur.appendChild(ligneBoutique(col.nom + suffixe, boutons));
     }
     for (var c = 0; c < COULEURS_CARTO.length; c++) {
       if (COULEURS_CARTO[c].style) continue; // les éclats thématiques se vendent groupés par atlas
@@ -2918,6 +3017,9 @@ window.Commissions = (function () {
     for (var e = 0; e < ENSEIGNES_BOUTIQUE.length; e++) {
       (function (art) {
         var possede = possedeArticle(art.id);
+        var inclu = styleQuiDebloque(art.id);
+        var inclus = inclu && inclu !== "parchemin" && etat.boutique.achats.indexOf(inclu) !== -1 &&
+          etat.boutique.achats.indexOf(art.id) === -1;
         var active = possede && etat.boutique.enseignes.indexOf(art.id) !== -1;
         var boutons = [];
         if (!possede) {
@@ -2925,7 +3027,10 @@ window.Commissions = (function () {
         } else {
           boutons.push(boutonBoutique(active ? "Replier" : "Déplier", function () { basculerEnseigne(art.id); }));
         }
-        enseignes.appendChild(ligneBoutique(art.nom + " · " + art.note + (possede ? "" : " · " + art.prix + " fl"), boutons));
+        var suffixeE = inclus
+          ? " · inclus dans " + (/^[AEIOUYÉÈÊÀ]/i.test(STYLES_CARTO[inclu].nom) ? "l'" : "") + STYLES_CARTO[inclu].nom
+          : (possede ? "" : " · " + art.prix + " fl");
+        enseignes.appendChild(ligneBoutique(art.nom + " · " + art.note + suffixeE, boutons));
       })(ENSEIGNES_BOUTIQUE[e]);
     }
     enseignes.appendChild(texteBloc("Chaque enseigne achetée pose ses symboles directement sur ta carte, là où le monde les porte : cimetières, villes, bars, commerces, lieux de culte, soins, auberges, châteaux, savoirs, mairies, gardes, banques et sommets. Une enseigne née d'un atlas fonctionne sur tous les styles : les banques de l'Atlas des pionniers se posent aussi bien sur un parchemin de la Guilde. Elles ne se dessinent que sur les terres déjà cartographiées."));
@@ -4308,6 +4413,8 @@ window.Commissions = (function () {
       cardinal: cardinal,
       enseignesBoutique: function () { return ENSEIGNES_BOUTIQUE; },
       descripteurBoutique: descripteurBoutique,
+      possedeArticle: possedeArticle,
+      styleQuiDebloque: styleQuiDebloque,
       acheterArticle: acheterArticle,
       basculerStyle: basculerStyle,
       basculerCouleur: basculerCouleur,

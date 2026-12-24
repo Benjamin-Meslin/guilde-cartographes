@@ -1196,6 +1196,41 @@
     if (carte.getSource("enseignes")) carte.getSource("enseignes").setData({ type: "FeatureCollection", features: uniques });
   }
 
+  // ---------- Refonte des styles (v0.2.32) ----------
+  // Un atlas ne change pas que les couleurs : chaque style porte ses
+  // tirets de chemins, rails et frontières, ses halos et espacements de
+  // toponymes, son traitement de l'eau, ses courbes de niveau et son
+  // ombrage. Valeurs CONSTANTES par style (les couleurs, elles, suivent
+  // la palette composée) ; le rendu de base rétablit les réglages
+  // d'origine du parchemin de la Guilde, et le retour au parchemin les
+  // remet donc en place. Les calques de terrain (courbes, ombrage)
+  // n'existent que s'ils sont achetés : chaque pose est gardée.
+  var RENDU_DEFAUT = {
+    "chemins": { "line-dasharray": [2, 1.5] },
+    "rails": { "line-dasharray": [3, 2] },
+    "frontieres": { "line-dasharray": [2, 2] },
+    "noms-lieux": { "text-letter-spacing": 0.05, "text-halo-width": 1.2 },
+    "foret": { "fill-opacity": 0.55 },
+    "eau": { "fill-outline-color": "rgba(0,0,0,0)" },
+    "ombrage": { "hillshade-shadow-color": "#6B5C44", "hillshade-highlight-color": "#FFFDF4", "hillshade-accent-color": "#8A7A5B" },
+    "contour-lines": { "line-color": "rgba(46,38,24,0.45)" }
+  };
+  var RENDU_PROPRIETES_LAYOUT = { "text-letter-spacing": true };
+
+  function majRenduStyle(rendu) {
+    if (!carte) return;
+    var conf = rendu || RENDU_DEFAUT;
+    for (var calque in conf) {
+      if (!conf.hasOwnProperty(calque) || !carte.getLayer(calque)) continue;
+      var props = conf[calque];
+      for (var prop in props) {
+        if (!props.hasOwnProperty(prop)) continue;
+        if (RENDU_PROPRIETES_LAYOUT[prop]) carte.setLayoutProperty(calque, prop, props[prop]);
+        else carte.setPaintProperty(calque, prop, props[prop]);
+      }
+    }
+  }
+
   function appliquerHabillage(desc) {
     var pal = Object.assign({}, ENC, (desc && desc.palette) || {});
     var couleurs = (desc && desc.couleurs) || [];
@@ -1223,6 +1258,9 @@
     majOmbrage(!!(desc && desc.ombrage));
     majToponymes((desc && desc.toponymes) || []);
     majPolice((desc && desc.police) || "regular");
+    // v0.2.32 : la refonte du style (tirets, halos, espacements, eau,
+    // courbes, ombrage) se pose après la création des calques de terrain
+    majRenduStyle((desc && desc.rendu) || null);
     dernierHabillage = {
       enseignes: (desc && desc.enseignes) || [],
       style: (desc && desc.style) || "parchemin",
