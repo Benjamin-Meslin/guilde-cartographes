@@ -195,19 +195,19 @@
       // ---------- Marqueurs de la Guilde (au-dessus du papier vierge) ----------
       { id: "marqueurs-commission", type: "circle", source: "commissions",
         paint: {
-          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, "capucine", "#C09A2E", ENC.accent],
+          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", ENC.accent],
           "circle-stroke-color": ENC.encre,
           "circle-stroke-width": 2,
-          "circle-radius": ["match", ["get", "role"], "histoire", 11, "capucine", 9, 7]
+          "circle-radius": ["match", ["get", "role"], "histoire", 11, "capucine", 9, "barnabe", 9, 7]
         } },
       { id: "marqueurs-commission-texte", type: "symbol", source: "commissions",
         layout: {
           "text-field": ["get", "lettre"],
           "text-font": ["Noto Sans Regular"],
-          "text-size": ["match", ["get", "role"], "histoire", 12, "capucine", 11, 10]
+          "text-size": ["match", ["get", "role"], "histoire", 12, "capucine", 11, "barnabe", 11, 10]
         },
         paint: {
-          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, "capucine", ENC.encre, ENC.papier]
+          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, "capucine", ENC.encre, "barnabe", ENC.papier, ENC.papier]
         } }
     ]
   };
@@ -674,6 +674,12 @@
   // moment où elle est prise, comme un cartographe qui vise à travers
   // son objectif.
   function viser() {
+    // L'art de trianguler se mérite : l'instrument se vend chez l'opticien de la Guilde
+    if (window.Commissions && typeof window.Commissions.outilAchete === "function" &&
+        !window.Commissions.outilAchete("triangulation")) {
+      statut("La triangulation se mérite : Barnabé Rouquin, l'opticien de la Guilde, vend l'Instrument du triangulateur.");
+      return;
+    }
     if (!dernierePosition) {
       statut("Position inconnue : la Guilde ne peut pas viser. Active la localisation.");
       return;
@@ -706,7 +712,9 @@
       return;
     }
     var altitude = derniereAltitude || 0;
-    var portee = Math.max(VISEE_PORTEE_MIN_M, Math.min(VISEE_PORTEE_MAX_M, VISEE_PORTEE_MIN_M + altitude * VISEE_ALTITUDE_M_PAR_METRE));
+    // Jumelles et longue-vue de l'opticien étendent la portée de chaque visée
+    var bonusPortee = (window.Commissions && typeof window.Commissions.bonusPorteeVisee === "function") ? window.Commissions.bonusPorteeVisee() : 0;
+    var portee = Math.max(VISEE_PORTEE_MIN_M + bonusPortee, Math.min(VISEE_PORTEE_MAX_M + bonusPortee, VISEE_PORTEE_MIN_M + bonusPortee + altitude * VISEE_ALTITUDE_M_PAR_METRE));
     var fin = destination(dernierePosition[1], dernierePosition[0], dernierCap, portee);
     var visee = { lat: dernierePosition[1], lon: dernierePosition[0], cap: dernierCap, portee: portee, finLat: fin.lat, finLon: fin.lon };
     if (visees.length >= 3) visees.shift(); // la plus ancienne visée s'envole
@@ -919,9 +927,9 @@
       }
     }
     if (carte.getLayer("marqueurs-commission")) {
-      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, "capucine", "#C09A2E", pal.accent]);
+      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", pal.accent]);
       carte.setPaintProperty("marqueurs-commission", "circle-stroke-color", pal.encre);
-      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, pal.papier]);
+      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, "barnabe", pal.papier, pal.papier]);
     }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));
@@ -992,11 +1000,25 @@
     // Boussole de guilde : la rose des vents, remise au nord d'un appui
     carte.addControl(new maplibregl.NavigationControl({ showZoom: false, showCompass: true, visualizePitch: false }), "bottom-left");
 
-    // Attribution des sources : en haut à droite, visible et à portée de pouce
+    // Attribution des sources : la pastille d'info rejoint l'en-tête de la Guilde,
+    // sous tout le bloc (titre, rang, XP, florins, encre) sur sa propre ligne :
+    // elle ne passe derrière rien et le coin haut-droit de la carte redevient libre.
     carte.addControl(new maplibregl.AttributionControl({
       compact: true,
       customAttribution: "© OpenStreetMap contributors, tuiles OpenFreeMap"
     }), "top-right");
+    var infoSources = document.querySelector(".maplibregl-ctrl-top-right .maplibregl-ctrl-attrib");
+    if (infoSources) {
+      infoSources.removeAttribute("open");
+      infoSources.classList.remove("maplibregl-compact-show");
+      infoSources.classList.add("info-sources");
+      var boutonInfo = infoSources.querySelector(".maplibregl-ctrl-attrib-button");
+      if (boutonInfo) {
+        boutonInfo.title = "Sources de la carte";
+        boutonInfo.setAttribute("aria-label", "Sources de la carte");
+      }
+      $("hud").appendChild(infoSources);
+    }
 
     carte.on("moveend", function () {
       majBrouillard();

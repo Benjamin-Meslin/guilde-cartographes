@@ -116,6 +116,7 @@ Puis sur GitHub : Settings > Pages > Source : Deploy from a branch > `main` / ro
 - **v0.2.12 (fait)** : optique de Barnabé Rouquin, deuxième échoppe à trouver en marchant (marqueur « O ») : l'Instrument de triangulation s'y achète (le bouton 🔭 Visée attend l'instrument), les jumelles et la longue-vue étendent la portée des visées, et les boussoles de collection changent la rose de la boussole de guilde
 - **v0.2.13 (fait)** : pastille d'info des sources dans l'en-tête, sous le titre, dans la ligne du rang et de l'XP (un tap la déroule sous la ligne), la barre d'expérience reprend toute la largeur
 - **v0.2.14 (fait)** : fiches de cartographes à trouver en marchant (dix grands noms, d'Ératosthène à Marie Tharp : pastilles d'encre sur les terres cartographiées, une cellule sur dix, +15 XP par fiche, l'histoire s'ouvre au ramassage, la collection se relit dans le journal)
+- **v0.2.15 (fait)** : la pastille d'info des sources descend sous tout le bloc de la Guilde (titre, rang, XP, florins, encre) sur sa propre ligne, le carton des sources se déroule sous la pastille : elle ne passe derrière rien
 - **v0.3** : fragments qui révèlent des zones, prime hebdomadaire, et pour le mode en ligne : pigeon voyageur (3 jours de vol, proposition d'échange ou de vente entre arpenteurs) et alliances (cotisation élevée, territoires explorés partagés entre membres)
 - **v0.4** : charte finalisée (symboles de guilde, ornements, habillage complet des marqueurs)
 - **v1** : mode en ligne (comptes, groupes d'amis, échange de fragments par rencontre), package APK si demandé
