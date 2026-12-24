@@ -471,6 +471,7 @@
         pos.coords.speed !== undefined && pos.coords.speed !== null && pos.coords.speed > 1.2) {
       var cap = ((pos.coords.heading % 360) + 360) % 360;
       dernierCap = cap;
+      haloRegard(cap);
       orienterCarte(cap);
     }
     var nouvelles = reveler(lat, lon);
@@ -525,6 +526,18 @@
     return capLisse;
   }
 
+  // Le halo de vision : un cône de fanal projeté depuis le marqueur du joueur,
+  // qui montre où porte le regard ; le marqueur reste un point, sans aiguille.
+  var elHalo = null;
+  function haloRegard(cap) {
+    if (!capActif || !elHalo) return;
+    elHalo.style.display = "block";
+    elHalo.style.transform = "rotate(" + Math.round(cap * 10) / 10 + "deg)";
+  }
+  function eteindreHalo() {
+    if (elHalo) elHalo.style.display = "none";
+  }
+
   function orienterCarte(cap) {
     if (!carte) return;
     var cible = ((-cap % 360) + 360) % 360;
@@ -550,6 +563,7 @@
     cap = ((cap % 360) + 360) % 360;
     cap = lisserCap(cap);
     dernierCap = cap;
+    haloRegard(cap);
     orienterCarte(cap);
   }
 
@@ -576,6 +590,7 @@
     if (capActif) {
       capActif = false;
       arreterEcouteCap();
+      eteindreHalo();
       capLisse = null;
       dernierBearingCarte = null;
       if (carte) carte.easeTo({ bearing: 0, duration: 300 });
@@ -967,6 +982,9 @@
 
     var elJoueur = document.createElement("div");
     elJoueur.className = "marqueur-joueur";
+    elHalo = document.createElement("div");
+    elHalo.className = "marqueur-joueur-halo";
+    elJoueur.appendChild(elHalo);
     marqueur = new maplibregl.Marker({ element: elJoueur })
       .setLngLat([2.4, 46.5])
       .addTo(carte);

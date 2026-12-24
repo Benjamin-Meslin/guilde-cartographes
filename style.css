@@ -144,8 +144,37 @@ html, body {
   box-shadow: 0 0 0 2px var(--encre), 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
-/* Regard (vue subjective) : la carte tournée porte le sens du regard ;
-   le marqueur du joueur reste un simple point, sans flèche. */
+/* Regard (vue subjective) : le halo de vision projette le sens du regard
+   depuis le marqueur du joueur, un cône de fanal sans aiguille. */
+.marqueur-joueur-halo {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  pointer-events: none; /* la carte reste cliquable à travers le halo */
+  transform-origin: 50% 85px; /* pivot sur le cœur du marqueur : 11px au-dessus du bas */
+  display: none;
+  transition: transform 0.2s ease-out;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 1px rgba(243, 234, 216, 0.9));
+}
+
+.marqueur-joueur-halo::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* cône de 60° : bords vermillon nets, cœur translucide, atténué au loin */
+  background: conic-gradient(from -30deg at 50% 85px,
+    rgba(160, 48, 39, 0) 0deg,
+    rgba(160, 48, 39, 0.5) 1.5deg,
+    rgba(160, 48, 39, 0.16) 8deg,
+    rgba(160, 48, 39, 0.16) 52deg,
+    rgba(160, 48, 39, 0.5) 58.5deg,
+    rgba(160, 48, 39, 0) 60deg);
+  -webkit-mask-image: radial-gradient(circle 80px at 50% 85px, #000 30%, transparent 100%);
+  mask-image: radial-gradient(circle 80px at 50% 85px, #000 30%, transparent 100%);
+}
 
 #barre-outils button[aria-pressed="true"] {
   background: var(--accent);
