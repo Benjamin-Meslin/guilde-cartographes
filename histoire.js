@@ -1,6 +1,7 @@
-/* La Guilde des Cartographes, v0.1 : contenu narratif.
- * PNJ caractérisés, chapitres de l'histoire principale (l'Atlas aux pages manquantes),
- * banque d'énigmes du Message chiffré, catégories de repérage.
+/* La Guilde des Cartographes, v0.2.24 : contenu narratif.
+ * PNJ caractérisés, quêtes de l'histoire principale (l'Atlas aux pages manquantes,
+ * 16 quêtes réparties en 7 chapitres), banque d'énigmes du Message chiffré,
+ * catégories de repérage.
  */
 "use strict";
 
@@ -77,12 +78,26 @@ window.HISTOIRE = (function () {
     }
   };
 
+  // ---------- Titres des chapitres (1 à 7) ----------
+  var TITRES_CHAPITRES = {
+    1: "L'Apprentissage",
+    2: "La Page déchirée",
+    3: "Le Chiffre d'Anselme",
+    4: "Le Point de vue",
+    5: "Les Pas de Théodore",
+    6: "Le Grimoire de Théodore",
+    7: "L'Atlas réuni"
+  };
+
   // ---------- Histoire principale : l'Atlas aux pages manquantes ----------
+  // 16 quêtes (ids 1 à 16, contigus, == positions dans la liste), champ chap : chapitre 1 à 7.
   // requisRang : index dans TITRES (0 Apprenti, 1 Compagnon, 2 Arpenteur, 3 Cartographe...)
   var CHAPITRES = [
+    // ----- Chapitre 1 : L'Apprentissage -----
     {
       id: 1,
-      titre: "L'Apprentissage",
+      chap: 1,
+      titre: "Le Premier repère",
       pnj: "aurel",
       type: "reperage",
       cat: "banc",
@@ -96,7 +111,39 @@ window.HISTOIRE = (function () {
     },
     {
       id: 2,
-      titre: "La Page déchirée",
+      chap: 1,
+      titre: "Le Regard de l'arpenteur",
+      pnj: "ysolt",
+      type: "croquis",
+      seuil: 50,
+      xp: 25,
+      florins: 20,
+      requisRang: 0,
+      lettre: "Salut, petit arpenteur,\n\nAurel t'a appris à marcher ; moi je vais t'apprendre à regarder. Un cartographe qui ne croque pas son premier carrefour n'est qu'un promeneur avec des chaussettes propres.\n\nTrouve un coin de pays qui te plaît, photographie-le, et rapporte-moi un croquis honnête. Pas besoin d'un chef-d'œuvre : besoin d'un regard.\n\nYsolt",
+      surPlace: "Prends la photo, puis laisse courir ton doigt. Le terrain pardonne les tremblements, pas les mensonges.",
+      succes: "Pas mal du tout pour un premier croquis. Garde ce doigt, il va servir.",
+      consigne: "Prends une photo du paysage, puis reproduis ses contours au doigt. Un croquis fidèle (score 50 % exigé) valide la mission."
+    },
+    {
+      id: 3,
+      chap: 1,
+      titre: "Le Mot de passe des archives",
+      pnj: "anselme",
+      type: "messageChiffre",
+      palier: 1,
+      xp: 25,
+      florins: 20,
+      requisRang: 0,
+      lettre: "Bonjour.\n\nLes archives ne se franchissent pas comme un champ. On y entre par des mots de passe, et même les souris doivent s'annoncer.\n\nEn voici un, simple, pour échauffer votre esprit avant que l'histoire ne devienne sérieuse. Réussissez-le, et je vous ouvre le rayon des atlas.\n\nF.A., archiviste",
+      surPlace: "Le mot de passe de la petite porte. Réfléchissez, puis écrivez.",
+      succes: "Exact. Le rayon des atlas vous est ouvert. Et le premier atlas du rayon... manque une page.",
+      consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
+    },
+    // ----- Chapitre 2 : La Page déchirée -----
+    {
+      id: 4,
+      chap: 2,
+      titre: "Les Neuf fragments",
       pnj: "aurel",
       type: "carteDechiree",
       taille: 3,
@@ -105,12 +152,29 @@ window.HISTOIRE = (function () {
       requisRang: 0,
       lettre: "Arpenteur,\n\nIl y a vingt ans, notre Grand Maître Théodore Marcheval partit cartographier les terres d'ici, et ne revint jamais. On vient de retrouver au fond des archives une page arrachée de son atlas, déchirée en neuf morceaux.\n\nNul ici n'a la patience de la reconstituer. Vous, si.\n\nM.A.V.",
       surPlace: "Voici les neuf fragments. La patience est une encre qui ne sèche jamais.",
-      succes: "La page est entière. Regardez : une rivière y coule, une route s'y perd... et un mot griffonné en marge : « Le chiffre d'Anselme le lira. »",
+      succes: "La page est entière. Regardez : une rivière y coule, une route s'y perd... et au dos, une note d'expédition : « Les fragments dormaient au fil d'un chemin. »",
       consigne: "Reconstitue la carte en échangeant les fragments : touche une pièce puis une autre pour les permuter. Utilise la vignette comme modèle."
     },
     {
-      id: 3,
-      titre: "Le Chiffre d'Anselme",
+      id: 5,
+      chap: 2,
+      titre: "Les Chemins de la page",
+      pnj: "aurel",
+      type: "itineraire",
+      etapes: 2,
+      xp: 35,
+      florins: 35,
+      requisRang: 0,
+      lettre: "Arpenteur,\n\nLa page reconstituée porte une note au dos, de la main de Marcheval : « Les fragments dormaient au fil d'un chemin. »\n\nCe chemin, la Guilde veut le connaître. Deux étapes suffiront à le suivre. Marchez-le comme on relit une lettre.\n\nM.A.V.",
+      surPlace: "Deux étapes, comme deux lignes d'une même phrase. Marchez.",
+      succes: "Le chemin est tracé. Et il mène quelque part : Anselme murmure que la page parle aussi... par énigmes.",
+      consigne: "Suis l'itinéraire : deux étapes autour de toi, validées en arrivant sur place."
+    },
+    // ----- Chapitre 3 : Le Chiffre d'Anselme -----
+    {
+      id: 6,
+      chap: 3,
+      titre: "L'Énigme de la page",
       pnj: "anselme",
       type: "messageChiffre",
       palier: 2,
@@ -123,8 +187,25 @@ window.HISTOIRE = (function () {
       consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
     },
     {
-      id: 4,
-      titre: "Le Point de vue",
+      id: 7,
+      chap: 3,
+      titre: "Le Point de vue de Théodore",
+      pnj: "ysolt",
+      type: "reperage",
+      cat: "pointDeVue",
+      xp: 35,
+      florins: 30,
+      requisRang: 0,
+      lettre: "Anselme a déchiffré la page à sa façon : avec des points de vue. Figure-toi que c'est exactement mon domaine.\n\nThéodore avait ses belvédères, ses empilements de cailloux d'où il relisait le pays. Monte à un point de vue, toi aussi, et regarde le monde comme lui.\n\nYsolt",
+      surPlace: "Monte, respire, regarde. C'est tout le métier dans trois verbes.",
+      succes: "Tu as vu ce qu'il voyait. Maintenant, il faut le dessiner : retourne au journal.",
+      consigne: "Rejoins le repère indiqué sur la carte (point de vue). L'arrivée sur place confirme le repère."
+    },
+    // ----- Chapitre 4 : Le Point de vue -----
+    {
+      id: 8,
+      chap: 4,
+      titre: "Le Croquis du point de vue",
       pnj: "ysolt",
       type: "croquis",
       seuil: 50,
@@ -137,8 +218,25 @@ window.HISTOIRE = (function () {
       consigne: "Prends une photo du paysage, puis reproduis ses contours au doigt. Un croquis fidèle (score 50 % exigé) valide la mission."
     },
     {
-      id: 5,
-      titre: "Les Pas de Théodore",
+      id: 9,
+      chap: 4,
+      titre: "La Marge du carnet",
+      pnj: "anselme",
+      type: "messageChiffre",
+      palier: 3,
+      xp: 40,
+      florins: 35,
+      requisRang: 1,
+      lettre: "Votre croquis suit le passage des notes de Théodore, m'a-t-on dit. Or son carnet, je l'ai reçu ce matin, et sa marge est chargée d'une énigme de son cru : une des siennes, c'est-à-dire une des pires.\n\nLes archivistes n'ont pas le droit d'y répondre, règlement intérieur, article premier. Vous, vous n'êtes pas encore archiviste.\n\nF.A.",
+      surPlace: "L'énigme de la marge. Les archivistes échouent par règlement ; échouez par vous-même, ce sera plus honnête.",
+      succes: "Voilà. La marge dit : « Là où je marchais, mes pas connaissaient les arbres. » Une piste végétale, arpenteur. Botanisez.",
+      consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
+    },
+    // ----- Chapitre 5 : Les Pas de Théodore -----
+    {
+      id: 10,
+      chap: 5,
+      titre: "Sur la route du disparu",
       pnj: "aurel",
       type: "itineraire",
       etapes: 3,
@@ -147,12 +245,59 @@ window.HISTOIRE = (function () {
       requisRang: 2,
       lettre: "Arpenteur,\n\nLe croquis confirme la route de Théodore : trois étapes, comme trois plis dans une lettre.\n\nReprenez ses pas. L'atlas se souviendra de vous comme on se souvient des bonnes jambes.\n\nM.A.V.",
       surPlace: "Ses pas sont les vôtres, désormais. Marchez.",
-      succes: "Trois étapes, trois traits d'encre fraîche. Vous avez marché dans les pas d'un Grand Maître disparu. Le registre grince : son carnet attend, verrouillé par un grimoire.",
+      succes: "Trois étapes, trois traits d'encre fraîche. Vous avez marché dans les pas d'un Grand Maître disparu. Ysolt, du terrain, fait signe : un arbre bizarre garde des papiers sur ce chemin.",
       consigne: "Suis l'itinéraire : trois étapes autour de toi, validées en arrivant sur place."
     },
     {
-      id: 6,
-      titre: "Le Grimoire de Théodore",
+      id: 11,
+      chap: 5,
+      titre: "L'Arbre secrétaire",
+      pnj: "ysolt",
+      type: "reperage",
+      cat: "arbre",
+      xp: 45,
+      florins: 40,
+      requisRang: 2,
+      lettre: "La marge du carnet parle d'arbres, et je connais la manie : Théodore laissait ses billets à un « arbre secrétaire », un gros ancien qui garde les papiers des arpenteurs pressés.\n\nTrouve un arbre remarquable et salue-le de ma part. S'il ne te répond rien, c'est qu'il prend des notes.\n\nYsolt",
+      surPlace: "Le voilà, ou un de ses cousins. Salue-le. Les arbres secrétaires notent tout.",
+      succes: "Un vieux tronc, une ombre épaisse : voilà un bureau de campagne. Aurel veut y retourner : une autre page y dormait, paraît-il.",
+      consigne: "Rejoins le repère indiqué sur la carte (arbre remarquable). L'arrivée sur place confirme le repère."
+    },
+    {
+      id: 12,
+      chap: 5,
+      titre: "La Seconde page",
+      pnj: "aurel",
+      type: "carteDechiree",
+      taille: 4,
+      xp: 45,
+      florins: 45,
+      requisRang: 2,
+      lettre: "Arpenteur,\n\nL'arbre secrétaire tenait en effet un billet : une seconde page d'atlas, déchirée en seize morceaux, emportée par les corbeaux et les saisons.\n\nNous l'avons récupérée du mieux que nous avons pu. Vous savez ce que la Guilde attend : la patience, encore.\n\nM.A.V.",
+      surPlace: "Seize fragments. La patience est une encre qui ne sèche jamais, je vous l'ai déjà écrit.",
+      succes: "La seconde page est entière. Deux pages, deux routes : ensemble, elles dessinent le chemin du carnet verrouillé.",
+      consigne: "Reconstitue la carte en échangeant les fragments : touche une pièce puis une autre pour les permuter. Utilise la vignette comme modèle."
+    },
+    // ----- Chapitre 6 : Le Grimoire de Théodore -----
+    {
+      id: 13,
+      chap: 6,
+      titre: "L'Entraînement d'Anselme",
+      pnj: "anselme",
+      type: "grimoire",
+      taille: 6,
+      xp: 50,
+      florins: 45,
+      requisRang: 2,
+      lettre: "Le carnet de Marcheval est verrouillé par une grille de chiffres. Avant de vous y casser le poignet, entraînez-vous : je vous ai préparé une grille de six rangées, douce comme un registre bien tenu.\n\nLes archives ont des doigts trop poussiéreux pour compter, mais vous, vous avez des doigts d'arpenteur : ils savent tenir un crayon.\n\nF.A.",
+      surPlace: "Six rangées, six colonnes, six carrés. Une loi : chaque chiffre, une seule fois. Douce, la loi, quand on la respecte.",
+      succes: "Bien. Votre poignet est prêt. La véritable serrure attend : neuf fois neuf cases, et le déclic n'accepte que les grilles justes.",
+      consigne: "Complète la grille : chaque chiffre, une seule fois par ligne, colonne et carré."
+    },
+    {
+      id: 14,
+      chap: 6,
+      titre: "La Serrure de neuf cases",
       pnj: "anselme",
       type: "grimoire",
       taille: 9,
@@ -164,9 +309,26 @@ window.HISTOIRE = (function () {
       succes: "Clic. Le carnet s'ouvre... et voilà sa dernière page, datée d'hier. HIER. Faites suivre au Grand Maître : je crois que nous avons du courrier.",
       consigne: "Complète la grille : chaque chiffre de 1 à 9, une seule fois par ligne, colonne et carré."
     },
+    // ----- Chapitre 7 : L'Atlas réuni -----
     {
-      id: 7,
-      titre: "L'Atlas réuni",
+      id: 15,
+      chap: 7,
+      titre: "Le Cortège de la Guilde",
+      pnj: "ysolt",
+      type: "itineraire",
+      etapes: 4,
+      xp: 60,
+      florins: 70,
+      requisRang: 3,
+      lettre: "Dernière ligne droite ! Le carnet ouvert, la lettre d'hier, la Guilde en émoi : on organise le cortège du registre.\n\nLa coutume veut que l'arpenteur du jour rejoigne la cérémonie par ses propres jambes : quatre étapes, comme quatre points cardinaux. Je t'attendrai sur la dernière, le plus beau costume lavé pour l'occasion.\n\nYsolt",
+      surPlace: "Quatre étapes. Marche droit, on te regarde.",
+      succes: "Le cortège est complet. La Guilde entière t'attend au registre : va chercher ton nom.",
+      consigne: "Suis l'itinéraire : quatre étapes autour de toi, validées en arrivant sur place."
+    },
+    {
+      id: 16,
+      chap: 7,
+      titre: "Le Registre de la Guilde",
       pnj: "aurel",
       type: "epilogue",
       xp: 100,
@@ -215,6 +377,7 @@ window.HISTOIRE = (function () {
 
   return {
     PNJ: PNJ,
+    TITRES_CHAPITRES: TITRES_CHAPITRES,
     CHAPITRES: CHAPITRES,
     ENIGMES: ENIGMES,
     CATEGORIES: CATEGORIES,

@@ -549,6 +549,18 @@ html, body {
 
 .quete-titre { margin: 0; font-weight: 600; }
 
+/* Entête de chapitre de l'histoire principale (v0.2.24 : 16 quêtes en 7 chapitres) */
+.chapitre-entete {
+  margin: 10px 0 2px;
+  padding: 4px 0 3px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--encre-claire);
+}
+
 .quete-etat {
   display: inline-block;
   min-width: 20px;

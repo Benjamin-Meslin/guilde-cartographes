@@ -52,7 +52,7 @@ window.Commissions = (function () {
     butin: { ramasses: [], quand: {} },
     fiches: { trouvees: [] },
     ajustements: {},
-    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [] },
+    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [], toponymes: [], police: "regular" },
     optique: { achats: [], boussole: "guilde" },
     dragon: { compagnie: false }
   };
@@ -1760,7 +1760,7 @@ window.Commissions = (function () {
     replique.textContent = "« " + choisir(pnj.salutations) + " »";
     corps.appendChild(replique);
     var titre = document.createElement("h3");
-    titre.textContent = "Chapitre " + ch.id + " : " + ch.titre;
+    titre.textContent = "Chapitre " + ch.chap + " · " + ch.titre;
     corps.appendChild(titre);
     var texte = document.createElement("p");
     texte.textContent = ch.surPlace;
@@ -1795,7 +1795,7 @@ window.Commissions = (function () {
       return;
     }
     var conteneur = $("mini-jeu-conteneur");
-    $("mini-jeu-titre").textContent = "Chapitre " + ch.id + " : " + ch.titre;
+    $("mini-jeu-titre").textContent = "Chapitre " + ch.chap + " · " + ch.titre;
     conteneur.textContent = "";
     var ecran = document.createElement("div");
     conteneur.appendChild(ecran);
@@ -1846,7 +1846,7 @@ window.Commissions = (function () {
     }
     Core.ajouterXp(ch.xp);
     Core.ajouterFlorins(ch.florins);
-    consigner("Chapitre " + ch.id + " : " + ch.titre, ch.xp, ch.florins);
+    consigner("Quête « " + ch.titre + " »", ch.xp, ch.florins);
     etat.chapitresFinis.push(ch.id);
     etat.chapitre++;
     etat.lettreLue = false;
@@ -1856,10 +1856,16 @@ window.Commissions = (function () {
     Core.sauver();
     majMarqueurs();
     fermerVolets();
-    Core.statut("Chapitre « " + ch.titre + " » accompli : +" + ch.xp + " XP, +" + ch.florins + " fl. " + ch.succes);
-    if (etat.chapitre <= H.CHAPITRES.length) {
+    var suivante = chapitreCourant();
+    var memeChapitre = !!(suivante && suivante.chap === ch.chap);
+    if (memeChapitre) {
+      Core.statut("Quête « " + ch.titre + " » accomplie : +" + ch.xp + " XP, +" + ch.florins + " fl. " + ch.succes);
+    } else {
+      Core.statut("Chapitre « " + (H.TITRES_CHAPITRES[ch.chap] || ch.titre) + " » accompli : +" + ch.xp + " XP, +" + ch.florins + " fl. " + ch.succes);
+    }
+    if (suivante) {
       setTimeout(function () {
-        Core.statut("Une nouvelle missive de la Guilde t'attend au Journal.");
+        Core.statut(memeChapitre ? "La suite du chapitre t'attend au Journal." : "Une nouvelle missive de la Guilde t'attend au Journal.");
       }, 6000);
     } else {
       setTimeout(function () {
@@ -1947,8 +1953,19 @@ window.Commissions = (function () {
     { id: "ombrage", nom: "Ombrage du relief", prix: 180, note: "le relief se dessine en creux et en lumière" }
   ];
 
+  var TOPONYMES_BOUTIQUE = [
+    { id: "rues", nom: "Noms des rues", prix: 120, note: "chaque voie cartographiée porte son nom le long de son tracé" },
+    { id: "quartiers", nom: "Noms des quartiers et lieux-dits", prix: 90, note: "quartiers, faubourgs et hameaux s'écrivent sur la carte" }
+  ];
+
+  var POLICES_BOUTIQUE = [
+    { id: "regular", nom: "Encre droite", prix: 0, note: "le trait droit de la Guilde (Noto Sans Regular)" },
+    { id: "gras", nom: "Encre appuyée", prix: 100, note: "les lettres prennent du poids (Noto Sans Bold)" },
+    { id: "italique", nom: "Encre penchée", prix: 90, note: "une main de vagabonde dans les lettres (Noto Sans Italic)" }
+  ];
+
   function possedeArticle(idArticle) {
-    return idArticle === "parchemin" || etat.boutique.achats.indexOf(idArticle) !== -1;
+    return idArticle === "parchemin" || idArticle === "regular" || etat.boutique.achats.indexOf(idArticle) !== -1;
   }
 
   function descripteurBoutique() {
@@ -1965,6 +1982,8 @@ window.Commissions = (function () {
       topo: !!etat.boutique.topo,
       ombrage: !!etat.boutique.ombrage,
       enseignes: (etat.boutique.enseignes || []).slice(),
+      toponymes: (etat.boutique.toponymes || []).slice(),
+      police: etat.boutique.police || "regular",
       style: etat.boutique.style
     };
   }
@@ -2042,6 +2061,16 @@ window.Commissions = (function () {
         if (ENSEIGNES_BOUTIQUE[e].id === idArticle) { article = ENSEIGNES_BOUTIQUE[e]; famille = "enseigne"; break; }
       }
     }
+    if (!article) {
+      for (var tp = 0; tp < TOPONYMES_BOUTIQUE.length; tp++) {
+        if (TOPONYMES_BOUTIQUE[tp].id === idArticle) { article = TOPONYMES_BOUTIQUE[tp]; famille = "toponyme"; break; }
+      }
+    }
+    if (!article) {
+      for (var pl = 0; pl < POLICES_BOUTIQUE.length; pl++) {
+        if (POLICES_BOUTIQUE[pl].id === idArticle) { article = POLICES_BOUTIQUE[pl]; famille = "police"; break; }
+      }
+    }
     if (!article || possedeArticle(idArticle)) return false;
     if (Core.data.florins < article.prix) {
       Core.statut("Capucine soupire : « " + article.nom + " coûte " + article.prix + " fl, arpenteur. Les coffres des chemins t'attendent. »");
@@ -2053,6 +2082,8 @@ window.Commissions = (function () {
     if (famille === "terrain") etat.boutique[idArticle] = true;
     if (famille === "style") etat.boutique.style = idArticle;
     if (famille === "enseigne") etat.boutique.enseignes.push(idArticle);
+    if (famille === "toponyme") etat.boutique.toponymes.push(idArticle);
+    if (famille === "police") etat.boutique.police = idArticle;
     Core.sauver();
     appliquerBoutiqueCarte();
     majBoutique();
@@ -2095,6 +2126,30 @@ window.Commissions = (function () {
     Core.sauver();
     appliquerBoutiqueCarte();
     majBoutique();
+  }
+
+  function basculerToponyme(idToponyme) {
+    if (!possedeArticle(idToponyme)) return;
+    var ix = etat.boutique.toponymes.indexOf(idToponyme);
+    if (ix === -1) etat.boutique.toponymes.push(idToponyme);
+    else etat.boutique.toponymes.splice(ix, 1);
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majBoutique();
+  }
+
+  function basculerPolice(idPolice) {
+    if (!possedeArticle(idPolice)) return;
+    var art = null;
+    for (var p = 0; p < POLICES_BOUTIQUE.length; p++) {
+      if (POLICES_BOUTIQUE[p].id === idPolice) art = POLICES_BOUTIQUE[p];
+    }
+    if (!art) return;
+    etat.boutique.police = idPolice;
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majBoutique();
+    Core.statut("Police en usage : " + art.nom + ".");
   }
 
   // ------------------------------------------------------------------
@@ -2360,6 +2415,45 @@ window.Commissions = (function () {
     enseignes.appendChild(texteBloc("Chaque enseigne achetée pose ses symboles directement sur ta carte, là où le monde les porte : cimetières, villes, bars, commerces, lieux de culte et soins. Elles ne se dessinent que sur les terres déjà cartographiées."));
     corps.appendChild(enseignes);
 
+    var toponymes = blocDeplie("◆ Toponymes de la carte", false, "boutique-toponymes");
+    for (var tp = 0; tp < TOPONYMES_BOUTIQUE.length; tp++) {
+      (function (art) {
+        var possede = possedeArticle(art.id);
+        var actif = possede && etat.boutique.toponymes.indexOf(art.id) !== -1;
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + art.prix + " fl)", function () { acheterArticle(art.id); }));
+        } else {
+          boutons.push(boutonBoutique(actif ? "Replier" : "Déplier", function () { basculerToponyme(art.id); }));
+        }
+        toponymes.appendChild(ligneBoutique(art.nom + " · " + art.note + (possede ? "" : " · " + art.prix + " fl"), boutons));
+      })(TOPONYMES_BOUTIQUE[tp]);
+    }
+    toponymes.appendChild(texteBloc("Les toponymes achetés n'écrivent leurs noms que sur les terres déjà cartographiées : le papier vierge garde ses secrets."));
+    corps.appendChild(toponymes);
+
+    var polices = blocDeplie("◆ Polices de caractère", false, "boutique-polices");
+    for (var pl = 0; pl < POLICES_BOUTIQUE.length; pl++) {
+      (function (art) {
+        var possede = possedeArticle(art.id);
+        var enUsage = etat.boutique.police === art.id;
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + art.prix + " fl)", function () { acheterArticle(art.id); }));
+        } else if (!enUsage) {
+          boutons.push(boutonBoutique("Utiliser", function () { basculerPolice(art.id); }));
+        } else {
+          var usage = document.createElement("span");
+          usage.className = "sac-valeur";
+          usage.textContent = "en usage";
+          boutons.push(usage);
+        }
+        polices.appendChild(ligneBoutique(art.nom + " · " + art.note + (possede ? "" : " · " + art.prix + " fl"), boutons));
+      })(POLICES_BOUTIQUE[pl]);
+    }
+    polices.appendChild(texteBloc("La police en usage habille les noms de lieux de ta carte (glyphes OpenFreeMap : familles Noto Sans)."));
+    corps.appendChild(polices);
+
     var terrain = blocDeplie("◆ Éléments de terrain", false, "boutique-terrain");
     for (var t = 0; t < TERRAIN_BOUTIQUE.length; t++) {
       (function (art) {
@@ -2488,7 +2582,7 @@ window.Commissions = (function () {
     info.className = "journal-info";
     var t = Core.rangTitre();
     info.innerHTML = "<strong>" + t + "</strong> · " + Core.data.xp + " XP · " + Core.data.florins + " florins · " +
-      etat.faites + " commission(s) rendue(s) · " + etat.chapitresFinis.length + "/" + H.CHAPITRES.length + " chapitre(s)";
+      etat.faites + " commission(s) rendue(s) · " + etat.chapitresFinis.length + "/" + H.CHAPITRES.length + " quête(s) de l'histoire";
     corps.appendChild(info);
 
     // ----- Aventure principale : tous les chapitres, découverts ou voilés -----
@@ -2497,6 +2591,19 @@ window.Commissions = (function () {
     var rangIdx = Core.rangIndex();
     for (var c = 0; c < H.CHAPITRES.length; c++) {
       var ch = H.CHAPITRES[c];
+      // Entête de chapitre au changement de chapitre : titre s'il est atteint, voilé sinon
+      if (c === 0 || ch.chap !== H.CHAPITRES[c - 1].chap) {
+        var nbQuetes = 0;
+        for (var q = 0; q < H.CHAPITRES.length; q++) {
+          if (H.CHAPITRES[q].chap === ch.chap) nbQuetes++;
+        }
+        var entete = document.createElement("div");
+        entete.className = "chapitre-entete";
+        entete.textContent = ch.id <= etat.chapitre
+          ? "Chapitre " + ch.chap + " · " + (H.TITRES_CHAPITRES[ch.chap] || "?") + " (" + nbQuetes + " quête(s))"
+          : "Chapitre " + ch.chap + " · voilé";
+        hist.appendChild(entete);
+      }
       var quete = document.createElement("div");
       quete.className = "quete";
       var etatSpan = document.createElement("span");
@@ -2507,7 +2614,7 @@ window.Commissions = (function () {
       if (finie) {
         etatSpan.className = "quete-etat fini";
         etatSpan.textContent = "✓";
-        titreP.textContent = "Chapitre " + ch.id + " : " + ch.titre + " — " + H.PNJ[ch.pnj].nom;
+        titreP.textContent = ch.titre + " — " + H.PNJ[ch.pnj].nom;
         var rec = document.createElement("p");
         rec.className = "quete-recompense";
         rec.textContent = "Accompli. Récompense : " + ch.xp + " XP, " + ch.florins + " florins.";
@@ -2517,7 +2624,7 @@ window.Commissions = (function () {
       } else if (courant && ch.id === courant.id) {
         etatSpan.className = "quete-etat encours";
         etatSpan.textContent = "▶";
-        titreP.textContent = "Chapitre " + ch.id + " : " + ch.titre + " — " + H.PNJ[ch.pnj].nom;
+        titreP.textContent = ch.titre + " — " + H.PNJ[ch.pnj].nom;
         titreP.insertBefore(etatSpan, titreP.firstChild);
         quete.appendChild(titreP);
         if (rangIdx < ch.requisRang) {
@@ -2554,14 +2661,12 @@ window.Commissions = (function () {
       } else {
         etatSpan.className = "quete-etat voile";
         etatSpan.textContent = "🔒";
-        titreP.textContent = "Chapitre " + ch.id + " : " + (ch.id <= etat.chapitre ? ch.titre : "voilé");
+        titreP.textContent = "Quête voilée";
         titreP.insertBefore(etatSpan, titreP.firstChild);
         quete.appendChild(titreP);
         var mystere = document.createElement("p");
         mystere.className = "quete-detail";
-        mystere.textContent = ch.id <= etat.chapitre
-          ? "Requiert le titre de " + rangNecessaire(ch) + "."
-          : "Le récit garde ce chapitre sous l'encre.";
+        mystere.textContent = "Le récit garde cette quête sous l'encre.";
         quete.appendChild(mystere);
       }
       hist.appendChild(quete);
@@ -3335,7 +3440,9 @@ window.Commissions = (function () {
           couleurs: Array.isArray(lu.boutique.couleurs) ? lu.boutique.couleurs : [],
           topo: !!lu.boutique.topo,
           ombrage: !!lu.boutique.ombrage,
-          enseignes: Array.isArray(lu.boutique.enseignes) ? lu.boutique.enseignes : []
+          enseignes: Array.isArray(lu.boutique.enseignes) ? lu.boutique.enseignes : [],
+          toponymes: Array.isArray(lu.boutique.toponymes) ? lu.boutique.toponymes : [],
+          police: typeof lu.boutique.police === "string" ? lu.boutique.police : "regular"
         };
       }
       if (lu.optique && Array.isArray(lu.optique.achats)) {
@@ -3463,6 +3570,10 @@ window.Commissions = (function () {
       basculerCouleur: basculerCouleur,
       basculerTerrain: basculerTerrain,
       basculerEnseigne: basculerEnseigne,
+      basculerToponyme: basculerToponyme,
+      basculerPolice: basculerPolice,
+      toponymesBoutique: function () { return TOPONYMES_BOUTIQUE; },
+      policesBoutique: function () { return POLICES_BOUTIQUE; },
       ouvrirBoutique: ouvrirBoutique,
       stylesCarto: function () { return STYLES_CARTO; },
       couleursCarto: function () { return COULEURS_CARTO; },

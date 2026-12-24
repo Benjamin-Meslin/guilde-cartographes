@@ -160,6 +160,31 @@
         },
         paint: { "text-color": "#F8F2E4" } },
 
+      // ---------- Toponymes achetables : sous le papier vierge ----------
+      // Les noms de rues et de quartiers ne s'écrivent que sur les terres
+      // déjà cartographiées : le brouillard-papier les cache naturellement.
+      { id: "toponymes-quartiers", type: "symbol", source: "openmaptiles", "source-layer": "place",
+        filter: ["match", ["get", "class"], ["suburb", "neighbourhood", "quarter"], true, false],
+        minzoom: 11,
+        layout: {
+          "text-field": ["coalesce", ["get", "name:fr"], ["get", "name"]],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": ["interpolate", ["linear"], ["zoom"], 11, 9, 15, 12],
+          "text-letter-spacing": 0.04,
+          "visibility": "none"
+        },
+        paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1 } },
+      { id: "toponymes-rues", type: "symbol", source: "openmaptiles", "source-layer": "transportation_name",
+        minzoom: 14,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": ["coalesce", ["get", "name:fr"], ["get", "name"]],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 10,
+          "visibility": "none"
+        },
+        paint: { "text-color": ENC.encre, "text-halo-color": ENC.papier, "text-halo-width": 1 } },
+
       // ---------- Enseignes de cartographie : visibles sur terres cartographiées ----------
       { id: "enseignes-points", type: "circle", source: "enseignes",
         paint: {
@@ -876,6 +901,10 @@
     ["frontieres", "line-color", "accent"],
     ["noms-lieux", "text-color", "encre"],
     ["noms-lieux", "text-halo-color", "papier"],
+    ["toponymes-quartiers", "text-color", "encre"],
+    ["toponymes-quartiers", "text-halo-color", "papier"],
+    ["toponymes-rues", "text-color", "encre"],
+    ["toponymes-rues", "text-halo-color", "papier"],
     ["brouillard", "fill-color", "papierVierge"],
     ["brouillard-traits", "line-color", "viergeTrait"],
     ["itineraire", "line-color", "trace"],
@@ -944,6 +973,35 @@
     if (carte.getLayer("contour-lines")) {
       carte.setLayoutProperty("contour-lines", "visibility", actif ? "visible" : "none");
       carte.setLayoutProperty("contour-labels", "visibility", actif ? "visible" : "none");
+    }
+  }
+
+  // ---------- Polices de caractère achetables (glyphes OpenFreeMap : Noto Sans) ----------
+  var POLICES_CARTE = {
+    regular: "Noto Sans Regular",
+    gras: "Noto Sans Bold",
+    italique: "Noto Sans Italic"
+  };
+
+  // Les toponymes achetés (rues, quartiers) sont posés sous le papier vierge :
+  // ils ne nomment que les terres déjà cartographiées.
+  function majToponymes(actifs) {
+    if (!carte) return;
+    actifs = actifs || [];
+    if (carte.getLayer("toponymes-rues")) {
+      carte.setLayoutProperty("toponymes-rues", "visibility", actifs.indexOf("rues") !== -1 ? "visible" : "none");
+    }
+    if (carte.getLayer("toponymes-quartiers")) {
+      carte.setLayoutProperty("toponymes-quartiers", "visibility", actifs.indexOf("quartiers") !== -1 ? "visible" : "none");
+    }
+  }
+
+  function majPolice(idPolice) {
+    if (!carte) return;
+    var pile = [POLICES_CARTE[idPolice] || POLICES_CARTE.regular];
+    var calques = ["noms-lieux", "toponymes-quartiers", "toponymes-rues", "contour-labels"];
+    for (var i = 0; i < calques.length; i++) {
+      if (carte.getLayer(calques[i])) carte.setLayoutProperty(calques[i], "text-font", pile);
     }
   }
 
@@ -1020,9 +1078,13 @@
     }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));
+    majToponymes((desc && desc.toponymes) || []);
+    majPolice((desc && desc.police) || "regular");
     dernierHabillage = {
       enseignes: (desc && desc.enseignes) || [],
-      style: (desc && desc.style) || "parchemin"
+      style: (desc && desc.style) || "parchemin",
+      toponymes: (desc && desc.toponymes) || [],
+      police: (desc && desc.police) || "regular"
     };
     majEnseignes();
   }
