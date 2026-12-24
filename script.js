@@ -269,6 +269,11 @@
 
   // ---------- Constantes d'exploration ----------
   var CLE_SAUVEGARDE = "guilde-cartographes-v1";
+  // v0.2.27 : prime unique de l'Atlas. Sa clé vit À CÔTÉ de la sauvegarde :
+  // le premier mouvement peut tarder à écrire cette dernière, la prime ne
+  // doit attendre personne pour se verrouiller.
+  var CLE_PRIME_FEUILLES = "guilde-cartographes-prime-feuilles-v1";
+  var PRIME_FEUILLES_FL = 2;
   var GRAVIER_FIN = 0.001;
   var GRAVIER_GROS = 0.004;
   var RAYON_REVELATION_M = 120;
@@ -304,6 +309,7 @@
   var visees = [];
   var dernierCap = null;
   var derniereAltitude = null;
+  var primeFeuillesEnAttente = null;
 
   // ---------- Utilitaires ----------
   function $(id) { return document.getElementById(id); }
@@ -493,22 +499,73 @@
     }
   }
 
+  // ---------- Prime des feuilles (v0.2.27) : la Guilde paie l'encre déjà posée ----------
+  // À la mise à jour, l'Atlas verse 2 fl par feuille déjà DÉCOUVERTE en
+  // marchant : le travail d'avant n'est pas perdu, il se paie. La prime se
+  // verse UNE SEULE FOIS : le drapeau voyage dans la sauvegarde (et les
+  // exports) ET dans sa propre clé locale, le premier mouvement pouvant
+  // tarder à écrire la sauvegarde. Les feuilles de la Guilde (papier
+  // pré-cartographié) ne comptent pas : seules tes feuilles marchées paient.
+  function verserPrimeFeuilles(lu) {
+    if (lu && lu.primeFeuilles === true) data.primeFeuilles = true; // le drapeau survit aux recharges sans re-payer
+    var dejaVu = false;
+    try { dejaVu = !!localStorage.getItem(CLE_PRIME_FEUILLES); } catch (err) {}
+    var prime = null;
+    if (feuilles.size > 0 && (!lu || lu.primeFeuilles !== true) && !dejaVu) {
+      var florins = PRIME_FEUILLES_FL * feuilles.size;
+      data.florins += florins;
+      data.primeFeuilles = true;
+      prime = { feuilles: feuilles.size, florins: florins };
+      // Le versement s'écrit AUSSITÔT dans la sauvegarde existante (florins
+      // et drapeau seuls, rien d'autre ne bouge : commissions pas encore
+      // initialisées) : fermer le jeu avant le premier mouvement ne perd
+      // rien, recharger ne re-paye pas.
+      try {
+        var brutPrime = localStorage.getItem(CLE_SAUVEGARDE);
+        if (brutPrime) {
+          var luPrime = JSON.parse(brutPrime);
+          luPrime.florins = (typeof luPrime.florins === "number" ? luPrime.florins : 0) + florins;
+          luPrime.primeFeuilles = true;
+          localStorage.setItem(CLE_SAUVEGARDE, JSON.stringify(luPrime));
+        }
+      } catch (err) {}
+    }
+    if (!dejaVu) {
+      // Nouveau joueur ou premier passage : la clé se pose d'emblée, une
+      // carte qui commence après la mise à jour ne touchera jamais la prime.
+      try { localStorage.setItem(CLE_PRIME_FEUILLES, "v0-2-27"); } catch (err) {}
+    }
+    return prime;
+  }
+
+  function annoncerPrimeFeuilles(prime) {
+    if (!prime) return;
+    celebrer("Prime de la Guilde", "L'Atlas paie l'encre déjà posée : " + prime.feuilles +
+      " feuille(s) découverte(s) avant cette mise à jour, " + prime.florins +
+      " fl versés (" + PRIME_FEUILLES_FL + " fl par feuille).");
+    statut("Prime de la Guilde : " + prime.florins + " fl versés pour tes " +
+      prime.feuilles + " feuille(s) déjà cartographiée(s).");
+  }
+
   function charger() {
+    var lu = null;
     try {
       var brut = localStorage.getItem(CLE_SAUVEGARDE);
-      if (!brut) return;
-      var lu = JSON.parse(brut);
-      if (Array.isArray(lu.feuilles)) feuilles = new Set(lu.feuilles);
-      if (Array.isArray(lu.guilde)) guilde = new Set(lu.guilde);
-      if (typeof lu.xp === "number") data.xp = lu.xp;
-      if (typeof lu.florins === "number") data.florins = lu.florins;
-      if (lu.commissions) data.commissions = lu.commissions;
-      if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
-      if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
+      if (brut) {
+        lu = JSON.parse(brut);
+        if (Array.isArray(lu.feuilles)) feuilles = new Set(lu.feuilles);
+        if (Array.isArray(lu.guilde)) guilde = new Set(lu.guilde);
+        if (typeof lu.xp === "number") data.xp = lu.xp;
+        if (typeof lu.florins === "number") data.florins = lu.florins;
+        if (lu.commissions) data.commissions = lu.commissions;
+        if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
+        if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
+      }
     } catch (err) {
       statut("Sauvegarde illisible, départ à zéro");
     }
     dernierRang = rangIndex();
+    primeFeuillesEnAttente = verserPrimeFeuilles(lu); // le carton s'ouvre une fois la carte prête
   }
 
   function exporter() {
@@ -534,7 +591,8 @@
       feuilles: data.feuilles,
       guilde: data.guilde,
       commissions: data.commissions,
-      triangulation: data.triangulation
+      triangulation: data.triangulation,
+      primeFeuilles: data.primeFeuilles === true
     };
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
     var a = document.createElement("a");
@@ -887,12 +945,14 @@
     data.commissions = lu.commissions || null;
     visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
     dernierRang = rangIndex();
+    var primeImport = verserPrimeFeuilles(lu); // un parchemin d'avant la prime la touche aussi
     sauver();
     majHud();
     majBrouillard();
     majTriangulation();
     statut("Sauvegarde" + (lu.date ? " du " + new Date(lu.date).toLocaleDateString("fr-FR") : "") +
       " chargée : la carte reprend où l'encre s'était arrêtée.");
+    if (primeImport) annoncerPrimeFeuilles(primeImport);
     return true;
   }
 
@@ -1157,6 +1217,9 @@
     celebrer: celebrer,
     _test: {
       chargerContenuSauvegarde: chargerContenuSauvegarde,
+      charger: charger,
+      verserPrimeFeuilles: verserPrimeFeuilles,
+      primeEnAttente: function () { return primeFeuillesEnAttente; },
       visees: function () { return visees; },
       tenterTriangulation: tenterTriangulation,
       destination: destination,
@@ -1293,6 +1356,10 @@
         moduleCommissionsInit = true;
       }
       statut("Marche pour poser l'encre sur la carte");
+      if (primeFeuillesEnAttente) {
+        annoncerPrimeFeuilles(primeFeuillesEnAttente);
+        primeFeuillesEnAttente = null;
+      }
     });
 
     // Infobulle de la Guilde : le nom et le rôle de chaque marqueur au
