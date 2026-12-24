@@ -195,19 +195,19 @@
       // ---------- Marqueurs de la Guilde (au-dessus du papier vierge) ----------
       { id: "marqueurs-commission", type: "circle", source: "commissions",
         paint: {
-          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", ENC.accent],
+          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", "ambulant", "#7A5A9A", ENC.accent],
           "circle-stroke-color": ENC.encre,
           "circle-stroke-width": 2,
-          "circle-radius": ["match", ["get", "role"], "histoire", 11, "capucine", 9, "barnabe", 9, 7]
+          "circle-radius": ["match", ["get", "role"], "histoire", 11, "capucine", 9, "barnabe", 9, "ambulant", 9, 7]
         } },
       { id: "marqueurs-commission-texte", type: "symbol", source: "commissions",
         layout: {
           "text-field": ["get", "lettre"],
           "text-font": ["Noto Sans Regular"],
-          "text-size": ["match", ["get", "role"], "histoire", 12, "capucine", 11, "barnabe", 11, 10]
+          "text-size": ["match", ["get", "role"], "histoire", 12, "capucine", 11, "barnabe", 11, "ambulant", 11, 10]
         },
         paint: {
-          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, "capucine", ENC.encre, "barnabe", ENC.papier, ENC.papier]
+          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, "capucine", ENC.encre, "barnabe", ENC.papier, "ambulant", ENC.papier, ENC.papier]
         } }
     ]
   };
@@ -449,6 +449,7 @@
       if (typeof lu.florins === "number") data.florins = lu.florins;
       if (lu.commissions) data.commissions = lu.commissions;
       if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
+      if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
     } catch (err) {
       statut("Sauvegarde illisible, départ à zéro");
     }
@@ -458,6 +459,17 @@
   function exporter() {
     data.feuilles = Array.from(feuilles);
     data.guilde = Array.from(guilde);
+    // Le nom de la sauvegarde se choisit ici (v0.2.22) : il titre le
+    // parchemin exporté ; annuler arrête l'export, et le dernier nom
+    // donné revient en proposition au prochain passage.
+    var nom = window.prompt("Nom de la sauvegarde :", data.nomSauvegarde || "");
+    if (nom === null) {
+      statut("Export annulé : la sauvegarde reste dans le jeu.");
+      return;
+    }
+    nom = nom.replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    data.nomSauvegarde = nom;
+    sauver(); // le nom survit à la session, proposé au prochain export
     var contenu = {
       jeu: "guilde-cartographes",
       version: 4,
@@ -472,14 +484,14 @@
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "guilde-cartographes-sauvegarde.json";
+    a.download = "guilde-cartographes-" + (nom || "sauvegarde") + ".json";
     document.body.appendChild(a);
     a.click();
     setTimeout(function () {
       URL.revokeObjectURL(a.href);
       a.remove();
     }, 2000);
-    statut("Sauvegarde téléchargée");
+    statut("Sauvegarde téléchargée : guilde-cartographes-" + (nom || "sauvegarde") + ".json");
   }
 
   // ---------- GPS ----------
@@ -569,7 +581,16 @@
   function haloRegard(cap) {
     if (!capActif || !elHalo) return;
     elHalo.style.display = "block";
-    elHalo.style.transform = "rotate(" + Math.round(cap * 10) / 10 + "deg)";
+    // La carte tourne sous le marqueur (orienterCarte : bearing = −cap)
+    // mais le halo, posé en DOM, ne tourne pas avec elle. Pour rester
+    // collé au regard puis revenir TOUJOURS pointer vers le haut de
+    // l'écran, il compense le bearing courant de la carte (la v0.2.8 le
+    // faisait pour l'ancienne flèche ; le halo de la v0.2.11 l'avait
+    // perdu). Normalisation sur ]−180, 180] pour que la transition CSS
+    // prenne toujours le chemin court autour de zéro.
+    var b = (carte && typeof carte.getBearing === "function") ? carte.getBearing() : 0;
+    var rotation = ((cap + b) % 360 + 540) % 360 - 180;
+    elHalo.style.transform = "rotate(" + Math.round(rotation * 10) / 10 + "deg)";
   }
   function eteindreHalo() {
     if (elHalo) elHalo.style.display = "none";
@@ -993,9 +1014,9 @@
       }
     }
     if (carte.getLayer("marqueurs-commission")) {
-      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", pal.accent]);
+      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", "ambulant", "#7A5A9A", pal.accent]);
       carte.setPaintProperty("marqueurs-commission", "circle-stroke-color", pal.encre);
-      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, "barnabe", pal.papier, pal.papier]);
+      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, "barnabe", pal.papier, "ambulant", pal.papier, pal.papier]);
     }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));

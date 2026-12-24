@@ -281,7 +281,6 @@ window.MiniJeux = (function () {
     var grille = document.createElement("div");
     grille.className = "grille-puzzle";
     grille.style.setProperty("--n", n);
-    var piece = T / n;
     var ordre = [];
     for (var i = 0; i < n * n; i++) ordre.push(i);
     // melange jusqu'a ce qu'aucune piece ne soit a sa place
@@ -294,6 +293,19 @@ window.MiniJeux = (function () {
       ok = true;
       for (var a = 0; a < ordre.length; a++) if (ordre[a] === a) { ok = false; break; }
     }
+    // La grille s'affiche plus petite que le canevas (min(320px, 80vw)) :
+    // en pixels durs, chaque case ne montrait qu'un coin de son fragment
+    // et la recomposition ne correspondait plus au modèle (v0.2.23). En
+    // pourcentages, chaque case reçoit exactement son fragment, quelle que
+    // soit la taille de l'écran : fond à n×100 %, position col/(n−1) et
+    // rangée/(n−1) en % (astuce du puzzle CSS responsive).
+    function positionFragment(el, f) {
+      var col = f % n;
+      var row = Math.floor(f / n);
+      var pas = n > 1 ? n - 1 : 1;
+      el.style.backgroundSize = (n * 100) + "% " + (n * 100) + "%";
+      el.style.backgroundPosition = (col / pas * 100) + "% " + (row / pas * 100) + "%";
+    }
     var cellules = [];
     var selection = -1;
     for (var pos = 0; pos < n * n; pos++) {
@@ -303,8 +315,7 @@ window.MiniJeux = (function () {
         cel.className = "puzzle-piece";
         var fragment = ordre[position];
         cel.style.backgroundImage = "url(" + url + ")";
-        cel.style.backgroundSize = T + "px " + T + "px";
-        cel.style.backgroundPosition = "-" + ((fragment % n) * piece) + "px -" + (Math.floor(fragment / n) * piece) + "px";
+        positionFragment(cel, fragment);
         cel.addEventListener("click", function () {
           if (selection === -1) {
             selection = position;
@@ -317,8 +328,8 @@ window.MiniJeux = (function () {
             var tmp = ordre[selection];
             ordre[selection] = ordre[position];
             ordre[position] = tmp;
-            e1.style.backgroundPosition = "-" + ((ordre[selection] % n) * piece) + "px -" + (Math.floor(ordre[selection] / n) * piece) + "px";
-            cel.style.backgroundPosition = "-" + ((ordre[position] % n) * piece) + "px -" + (Math.floor(ordre[position] / n) * piece) + "px";
+            positionFragment(e1, ordre[selection]);
+            positionFragment(cel, ordre[position]);
             e1.classList.remove("choisi");
             selection = -1;
             var resolu = true;
@@ -480,6 +491,32 @@ window.MiniJeux = (function () {
     empilement.appendChild(trace);
     conteneur.appendChild(empilement);
 
+    // L'outil du trait au choix (v0.2.23) : feutre fin, marqueur moyen,
+    // bombe aérosol épaisse. La fidélité s'en ressent : le feutre exige
+    // du poignet, la bombe couvre large mais noie la précision.
+    var epaisseur = 2;
+    var OUTILS_CROQUIS = [
+      { nom: "✒️ Feutre (fin)", largeur: 2 },
+      { nom: "🖊️ Marqueur (moyen)", largeur: 5 },
+      { nom: "🎨 Bombe aérosol (épais)", largeur: 12 }
+    ];
+    var barreOutils = document.createElement("div");
+    barreOutils.className = "mini-jeu-actions";
+    var boutonsOutils = [];
+    for (var oi = 0; oi < OUTILS_CROQUIS.length; oi++) {
+      (function (outil, rang) {
+        var b = bouton(outil.nom, rang === 0 ? "btn-principal" : "btn-secondaire", function () {
+          epaisseur = outil.largeur;
+          for (var r = 0; r < boutonsOutils.length; r++) {
+            boutonsOutils[r].className = r === rang ? "btn-principal" : "btn-secondaire";
+          }
+        });
+        boutonsOutils.push(b);
+        barreOutils.appendChild(b);
+      })(OUTILS_CROQUIS[oi], oi);
+    }
+    conteneur.appendChild(barreOutils);
+
     var photoChargee = false;
     var input = document.createElement("input");
     input.type = "file";
@@ -520,7 +557,7 @@ window.MiniJeux = (function () {
     }
     function tracer(de, a) {
       tctx.strokeStyle = "#1A1408";
-      tctx.lineWidth = 3;
+      tctx.lineWidth = epaisseur;
       tctx.lineCap = "round";
       tctx.lineJoin = "round";
       tctx.beginPath();

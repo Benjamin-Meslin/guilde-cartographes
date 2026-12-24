@@ -23,7 +23,7 @@ window.Commissions = (function () {
   var RAYON_ACTION_M = 1500;
   // La recherche de commissions s'élargit par paliers : 1,5 km, puis 6, puis 20.
   // Même hors de la carte visible, les commissions proches restent dans le journal.
-  var RAYONS_RECHERCHE = [1500, 6000, 20000];
+  var RAYONS_RECHERCHE = [2000, 6000, 20000];
   var XP_PALIERS = [10, 25, 50, 100];
   var FL_PALIERS = [10, 20, 35, 60];
 
@@ -49,11 +49,12 @@ window.Commissions = (function () {
     sacExtensions: 0,
     tropheesEnAttente: [],
     trouvailles: { graine: 0, ramassees: [] },
-    butin: { ramasses: [] },
+    butin: { ramasses: [], quand: {} },
     fiches: { trouvees: [] },
     ajustements: {},
     boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [] },
-    optique: { achats: [], boussole: "guilde" }
+    optique: { achats: [], boussole: "guilde" },
+    dragon: { compagnie: false }
   };
 
   var derniereGeneration = 0;
@@ -804,11 +805,12 @@ window.Commissions = (function () {
 
   // ------------------------------------------------------------------
   // Butin des chemins : pièces, coffres, curiosités. Contrairement aux
-  // trouvailles (pièces uniques), le butin est semé partout et chaque
-  // exemplaire, une fois ramassé, ne repousse pas dans SA cellule ; mais
-  // le monde en cache d'autres. Les curiosités se revendent au sac, les
-  // pièces et coffres versent leurs florins sur-le-champ.
+  // trouvailles (pièces uniques), le butin est semé partout et repousse :
+  // un exemplaire ramassé disparaît de sa cellule pour un jour entier,
+  // puis le chemin est ressemé (v0.2.23). Les curiosités se revendent au
+  // sac, les pièces et coffres versent leurs florins sur-le-champ.
   // ------------------------------------------------------------------
+  var BUTIN_REPOUSSE_MS = 24 * 60 * 60 * 1000; // le butin repousse d'un jour à l'autre
   var BUTIN = {
     piece: { lettre: "ƒ", couleur: "#C09A2E", densite: 3, titre: "Pièce de florin" },
     coffre: { lettre: "V", couleur: "#6B4226", densite: 12, titre: "Coffre de la Guilde" },
@@ -831,12 +833,18 @@ window.Commissions = (function () {
 
   function butinCellule(famille, i, j, ctx) {
     if (!etat.trouvailles || !etat.trouvailles.graine) return null;
-    if (!etat.butin) etat.butin = { ramasses: [] };
+    if (!etat.butin) etat.butin = { ramasses: [], quand: {} };
     var h = hashButin(famille, i, j);
     var cfg = BUTIN[famille];
     if (h % cfg.densite !== 0) return null;
     var cle = famille + ":" + i + "|" + j;
-    if (etat.butin.ramasses.indexOf(cle) !== -1) return null;
+    if (etat.butin.ramasses.indexOf(cle) !== -1) {
+      // Le butin repousse (v0.2.23) : ramassé depuis plus d'un jour, la
+      // cellule est ressemée. Les vieilles sauvegardes n'ont pas d'heure
+      // de cueillette : leurs chemins sont ressemés d'office.
+      var cueillette = etat.butin.quand ? etat.butin.quand[cle] : 0;
+      if (cueillette && Date.now() - cueillette < BUTIN_REPOUSSE_MS) return null;
+    }
     var b = {
       famille: famille,
       cle: cle,
@@ -850,6 +858,76 @@ window.Commissions = (function () {
     else if (famille === "coffre") b.valeur = 25 + ((h >>> 4) % 36);
     else b.type = cfg.types[(h >>> 3) % cfg.types.length];
     return b;
+  }
+
+  // ------------------------------------------------------------------
+  // Le marchand ambulant (v0.2.22) : le colporteur des chemins. Plus
+  // commun que l'échoppe, il s'installe au bord d'une voie accessible
+  // à pied, une cellule de trouvailles sur six, semé de façon
+  // déterministe depuis la graine de l'arpenteur : même cellule, même
+  // marchand, même nom, pour toujours. Il n'est pas consommé : on lui
+  // vend, on repart, il est toujours là.
+  // ------------------------------------------------------------------
+  var MARCHANDS_AMBULANTS = [
+    "Gédéon le colporteur",
+    "Mireille la mercière",
+    "Bastien le roulier",
+    "Ondine la brocanteuse",
+    "Fabron le fripier",
+    "Suzanne la rétameuse",
+    "Colin le rémouleur",
+    "Paquette la filassière"
+  ];
+  var DENSITE_MARCHAND_AMBULANT = 6; // une cellule trouvaille sur six, plus commun que l'échoppe
+
+  function marchandAmbulantCellule(i, j, ctx) {
+    if (!etat.trouvailles || !etat.trouvailles.graine) return null;
+    var h = hashTrouvaille(i * 9 + 5, j * 13 + 7, etat.trouvailles.graine + 424);
+    if (h % DENSITE_MARCHAND_AMBULANT !== 0) return null;
+    var cle = "A:" + i + "|" + j;
+    var lat = (i + 0.1 + ((h >>> 16) % 100) / 125) * TROUVAILLE_DLAT;
+    var lon = (j + 0.1 + ((h >>> 24) % 100) / 125) * TROUVAILLE_DLON;
+    var acc = positionAccostee(lat, lon, cle, ctx);
+    if (acc === false) return null; // aucune voie à pied : le colporteur ne s'y installe pas
+    if (acc) { lon = acc[0]; lat = acc[1]; }
+    return {
+      nom: MARCHANDS_AMBULANTS[(h >>> 6) % MARCHANDS_AMBULANTS.length],
+      lat: lat,
+      lon: lon,
+      cle: cle,
+      accoste: !!acc
+    };
+  }
+
+  // Le colporteur des chemins le plus proche, uniquement accosté sur une
+  // voie : le scan fouille les 25 cellules trouvailles autour de l'arpenteur.
+  function marchandAmbulantProche(lat, lon) {
+    var ci = Math.round(lat / TROUVAILLE_DLAT);
+    var cj = Math.round(lon / TROUVAILLE_DLON);
+    var ctx = contexteAccostage();
+    var meilleur = null;
+    var dMin = Infinity;
+    for (var di = -2; di <= 2; di++) {
+      for (var dj = -2; dj <= 2; dj++) {
+        var m = marchandAmbulantCellule(ci + di, cj + dj, ctx);
+        if (!m || !m.accoste) continue;
+        var d = Core.distanceMetres(lat, lon, m.lat, m.lon);
+        if (d < dMin) { dMin = d; meilleur = m; }
+      }
+    }
+    return meilleur;
+  }
+
+  // À portée de qui vendre ? L'échoppe et l'optique d'abord, le colporteur
+  // ensuite : le premier marchand à portée de voix achète.
+  function marchandProche(lat, lon) {
+    var ech = echoppeProche(lat, lon);
+    if (Core.distanceMetres(lat, lon, ech.lat, ech.lon) <= ECHOPPE_TOLERANCE_M) return "Capucine Rey";
+    var opt = optiqueProche(lat, lon);
+    if (Core.distanceMetres(lat, lon, opt.lat, opt.lon) <= ECHOPPE_TOLERANCE_M) return "Barnabé Rouquin";
+    var amb = marchandAmbulantProche(lat, lon);
+    if (amb && Core.distanceMetres(lat, lon, amb.lat, amb.lon) <= ECHOPPE_TOLERANCE_M) return amb.nom;
+    return null;
   }
 
   // ------------------------------------------------------------------
@@ -899,13 +977,21 @@ window.Commissions = (function () {
     return pris;
   }
 
+  // Cueillette mémoire : l'heure de ramassage décide de la repousse, le butin
+  // non collectionnable revient d'un jour à l'autre.
+  function semerButinRamasse(b) {
+    etat.butin.ramasses.push(b.cle);
+    if (!etat.butin.quand) etat.butin.quand = {};
+    etat.butin.quand[b.cle] = Date.now();
+  }
+
   function ramasserButinCellule(b) {
     if (b.famille === "piece") {
-      etat.butin.ramasses.push(b.cle);
+      semerButinRamasse(b);
       Core.ajouterFlorins(b.valeur);
       Core.statut("Une pièce de florin ! +" + b.valeur + " fl : la Guilde note tout.");
     } else if (b.famille === "coffre") {
-      etat.butin.ramasses.push(b.cle);
+      semerButinRamasse(b);
       Core.ajouterFlorins(b.valeur);
       Core.statut("Un coffre oublié ! +" + b.valeur + " fl dedans, l'encre était libre.");
     } else {
@@ -915,7 +1001,7 @@ window.Commissions = (function () {
         Core.statut("Ton sac est plein (" + typesSac() + "/" + capaciteSac() + " places) : " + b.type.nom + " " + b.type.emoji + " reste au sol. Vends, ou étends ton sac chez Capucine.");
         return false;
       }
-      etat.butin.ramasses.push(b.cle);
+      semerButinRamasse(b);
       etat.inventaire.push({ nom: b.type.nom, emoji: b.type.emoji, valeur: b.type.valeur, quand: Date.now() });
       Core.statut("Curiosité ! " + b.type.nom + " " + b.type.emoji + " rejoint ton sac (la Guilde rachète " + b.type.valeur + " fl).");
     }
@@ -935,15 +1021,16 @@ window.Commissions = (function () {
     }
   }
 
-  // Recherche par paliers : 1,5 km, puis 6, puis 20. Si le registre reste
-  // vide après un palier, la Guilde élargit ses recherches, jusqu'à trouver
-  // de quoi t'occuper même en pleine campagne.
+  // Recherche par paliers : 2 km à portée de pas, puis 6, puis 20. La Guilde
+  // n'élargit QUE si le rayon courant n'a rapporté aucun POI (v0.2.23) :
+  // tant qu'il y a de quoi t'occuper à 2 km, les commissions restent à
+  // portée de marche, même si les trois places ne se remplissent pas.
   function chercherAutour(p, palier, estVille, tour) {
     return overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYONS_RECHERCHE[tour])
       .then(function (pois) {
         var enDernier = tour + 1 >= RAYONS_RECHERCHE.length;
-        composer(pois, palier, estVille, enDernier);
-        if (etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
+        var rapportes = composer(pois, palier, estVille, enDernier);
+        if (rapportes === 0 && etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
           messageGeneration = "La Guilde élargit ses registres : elle fouille à " + (RAYONS_RECHERCHE[tour + 1] / 1000) + " km autour de toi...";
           Core.statut(messageGeneration);
           return chercherAutour(p, palier, estVille, tour + 1);
@@ -996,6 +1083,37 @@ window.Commissions = (function () {
     var typesPresents = {};
     for (var i = 0; i < etat.actives.length; i++) typesPresents[etat.actives[i].type] = true;
 
+    // Un POI ne porte qu'une commission (v0.2.23) : les nouvelles se
+    // répartissent sur des lieux DISTINCTS et fuient ceux que tes
+    // commissions en cours occupent déjà. Fini les deux commissions
+    // pile au même endroit.
+    var pris = {};
+    for (var u = 0; u < etat.actives.length; u++) {
+      var occupee = etat.actives[u];
+      if (occupee.poi) pris[occupee.poi.id] = true;
+      if (occupee.etapes) {
+        for (var oe = 0; oe < occupee.etapes.length; oe++) pris[occupee.etapes[oe].id] = true;
+      }
+    }
+    var totalPois = 0;
+    for (var cat in pools) {
+      if (pools.hasOwnProperty(cat)) totalPois += pools[cat].length;
+    }
+    function libres(liste) {
+      var v = [];
+      for (var li = 0; li < liste.length; li++) {
+        if (!pris[liste[li].id]) v.push(liste[li]);
+      }
+      return v;
+    }
+    function prendre(liste) {
+      var dispo = libres(liste);
+      if (!dispo.length) return null;
+      var p = choisir(dispo);
+      pris[p.id] = true;
+      return p;
+    }
+
     // fresque urbaine : pas de POI (les graffitis ne sont pas dans OSM),
     // elle se joue là où tu trouves un graffiti. Privilégiée en ville.
     var planGraffiti = null;
@@ -1004,45 +1122,51 @@ window.Commissions = (function () {
     var plans = [];
     // repérage
     var catRep = H.REPERAGES[palier].cat;
-    if (!typesPresents.reperage && pools[catRep] && pools[catRep].length) {
-      plans.push({ type: "reperage", poi: choisir(pools[catRep]) });
+    if (!typesPresents.reperage) {
+      var pRep = prendre(pools[catRep] || []);
+      if (pRep) plans.push({ type: "reperage", poi: pRep });
     }
     // croquis
-    var ciblesCroquis = (pools.pointDeVue || []).concat(pools.oeuvre || [], pools.fontaine || []);
-    if (!typesPresents.croquis && ciblesCroquis.length) {
-      plans.push({ type: "croquis", poi: choisir(ciblesCroquis) });
+    if (!typesPresents.croquis) {
+      var pCro = prendre((pools.pointDeVue || []).concat(pools.oeuvre || [], pools.fontaine || []));
+      if (pCro) plans.push({ type: "croquis", poi: pCro });
     }
-    // grimoire
+    // grimoire, message chiffré, carte déchirée : chacune sa table
     var tables = (pools.banc || []).concat(pools.oeuvre || []);
-    if (!typesPresents.grimoire && tables.length) {
-      plans.push({ type: "grimoire", poi: choisir(tables) });
+    if (!typesPresents.grimoire) {
+      var pGri = prendre(tables);
+      if (pGri) plans.push({ type: "grimoire", poi: pGri });
     }
-    // message chiffre
-    if (!typesPresents.messageChiffre && tables.length) {
-      plans.push({ type: "messageChiffre", poi: choisir(tables) });
+    if (!typesPresents.messageChiffre) {
+      var pMes = prendre(tables);
+      if (pMes) plans.push({ type: "messageChiffre", poi: pMes });
     }
-    // carte déchirée
-    if (!typesPresents.carteDechiree && tables.length) {
-      plans.push({ type: "carteDechiree", poi: choisir(tables) });
+    if (!typesPresents.carteDechiree) {
+      var pCar = prendre(tables);
+      if (pCar) plans.push({ type: "carteDechiree", poi: pCar });
     }
     // itinéraire
     var nbEtapes = [2, 3, 3, 4][palier];
-    var fond = (pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || []);
-    if (!typesPresents.itineraire && fond.length >= nbEtapes) {
-      var etapes = [];
-      var base = choisir(fond);
-      etapes.push(base);
-      var reste = fond.filter(function (f) { return f.id !== base.id; });
-      // trier par distance a l'etape precedente pour un itineraire qui se suit
-      while (etapes.length < nbEtapes && reste.length) {
-        reste.sort(function (a, b) {
-          return Core.distanceMetres(etapes[etapes.length - 1].lat, etapes[etapes.length - 1].lon, a.lat, a.lon) -
-                 Core.distanceMetres(etapes[etapes.length - 1].lat, etapes[etapes.length - 1].lon, b.lat, b.lon);
-        });
-        var suivant = reste.shift();
-        etapes.push(suivant);
+    if (!typesPresents.itineraire) {
+      var fond = libres((pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || []));
+      if (fond.length >= nbEtapes) {
+        var etapes = [];
+        var base = choisir(fond);
+        pris[base.id] = true;
+        etapes.push(base);
+        var reste = fond.filter(function (f) { return f.id !== base.id; });
+        // trier par distance a l'etape precedente pour un itineraire qui se suit
+        while (etapes.length < nbEtapes && reste.length) {
+          reste.sort(function (a, b) {
+            return Core.distanceMetres(etapes[etapes.length - 1].lat, etapes[etapes.length - 1].lon, a.lat, a.lon) -
+                   Core.distanceMetres(etapes[etapes.length - 1].lat, etapes[etapes.length - 1].lon, b.lat, b.lon);
+          });
+          var suivant = reste.shift();
+          pris[suivant.id] = true;
+          etapes.push(suivant);
+        }
+        if (etapes.length === nbEtapes) plans.push({ type: "itineraire", etapes: etapes });
       }
-      if (etapes.length === nbEtapes) plans.push({ type: "itineraire", etapes: etapes });
     }
 
     // melanger puis remplir jusqu'a 3 (la fresque urbaine reste en tete : privilegiee en ville)
@@ -1084,9 +1208,15 @@ window.Commissions = (function () {
       messageGeneration = "Tu portes déjà " + NB_MAX_ACTIVES + " commissions : rends-en une pour en chercher d'autres.";
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+    } else if (totalPois > 0) {
+      // des POI existent à portée, mais les commissions en cours les occupent
+      // déjà : inutile d'aller chercher plus loin, rends-en une d'abord
+      messageGeneration = "Les POI proches portent déjà tes commissions en cours : rends-en une pour rouvrir les registres.";
+      Core.statut(messageGeneration);
+      if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     } else if (enDernier === false) {
       // un palier plus large va suivre : pas de message d'échec, la Guilde continue de fouiller
-      return;
+      return 0;
     } else {
       messageGeneration = enDernier
         ? "Aucun POI de la Guilde trouvé autour de toi, même en élargissant la recherche (zone trop sauvage ?). Élargis tes pas, puis réessaie."
@@ -1094,6 +1224,7 @@ window.Commissions = (function () {
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     }
+    return totalPois;
   }
 
   // ------------------------------------------------------------------
@@ -1142,6 +1273,14 @@ window.Commissions = (function () {
         geometry: { type: "Point", coordinates: [opt.lon, opt.lat] },
         properties: { role: "barnabe", lettre: "O", titre: "Optique de Barnabé Rouquin" }
       });
+      var amb = marchandAmbulantProche(pEch[1], pEch[0]);
+      if (amb) {
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [amb.lon, amb.lat] },
+          properties: { role: "ambulant", lettre: "$", titre: amb.nom }
+        });
+      }
     }
     // Les marqueurs ne dévoilent pas de terrain : des points posés sur le papier
     // vierge, c'est tout. Lire le terrain autour d'eux reste le travail des jambes.
@@ -2583,6 +2722,18 @@ window.Commissions = (function () {
     }
     corps.appendChild(optBloc);
 
+    // ----- Colporteur des chemins : le marchand ambulant qui rachète le sac -----
+    var ambBloc = blocDeplie("🎒 Colporteur des chemins", true, "quetes-ambulant");
+    var refAmb = pJ ? marchandAmbulantProche(pJ[1], pJ[0]) : null;
+    if (refAmb && pJ) {
+      var dAmb = Core.distanceMetres(pJ[1], pJ[0], refAmb.lat, refAmb.lon);
+      var dirAmb = cardinal(capVers(pJ[1], pJ[0], refAmb.lat, refAmb.lon));
+      ambBloc.appendChild(texteBloc(refAmb.nom + " tient la voie à " + versChaine(dAmb) + " au " + dirAmb + " de toi : c'est lui, ou une échoppe, qui rachète ton sac, à portée de voix."));
+    } else {
+      ambBloc.appendChild(texteBloc("Aucun colporteur aux alentours : ils errent de cellule en cellule, marche pour en croiser un (ou rends visite à une échoppe)."));
+    }
+    corps.appendChild(ambBloc);
+
     // ----- Fiches de cartographes : la mémoire du métier -----
     var ficheBloc = blocDeplie("📇 Fiches de cartographes (" + etat.fiches.trouvees.length + "/" + FICHES_CARTOGRAPHES.length + ")", false, "quetes-fiches");
     for (var nf = 0; nf < FICHES_CARTOGRAPHES.length; nf++) {
@@ -2669,6 +2820,7 @@ window.Commissions = (function () {
     if (role === "histoire") return { titre: "Rendez-vous de la Guilde", texte: "lettre, dialogue ou mission du chapitre en cours" };
     if (role === "capucine") return { titre: "Échoppe de Capucine Rey", texte: "fournitures de cartographie : entre quand tu es à portée" };
     if (role === "barnabe") return { titre: "Optique de Barnabé Rouquin", texte: "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée" };
+    if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : achète tes objets à portée de voix" };
     // Trouvailles, butin et fiches partagent la source « trouvailles » : pas
     // de role, mais un titre que l'on confronte aux catalogues de la Guilde.
     var nom = p.titre || "";
@@ -2704,6 +2856,7 @@ window.Commissions = (function () {
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
     marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
+    marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : il achète tes trophées et curiosités à portée de voix"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; le halo de vision suit ton regard en vue subjective"));
     marqueurs.appendChild(ligneLegendeCouleur(couleurs.trace || "#1A1408", "Itinéraire de la Guilde", "petits tirets d'encre noire vers la destination tracée, visibles même sur le papier vierge"));
     marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit. Le bouton « 🧭 Regard » allume la vue subjective : la carte tourne dans le sens où tu regardes."));
@@ -2732,7 +2885,7 @@ window.Commissions = (function () {
     butin.appendChild(ligneLegendeTrouvaille("P", "#4A4A54", "Plume de corbeau", "curiosité, la Guilde la rachète 5 fl"));
     butin.appendChild(ligneLegendeTrouvaille("F", "#3A6A7A", "Bille d'argile", "curiosité, la Guilde la rachète 4 fl"));
     butin.appendChild(ligneLegendeTrouvaille("Q", "#8A2A3A", "Grenat brut", "curiosité, la Guilde la rachète 8 fl"));
-    butin.appendChild(texteBloc("Pièces et coffres versent leurs florins sur-le-champ (30 m à l'approche), les curiosités rejoignent le sac pour être revendues. Chaque exemplaire ramassé ne repousse pas dans sa cellule, mais les chemins en cachent d'autres : c'est le gagne-pain de la boutique de Capucine."));
+    butin.appendChild(texteBloc("Pièces et coffres versent leurs florins sur-le-champ (30 m à l'approche), les curiosités rejoignent le sac pour être revendues. Chaque exemplaire ramassé repousse dans sa cellule au bout d'un jour : les chemins se resement d'eux-mêmes, c'est le gagne-pain quotidien de la boutique de Capucine."));
     corps.appendChild(butin);
 
     // Enseignes achetées chez Capucine
@@ -2875,11 +3028,9 @@ window.Commissions = (function () {
         ligne.appendChild(identite);
         var valeur = document.createElement("span");
         valeur.className = "sac-valeur";
-        valeur.textContent = "la Guilde rachète " + objet.valeur + " fl. pièce";
+        valeur.textContent = "un marchand rachète " + objet.valeur + " fl. pièce";
         ligne.appendChild(valeur);
-        ligne.appendChild(boutonBloc("Vendre (+" + objet.valeur + " fl.)", "btn-secondaire", function () {
-          vendreObjet(objet.nom);
-        }));
+        ligne.appendChild(boutonVendre(objet.nom, objet.valeur));
         corps.appendChild(ligne);
       })(groupes[ordre[g]]);
     }
@@ -2904,6 +3055,28 @@ window.Commissions = (function () {
           corps.appendChild(ligne);
         })(etat.tropheesEnAttente[a]);
       }
+    }
+    // Les dragons voyageurs (v0.2.23) : vendre sans marchand à portée
+    var dragonLigne = document.createElement("div");
+    dragonLigne.className = "sac-ligne";
+    var dragonNom = document.createElement("span");
+    dragonNom.className = "sac-objet";
+    dragonNom.textContent = "🐉 Dragon de compagnie";
+    dragonLigne.appendChild(dragonNom);
+    var dragonVal = document.createElement("span");
+    dragonVal.className = "sac-valeur";
+    dragonLigne.appendChild(dragonVal);
+    if (etat.dragon && etat.dragon.compagnie) {
+      dragonVal.textContent = "il porte chaque vente, où que tu sois, sans péage";
+      corps.appendChild(dragonLigne);
+      corps.appendChild(texteBloc("Ton dragon de compagnie s'envole vers la Guilde à chaque vente sans marchand : aucun péage, aucune distance à parcourir."));
+    } else {
+      dragonVal.textContent = "vend de loin sans péage, pour toujours";
+      dragonLigne.appendChild(boutonBloc("Adopter (" + PRIX_DRAGON_COMPAGNIE + " fl.)", "btn-secondaire", function () {
+        acheterDragonCompagnie();
+      }));
+      corps.appendChild(dragonLigne);
+      corps.appendChild(texteBloc("🐉 Sans marchand à portée de voix, la vente part par dragon voyageur loué : le péage du dragon garde 20 % du prix. Un dragon de compagnie (" + PRIX_DRAGON_COMPAGNIE + " fl.) t'en affranchit pour toujours."));
     }
     corps.appendChild(texteBloc("Une place par type d'objet : le ×N regroupé n'en prend qu'une. Chez Capucine Rey, une agrafe ajoute quatre places (" + PRIX_EXTENSION_SAC + " fl), autant de fois que tu veux. Vends le superflu pour faire de la place."));
   }
@@ -2961,10 +3134,15 @@ window.Commissions = (function () {
     }
     corps.appendChild(grille);
 
-    // Les trouvailles possédées restent vendables depuis le coffre
+    // Les trouvailles possédées restent vendables depuis le coffre ;
+    // une trouvaille vendue y reste rachetable, 50 % plus cher (v0.2.23)
     for (var tv = 0; tv < TROUVAILLES.length; tv++) {
       (function (tr) {
         if (etat.trouvailles.ramassees.indexOf(tr.id) === -1) return;
+        var enSac = false;
+        for (var vs = 0; vs < etat.inventaire.length; vs++) {
+          if (etat.inventaire[vs].trouvaille && etat.inventaire[vs].nom === tr.nom) { enSac = true; break; }
+        }
         var ligne = document.createElement("div");
         ligne.className = "sac-ligne";
         var identite = document.createElement("span");
@@ -2973,28 +3151,140 @@ window.Commissions = (function () {
         ligne.appendChild(identite);
         var valeur = document.createElement("span");
         valeur.className = "sac-valeur";
-        valeur.textContent = "pièce unique, la Guilde la paie " + tr.valeur + " fl.";
         ligne.appendChild(valeur);
-        ligne.appendChild(boutonBloc("Vendre (+" + tr.valeur + " fl.)", "btn-secondaire", function () {
-          vendreObjet(tr.nom);
-        }));
+        if (enSac) {
+          valeur.textContent = "pièce unique, la Guilde la paie " + tr.valeur + " fl.";
+          ligne.appendChild(boutonVendre(tr.nom, tr.valeur));
+        } else {
+          var prix = prixRachat(tr);
+          valeur.textContent = "vendue à la Guilde, rachetable " + prix + " fl. (50 % de plus)";
+          ligne.appendChild(boutonBloc("Racheter (" + prix + " fl.)", "btn-secondaire", function () {
+            racheterTrouvaille(tr);
+          }));
+        }
         corps.appendChild(ligne);
       })(TROUVAILLES[tv]);
     }
-    corps.appendChild(texteBloc("Les trouvailles de l'Atlas sont des pièces uniques : vends-la et elle ne repoussera nulle part. Les fiches de cartographes ne se vendent pas : le savoir ne s'achète pas. Les échanges entre arpenteurs attendront le mode en ligne : garde ce qui te plaît."));
+    corps.appendChild(texteBloc("Les trouvailles de l'Atlas sont des pièces uniques : vends-la et elle ne repoussera nulle part, mais la Guilde la garde en mémoire, rachetable 50 % plus cher. Les fiches de cartographes ne se vendent pas : le savoir ne s'achète pas. Les échanges entre arpenteurs attendront le mode en ligne : garde ce qui te plaît."));
   }
 
-  function vendreObjet(nom) {
+  // La vente se tient chez un marchand (v0.2.22) : échoppe de Capucine,
+  // optique de Barnabé ou colporteur des chemins, à portée de voix.
+  // Nul marchand, et la vente passe par les airs (v0.2.23) : un dragon
+  // voyageur LOUÉ l'emporte pour 20 % du prix, un dragon de COMPAGNIE
+  // (1000 fl, une fois) l'emporte gratis pour toujours.
+  var PRIX_DRAGON_COMPAGNIE = 1000;
+  var PEGATE_DRAGON = 0.2; // le péage du dragon voyageur loué, en part du prix
+
+  function acheterDragonCompagnie() {
+    if (etat.dragon && etat.dragon.compagnie) return false;
+    if (Core.data.florins < PRIX_DRAGON_COMPAGNIE) {
+      Core.statut("La dragonnière de la Guilde attend " + PRIX_DRAGON_COMPAGNIE + " fl : ta bourse est trop légère, arpenteur.");
+      return false;
+    }
+    if (!etat.dragon) etat.dragon = { compagnie: false };
+    etat.dragon.compagnie = true;
+    Core.ajouterFlorins(-PRIX_DRAGON_COMPAGNIE);
+    Core.sauver();
+    Core.statut("🐉 Un dragon de compagnie t'adopte : il portera toutes tes ventes, où que tu sois, sans péage.");
+    majInventaire();
+    return true;
+  }
+
+  function vendreObjet(nom, parDragon) {
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position encore inconnue : la vente attend un marchand à portée de voix.");
+      return false;
+    }
+    var acheteur = marchandProche(p[1], p[0]);
+    var air = null; // "compagnie" ou "loue"
+    if (!acheteur) {
+      if (etat.dragon && etat.dragon.compagnie) air = "compagnie";
+      else if (parDragon) air = "loue";
+    }
+    if (!acheteur && !air) {
+      Core.statut("Nul marchand à portée de voix : rapproche-toi d'une échoppe ou d'un colporteur, ou vends de loin par dragon voyageur (−20 % sur le prix).");
+      return false;
+    }
     for (var i = 0; i < etat.inventaire.length; i++) {
       if (etat.inventaire[i].nom === nom) {
         var o = etat.inventaire.splice(i, 1)[0];
-        Core.ajouterFlorins(o.valeur);
-        Core.statut("La Guilde rachète ton " + o.nom + " " + o.emoji + " : +" + o.valeur + " fl.");
+        var prix = o.valeur;
+        if (air === "loue") prix = Math.floor(o.valeur * (1 - PEGATE_DRAGON));
+        Core.ajouterFlorins(prix);
+        if (air === "loue") {
+          Core.statut("Un dragon voyageur loué porte ta vente à la Guilde : ton " + o.nom + " " + o.emoji + ", +" + prix + " fl. (péage du dragon : −20 %).");
+        } else if (air === "compagnie") {
+          Core.statut("Ton dragon de compagnie s'envole vers la Guilde : ton " + o.nom + " " + o.emoji + ", +" + prix + " fl., sans péage.");
+        } else {
+          Core.statut("Vendu à " + acheteur + " : ton " + o.nom + " " + o.emoji + ", +" + prix + " fl.");
+        }
         Core.sauver();
         majInventaire();
-        return;
+        return true;
       }
     }
+    return false;
+  }
+
+  // Le bouton de vente s'adapte à la portée (v0.2.23) : marchand à portée
+  // de voix, dragon de compagnie sans péage, ou dragon voyageur loué dont
+  // le prix affiché compte déjà le péage de 20 %.
+  function boutonVendre(nom, valeur) {
+    var p = Core.position();
+    var pres = p ? marchandProche(p[1], p[0]) : null;
+    if (pres) {
+      return boutonBloc("Vendre (+" + valeur + " fl.)", "btn-secondaire", function () {
+        vendreObjet(nom);
+      });
+    }
+    if (etat.dragon && etat.dragon.compagnie) {
+      return boutonBloc("🐉 Vendre de loin (+" + valeur + " fl.)", "btn-secondaire", function () {
+        vendreObjet(nom);
+      });
+    }
+    var prix = Math.floor(valeur * (1 - PEGATE_DRAGON));
+    return boutonBloc("🐉 Vendre de loin (+" + prix + " fl.)", "btn-secondaire", function () {
+      vendreObjet(nom, true);
+    });
+  }
+
+  // Rachat d'une trouvaille vendue (v0.2.23) : la Guilde la garde en
+  // mémoire, mais la remet en vente 50 % plus cher. La transaction se
+  // tient, comme la vente, chez un marchand à portée de voix.
+  function prixRachat(tr) {
+    return Math.round(tr.valeur * 1.5);
+  }
+
+  function racheterTrouvaille(tr) {
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position encore inconnue : le rachat attend un marchand à portée de voix.");
+      return false;
+    }
+    var acheteur = marchandProche(p[1], p[0]);
+    if (!acheteur) {
+      Core.statut("Nul marchand à portée de voix pour te rendre " + tr.nom + " : rapproche-toi d'une échoppe ou d'un colporteur.");
+      return false;
+    }
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      if (etat.inventaire[i].trouvaille && etat.inventaire[i].nom === tr.nom) {
+        Core.statut(tr.nom + " dort déjà dans ton coffre, arpenteur.");
+        return false;
+      }
+    }
+    var prix = prixRachat(tr);
+    if (Core.data.florins < prix) {
+      Core.statut(acheteur + " hausse les épaules : « " + tr.nom + " revient à " + prix + " fl, ta bourse est trop légère. »");
+      return false;
+    }
+    etat.inventaire.push({ nom: tr.nom, emoji: tr.emoji, valeur: tr.valeur, quand: Date.now(), trouvaille: true });
+    Core.ajouterFlorins(-prix);
+    Core.sauver();
+    Core.statut("Racheté à " + acheteur + " : ton " + tr.nom + " " + tr.emoji + " regagne ton coffre, −" + prix + " fl.");
+    majInventaire();
+    return true;
   }
 
   function ouvrirInventaire() {
@@ -3027,7 +3317,10 @@ window.Commissions = (function () {
         etat.trouvailles = { graine: lu.trouvailles.graine, ramassees: Array.isArray(lu.trouvailles.ramassees) ? lu.trouvailles.ramassees : [] };
       }
       if (lu.butin && Array.isArray(lu.butin.ramasses)) {
-        etat.butin = { ramasses: lu.butin.ramasses };
+        etat.butin = {
+          ramasses: lu.butin.ramasses,
+          quand: (lu.butin.quand && typeof lu.butin.quand === "object") ? lu.butin.quand : {}
+        };
       }
       if (lu.fiches && Array.isArray(lu.fiches.trouvees)) {
         etat.fiches = { trouvees: lu.fiches.trouvees };
@@ -3050,6 +3343,9 @@ window.Commissions = (function () {
           achats: lu.optique.achats,
           boussole: BOUSSOLES_OPTIQUE[lu.optique.boussole] ? lu.optique.boussole : "guilde"
         };
+      }
+      if (lu.dragon && lu.dragon.compagnie) {
+        etat.dragon = { compagnie: true };
       }
     }
     // La graine des trouvailles, propre à cet arpenteur, naît au premier lancement
@@ -3121,6 +3417,10 @@ window.Commissions = (function () {
       trace: function () { return trace; },
       etat: function () { return etat; },
       vendreObjet: vendreObjet,
+      racheterTrouvaille: racheterTrouvaille,
+      acheterDragonCompagnie: acheterDragonCompagnie,
+      boutonVendre: boutonVendre,
+      prixRachat: prixRachat,
       estEnVille: estEnVille,
       trouvailles: function () { return TROUVAILLES; },
       trouvailleCellule: trouvailleCellule,
@@ -3131,6 +3431,7 @@ window.Commissions = (function () {
       ouvrirFicheCartographe: ouvrirFicheCartographe,
       butinCellule: butinCellule,
       ramasserButinCellule: ramasserButinCellule,
+      butinRepousseMs: function () { return BUTIN_REPOUSSE_MS; },
       capaciteSac: capaciteSac,
       typesSac: typesSac,
       sacPeutAccueillir: sacPeutAccueillir,
@@ -3149,6 +3450,9 @@ window.Commissions = (function () {
       boussolesOptique: function () { return BOUSSOLES_OPTIQUE; },
       positionEchoppe: positionEchoppe,
       echoppeProche: echoppeProche,
+      marchandAmbulantCellule: marchandAmbulantCellule,
+      marchandAmbulantProche: marchandAmbulantProche,
+      marchandProche: marchandProche,
       rayonsRecherche: function () { return RAYONS_RECHERCHE; },
       capVers: capVers,
       cardinal: cardinal,
