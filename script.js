@@ -560,6 +560,7 @@
         if (lu.commissions) data.commissions = lu.commissions;
         if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
         if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
+        if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
       }
     } catch (err) {
       statut("Sauvegarde illisible, départ à zéro");
@@ -592,7 +593,8 @@
       guilde: data.guilde,
       commissions: data.commissions,
       triangulation: data.triangulation,
-      primeFeuilles: data.primeFeuilles === true
+      primeFeuilles: data.primeFeuilles === true,
+      capteurCapInverse: data.capteurCapInverse === true
     };
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
     var a = document.createElement("a");
@@ -752,6 +754,7 @@
     if (cap === null || !isFinite(cap)) return;
     capRecu = true;
     cap = ((cap % 360) + 360) % 360;
+    if (data.capteurCapInverse) cap = (cap + 180) % 360; // v0.2.28 : boussole du téléphone lue à l'envers
     cap = lisserCap(cap);
     dernierCap = cap;
     haloRegard(cap);
@@ -813,6 +816,35 @@
       ecouterOrientation();
     }
     statut("Vue subjective : la carte tourne dans le sens où tu regardes.");
+  }
+
+  // ---------- Inversion du capteur (v0.2.28) ----------
+  // Diagnostic : le calcul d'orientation est bon depuis la v0.2.27 (bearing
+  // = cap), mais sur ce téléphone la carte pointe le nord quand on fait
+  // face au sud : la boussole du magnétomètre annonce le cap opposé (capteur
+  // monté à l'envers, ou téléphone tenu haut-parleur vers soi). Aucune
+  // auto-détection : un faux positif réel existe (marcher en pointant le
+  // téléphone derrière soi). L'inversion se choisit donc à la main, par
+  // appui long sur 🧭 Regard, et ne touche QUE les lectures boussole dans
+  // surCap : le cap GPS reste vrai par nature.
+  function inverserCapteur() {
+    data.capteurCapInverse = !data.capteurCapInverse;
+    var inverse = data.capteurCapInverse === true;
+    if (capLisse !== null) {
+      // Le cap lissé se retourne aussitôt : halo et carte suivent sans
+      // attendre la prochaine lecture boussole.
+      capLisse = (capLisse + 180) % 360;
+      dernierCap = capLisse;
+      if (capActif) {
+        haloRegard(capLisse);
+        orienterCarte(capLisse);
+      }
+    }
+    if (inverse) {
+      statut("🧭 Cap du capteur inversé : la boussole de ce téléphone lisait le nord à l'envers.");
+    } else {
+      statut("🧭 Cap du capteur rétabli : la boussole reprend son sens d'origine.");
+    }
   }
 
   // ---------- Triangulation : trois visées, un triangle, son cœur sur la carte ----------
@@ -944,6 +976,7 @@
     if (typeof lu.florins === "number") data.florins = lu.florins;
     data.commissions = lu.commissions || null;
     visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
+    if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
     dernierRang = rangIndex();
     var primeImport = verserPrimeFeuilles(lu); // un parchemin d'avant la prime la touche aussi
     sauver();
@@ -1226,7 +1259,11 @@
       dernierCap: function () { return dernierCap; },
       fixerCap: function (cap) { dernierCap = cap; },
       fixerAltitude: function (alt) { derniereAltitude = alt; },
-      poserVisee: poserVisee
+      poserVisee: poserVisee,
+      surCap: surCap,
+      inverserCapteur: inverserCapteur,
+      capteurCapInverse: function () { return data.capteurCapInverse === true; },
+      capLisse: function () { return capLisse; }
     }
   };
   window.Core = Core;
@@ -1381,7 +1418,37 @@
         statut("Position encore inconnue, active la localisation");
       }
     });
-    $("btn-cap").addEventListener("click", basculerCap);
+    // v0.2.28 : 🧭 Regard garde son clic (vue subjective) et gagne l'appui
+    // long (~600 ms) : retourner le cap d'une boussole qui lit le nord à
+    // l'envers. Garde anti-basculement : l'appui long pose un drapeau pour
+    // que le click qui suit ne bascule pas la vue, et le menu contextuel
+    // (appui long souri) ne s'ouvre jamais.
+    var boutonCap = $("btn-cap");
+    var veilleAppuiLong = null;
+    var appuiLongTire = false;
+    boutonCap.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    boutonCap.addEventListener("pointerdown", function () {
+      veilleAppuiLong = setTimeout(function () {
+        appuiLongTire = true;
+        inverserCapteur();
+      }, 600);
+    });
+    boutonCap.addEventListener("pointerup", function () {
+      if (veilleAppuiLong) { clearTimeout(veilleAppuiLong); veilleAppuiLong = null; }
+    });
+    boutonCap.addEventListener("pointerleave", function () {
+      if (veilleAppuiLong) { clearTimeout(veilleAppuiLong); veilleAppuiLong = null; }
+    });
+    boutonCap.addEventListener("pointercancel", function () {
+      if (veilleAppuiLong) { clearTimeout(veilleAppuiLong); veilleAppuiLong = null; }
+    });
+    boutonCap.addEventListener("click", function () {
+      if (appuiLongTire) {
+        appuiLongTire = false; // l'appui long a déjà agi : ce click ne bascule rien
+        return;
+      }
+      basculerCap();
+    });
     $("btn-visee").addEventListener("click", viser);
     $("btn-export").addEventListener("click", exporter);
     $("btn-import").addEventListener("click", importerSauvegarde);
