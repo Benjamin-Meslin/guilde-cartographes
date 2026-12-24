@@ -230,6 +230,15 @@
           "text-size": 10
         },
         paint: { "text-color": "#F8F2E4" } },
+      // v0.2.33 : les icônes des atlas remplacent les lettres quand le style
+      // en usage en porte et que les images sont posées (garde dans majEnseignes).
+      { id: "enseignes-symboles", type: "symbol", source: "enseignes",
+        layout: {
+          "icon-image": ["get", "icone"],
+          "icon-size": 1.15,
+          "icon-allow-overlap": true,
+          "visibility": "none"
+        } },
 
       // ---------- Brouillard : papier vierge ----------
       { id: "brouillard", type: "fill", source: "brouillard",
@@ -1107,6 +1116,66 @@
     }
   }
 
+  // ---------- Grille des coordonnées (v0.2.33) ----------
+  // Un quadrillage de longitude et latitude dessiné au runtime, sous les
+  // terrains : il épouse le viewport et son pas suit le zoom. L'Atlas
+  // sidéral la porte dans son rendu ; elle s'achète aussi seule chez
+  // Capucine, teintée par le style en usage (RENDU_DEFAUT pour le parchemin).
+  function pasGrille(zoom) {
+    if (zoom >= 14) return 0.01;
+    if (zoom >= 12) return 0.025;
+    if (zoom >= 10) return 0.05;
+    if (zoom >= 8) return 0.1;
+    return 0.5;
+  }
+
+  function donneesGrille() {
+    var features = [];
+    if (!carte || typeof carte.getBounds !== "function" || typeof carte.getZoom !== "function") return features;
+    var bornes = carte.getBounds();
+    if (!bornes || typeof bornes.getWest !== "function") return features;
+    var zoom = carte.getZoom();
+    var pas = pasGrille(typeof zoom === "number" ? zoom : 12);
+    var ouest = Math.floor(bornes.getWest() / pas) * pas;
+    var est = bornes.getEast();
+    var sud = Math.floor(bornes.getSouth() / pas) * pas;
+    var nord = bornes.getNorth();
+    for (var lon = ouest; lon <= est; lon += pas) {
+      features.push({
+        type: "Feature",
+        properties: { axe: "meridien", degre: Number(lon.toFixed(4)) },
+        geometry: { type: "LineString", coordinates: [[lon, sud], [lon, nord]] }
+      });
+    }
+    for (var lat = sud; lat <= nord; lat += pas) {
+      features.push({
+        type: "Feature",
+        properties: { axe: "parallele", degre: Number(lat.toFixed(4)) },
+        geometry: { type: "LineString", coordinates: [[ouest, lat], [est, lat]] }
+      });
+    }
+    return features;
+  }
+
+  function majGrille(actif) {
+    if (!carte) return;
+    if (actif && !carte.getSource("grille-src")) {
+      carte.addSource("grille-src", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    }
+    if (actif && !carte.getLayer("grille")) {
+      carte.addLayer({
+        id: "grille", type: "line", source: "grille-src",
+        paint: { "line-color": "rgba(46,38,24,0.28)", "line-width": 0.7, "line-dasharray": [4, 3] }
+      }, "foret");
+    }
+    if (carte.getLayer("grille")) {
+      carte.setLayoutProperty("grille", "visibility", actif ? "visible" : "none");
+      if (actif && carte.getSource("grille-src")) {
+        carte.getSource("grille-src").setData({ type: "FeatureCollection", features: donneesGrille() });
+      }
+    }
+  }
+
   // ---------- Polices de caractère achetables (glyphes OpenFreeMap : Noto Sans) ----------
   var POLICES_CARTE = {
     regular: "Noto Sans Regular",
@@ -1154,6 +1223,8 @@
     if (!carte) return;
     var actives = dernierHabillage.enseignes || [];
     var features = [];
+    var styleIcones = dernierHabillage.style;
+    var iconesActives = !!(dernierHabillage.icones && ICONES_STYLES[styleIcones]);
     for (var i = 0; i < actives.length; i++) {
       var cfg = ENSEIGNES_POI[actives[i]];
       if (!cfg) continue;
@@ -1180,7 +1251,11 @@
         features.push({
           type: "Feature",
           geometry: { type: "Point", coordinates: [Number(lon.toFixed(4)), Number(lat.toFixed(4))] },
-          properties: { couleur: cfg.couleur, lettre: cfg.lettres[dernierHabillage.style] || cfg.lettres.parchemin }
+          properties: {
+            couleur: cfg.couleur,
+            lettre: cfg.lettres[dernierHabillage.style] || cfg.lettres.parchemin,
+            icone: iconesActives ? nomIconeEnseigne(styleIcones, actives[i]) : ""
+          }
         });
       }
     }
@@ -1194,6 +1269,16 @@
       uniques.push(features[f]);
     }
     if (carte.getSource("enseignes")) carte.getSource("enseignes").setData({ type: "FeatureCollection", features: uniques });
+    // v0.2.33 : les icônes de l'atlas en usage remplacent les lettres dès que
+    // leurs images sont posées ; sinon (pas d'icônes, canvas absent, image
+    // manquante) les lettres de la Guilde gardent la pastille.
+    var iconesPoses = iconesActives ? poserIconesEnseignes(styleIcones) : false;
+    if (carte.getLayer("enseignes-lettres")) {
+      carte.setLayoutProperty("enseignes-lettres", "visibility", iconesPoses ? "none" : "visible");
+    }
+    if (carte.getLayer("enseignes-symboles")) {
+      carte.setLayoutProperty("enseignes-symboles", "visibility", iconesPoses ? "visible" : "none");
+    }
   }
 
   // ---------- Refonte des styles (v0.2.32) ----------
@@ -1209,13 +1294,14 @@
     "chemins": { "line-dasharray": [2, 1.5] },
     "rails": { "line-dasharray": [3, 2] },
     "frontieres": { "line-dasharray": [2, 2] },
-    "noms-lieux": { "text-letter-spacing": 0.05, "text-halo-width": 1.2 },
+    "noms-lieux": { "text-letter-spacing": 0.05, "text-halo-width": 1.2, "text-transform": "none", "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 12, 14] },
     "foret": { "fill-opacity": 0.55 },
     "eau": { "fill-outline-color": "rgba(0,0,0,0)" },
     "ombrage": { "hillshade-shadow-color": "#6B5C44", "hillshade-highlight-color": "#FFFDF4", "hillshade-accent-color": "#8A7A5B" },
-    "contour-lines": { "line-color": "rgba(46,38,24,0.45)" }
+    "contour-lines": { "line-color": "rgba(46,38,24,0.45)" },
+    "grille": { "line-color": "rgba(46,38,24,0.28)" }
   };
-  var RENDU_PROPRIETES_LAYOUT = { "text-letter-spacing": true };
+  var RENDU_PROPRIETES_LAYOUT = { "text-letter-spacing": true, "text-transform": true, "text-size": true };
 
   function majRenduStyle(rendu) {
     if (!carte) return;
@@ -1229,6 +1315,141 @@
         else carte.setPaintProperty(calque, prop, props[prop]);
       }
     }
+  }
+
+  // ---------- Icônes des atlas (v0.2.33) ----------
+  // Chaque atlas porte ses propres pictogrammes d'enseignes : les glyphes
+  // Noto Sans n'ont pas d'emoji, les icônes se dessinent donc au runtime
+  // sur un canvas (une image par famille et par style, posée via addImage).
+  // Sans canvas disponible (harnais, vieux navigateur), les lettres de la
+  // Guilde restent l'affichage : rien ne casse, le calque garde none.
+  var ICONES_STYLES = {
+    fantasy: { trait: "#4A2A6A", fond: "#F2E8F8", epaisseur: 3, forme: "rond" },
+    sf: { trait: "#1A2430", fond: "#DEE9F2", epaisseur: 1.6, forme: "carre" },
+    urbain: { trait: "#222222", fond: "#F0F0EA", epaisseur: 2.2, forme: "carre" },
+    militaire: { trait: "#2A2E18", fond: "#E8E4D0", epaisseur: 3.4, forme: "carre" },
+    western: { trait: "#3A2A18", fond: "#F0E4C8", epaisseur: 2.8, forme: "rond" },
+    nature: { trait: "#1F3A24", fond: "#EAF0E2", epaisseur: 2.2, forme: "rond" }
+  };
+
+  function nomIconeEnseigne(style, famille) {
+    return "ic-" + style + "-" + famille;
+  }
+
+  // Le pictogramme de chaque famille : des traits simples, lisibles à 40 px,
+  // dessinés dans l'esprit du style (fond pastille, trait, épaisseur).
+  function dessinerPicto(ctx, famille, cfg, taille) {
+    var t = taille, c = t / 2, m = cfg.epaisseur;
+    ctx.lineWidth = m;
+    ctx.strokeStyle = cfg.trait;
+    ctx.fillStyle = cfg.trait;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    // Pastille de fond : ronde ou carrée selon la signature du style
+    ctx.beginPath();
+    if (cfg.forme === "carre") {
+      var r = 3;
+      ctx.moveTo(r, 1); ctx.lineTo(t - r - 1, 1); ctx.quadraticCurveTo(t - 1, 1, t - 1, r);
+      ctx.lineTo(t - 1, t - r - 1); ctx.quadraticCurveTo(t - 1, t - 1, t - r - 1, t - 1);
+      ctx.lineTo(r, t - 1); ctx.quadraticCurveTo(1, t - 1, 1, t - r - 1);
+      ctx.lineTo(1, r); ctx.quadraticCurveTo(1, 1, r, 1);
+    } else {
+      ctx.arc(c, c, c - 1.5, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = cfg.fond;
+    ctx.fill();
+    ctx.strokeStyle = cfg.trait;
+    ctx.stroke();
+    // Le motif, au trait de l'atlas
+    ctx.beginPath();
+    if (famille === "cimetieres") {
+      ctx.moveTo(c, t * 0.25); ctx.lineTo(c, t * 0.75);
+      ctx.moveTo(t * 0.28, t * 0.4); ctx.lineTo(t * 0.72, t * 0.4);
+    } else if (famille === "villes") {
+      ctx.moveTo(c, t * 0.22); ctx.lineTo(c, t * 0.78);
+      ctx.moveTo(t * 0.22, c); ctx.lineTo(t * 0.78, c);
+      ctx.moveTo(t * 0.32, t * 0.32); ctx.lineTo(t * 0.68, t * 0.68);
+      ctx.moveTo(t * 0.68, t * 0.32); ctx.lineTo(t * 0.32, t * 0.68);
+    } else if (famille === "bars") {
+      ctx.moveTo(t * 0.28, t * 0.35); ctx.lineTo(t * 0.6, t * 0.35);
+      ctx.lineTo(t * 0.6, t * 0.68); ctx.lineTo(t * 0.28, t * 0.68); ctx.closePath();
+      ctx.moveTo(t * 0.6, t * 0.44); ctx.arc(t * 0.6, t * 0.51, t * 0.12, -Math.PI / 2, Math.PI / 2);
+    } else if (famille === "commerces") {
+      ctx.moveTo(t * 0.3, t * 0.42); ctx.lineTo(t * 0.7, t * 0.42);
+      ctx.lineTo(t * 0.64, t * 0.72); ctx.lineTo(t * 0.36, t * 0.72); ctx.closePath();
+      ctx.moveTo(t * 0.4, t * 0.42); ctx.quadraticCurveTo(c, t * 0.24, t * 0.6, t * 0.42);
+    } else if (famille === "cultes") {
+      ctx.moveTo(t * 0.3, t * 0.6); ctx.quadraticCurveTo(c, t * 0.26, t * 0.7, t * 0.6);
+      ctx.lineTo(t * 0.3, t * 0.6);
+      ctx.moveTo(t * 0.34, t * 0.68); ctx.lineTo(t * 0.66, t * 0.68);
+    } else if (famille === "sante") {
+      ctx.moveTo(c, t * 0.26); ctx.lineTo(c, t * 0.74);
+      ctx.moveTo(t * 0.26, c); ctx.lineTo(t * 0.74, c);
+    } else if (famille === "auberges") {
+      ctx.moveTo(t * 0.24, t * 0.56); ctx.lineTo(t * 0.76, t * 0.56);
+      ctx.lineTo(t * 0.76, t * 0.74); ctx.lineTo(t * 0.24, t * 0.74); ctx.closePath();
+      ctx.moveTo(t * 0.24, t * 0.56); ctx.lineTo(t * 0.24, t * 0.36);
+      ctx.moveTo(t * 0.36, t * 0.48); ctx.lineTo(t * 0.48, t * 0.48);
+    } else if (famille === "chateaux") {
+      ctx.moveTo(t * 0.32, t * 0.72); ctx.lineTo(t * 0.32, t * 0.32);
+      ctx.lineTo(t * 0.38, t * 0.32); ctx.lineTo(t * 0.38, t * 0.38); ctx.lineTo(t * 0.44, t * 0.38);
+      ctx.lineTo(t * 0.44, t * 0.32); ctx.lineTo(t * 0.56, t * 0.32); ctx.lineTo(t * 0.56, t * 0.38);
+      ctx.lineTo(t * 0.62, t * 0.38); ctx.lineTo(t * 0.62, t * 0.32); ctx.lineTo(t * 0.68, t * 0.32);
+      ctx.lineTo(t * 0.68, t * 0.72); ctx.closePath();
+    } else if (famille === "savoirs") {
+      ctx.moveTo(c, t * 0.4); ctx.quadraticCurveTo(t * 0.36, t * 0.3, t * 0.26, t * 0.36);
+      ctx.lineTo(t * 0.26, t * 0.66); ctx.quadraticCurveTo(t * 0.36, t * 0.6, c, t * 0.68);
+      ctx.quadraticCurveTo(t * 0.64, t * 0.6, t * 0.74, t * 0.66);
+      ctx.lineTo(t * 0.74, t * 0.36); ctx.quadraticCurveTo(t * 0.64, t * 0.3, c, t * 0.4);
+    } else if (famille === "mairies") {
+      ctx.moveTo(t * 0.38, t * 0.26); ctx.lineTo(t * 0.38, t * 0.74);
+      ctx.moveTo(t * 0.38, t * 0.28); ctx.lineTo(t * 0.68, t * 0.36);
+      ctx.lineTo(t * 0.38, t * 0.46);
+    } else if (famille === "gardes") {
+      ctx.moveTo(t * 0.3, t * 0.3); ctx.lineTo(t * 0.7, t * 0.3);
+      ctx.lineTo(t * 0.7, t * 0.55); ctx.quadraticCurveTo(t * 0.7, t * 0.68, c, t * 0.76);
+      ctx.quadraticCurveTo(t * 0.3, t * 0.68, t * 0.3, t * 0.55); ctx.closePath();
+    } else if (famille === "banques") {
+      ctx.arc(c, c, t * 0.24, 0, Math.PI * 2);
+      ctx.moveTo(t * 0.42, t * 0.58); ctx.lineTo(t * 0.58, t * 0.42);
+    } else if (famille === "sommets") {
+      ctx.moveTo(t * 0.28, t * 0.7); ctx.lineTo(c, t * 0.28); ctx.lineTo(t * 0.72, t * 0.7); ctx.closePath();
+      ctx.fill();
+      return;
+    } else {
+      ctx.moveTo(c, t * 0.3); ctx.lineTo(c, t * 0.7);
+    }
+    ctx.stroke();
+  }
+
+  // Pose les icônes du style sur la carte : une image par famille. Renvoie
+  // true si toutes les images sont disponibles (le calque symboles peut
+  // alors remplacer les lettres), false sinon (les lettres restent).
+  function poserIconesEnseignes(style) {
+    if (!carte || !ICONES_STYLES[style]) return false;
+    var cfg = ICONES_STYLES[style];
+    var familles = dernierHabillage.enseignes || [];
+    for (var i = 0; i < familles.length; i++) {
+      var nom = nomIconeEnseigne(style, familles[i]);
+      if (typeof carte.hasImage === "function" && carte.hasImage(nom)) continue;
+      var posee = false;
+      try {
+        var cv = document.createElement("canvas");
+        if (typeof cv.getContext !== "function") return false;
+        var taille = 40;
+        cv.width = taille; cv.height = taille;
+        var ctx = cv.getContext("2d");
+        if (!ctx || typeof ctx.getImageData !== "function") return false;
+        dessinerPicto(ctx, familles[i], cfg, taille);
+        if (typeof carte.addImage !== "function") return false;
+        carte.addImage(nom, { width: taille, height: taille, data: ctx.getImageData(0, 0, taille, taille).data });
+        posee = true;
+      } catch (e) {
+        posee = false;
+      }
+      if (!posee) return false;
+    }
+    return true;
   }
 
   function appliquerHabillage(desc) {
@@ -1256,6 +1477,7 @@
     }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));
+    majGrille(!!(desc && desc.grille));
     majToponymes((desc && desc.toponymes) || []);
     majPolice((desc && desc.police) || "regular");
     // v0.2.32 : la refonte du style (tirets, halos, espacements, eau,
@@ -1265,7 +1487,8 @@
       enseignes: (desc && desc.enseignes) || [],
       style: (desc && desc.style) || "parchemin",
       toponymes: (desc && desc.toponymes) || [],
-      police: (desc && desc.police) || "regular"
+      police: (desc && desc.police) || "regular",
+      icones: !!(desc && desc.icones)
     };
     majEnseignes();
   }
@@ -1322,7 +1545,7 @@
   var CALQUES_INFOBULLE = [
     "marqueurs-commission", "marqueurs-commission-texte",
     "trouvailles-points", "trouvailles-lettres",
-    "enseignes-points", "enseignes-lettres"
+    "enseignes-points", "enseignes-lettres", "enseignes-symboles"
   ];
 
   function echapperHtml(s) {
@@ -1437,6 +1660,8 @@
     carte.on("moveend", function () {
       majBrouillard();
       majEnseignes();
+      // v0.2.33 : la grille des coordonnées épouse le viewport au glisser
+      if (carte.getLayer("grille")) majGrille(true);
       if (moduleCommissionsInit && window.Commissions) window.Commissions.surMoveend();
     });
     carte.on("load", function () {

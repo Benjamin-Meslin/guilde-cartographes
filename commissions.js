@@ -53,8 +53,8 @@ window.Commissions = (function () {
     butin: { ramasses: [], quand: {} },
     fiches: { trouvees: [] },
     ajustements: {},
-    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, enseignes: [], toponymes: [], police: "regular" },
-    optique: { achats: [], boussole: "guilde" },
+    boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, grille: false, enseignes: [], toponymes: [], police: "regular" },
+    optique: { achats: [], boussole: "guilde", rosePosee: false },
     dragon: { compagnie: false },
     // La galette de route double les XP de la prochaine mission rendue (une fois).
     bonusXp: 0,
@@ -2341,7 +2341,7 @@ window.Commissions = (function () {
         "chemins": { "line-dasharray": [1.5, 2.2] },
         "rails": { "line-dasharray": [2.5, 2.5] },
         "frontieres": { "line-dasharray": [4, 1.5] },
-        "noms-lieux": { "text-letter-spacing": 0.14, "text-halo-width": 1.6 },
+        "noms-lieux": { "text-letter-spacing": 0.14, "text-halo-width": 1.6, "text-transform": "none", "text-size": 13 },
         "foret": { "fill-opacity": 0.7 },
         "eau": { "fill-outline-color": "#4A5F9E" },
         "ombrage": { "hillshade-shadow-color": "#5C4468", "hillshade-highlight-color": "#FFF4F8", "hillshade-accent-color": "#8A6A9A" },
@@ -2350,26 +2350,32 @@ window.Commissions = (function () {
       palette: { papier: "#F2E8F8", papierVierge: "#EDE0F0", viergeTrait: "#D8C6E0", encre: "#2A1F3D",
         foret: "#6B8F6B", herbe: "#9CC08A", parc: "#90B080", ferme: "#E8D8A8", residentiel: "#E4D8EC",
         eau: "#6F8FC9", route: "#B08AC9", chemin: "#A892B8", routeMajeure: "#7A5A9A", autoroute: "#5A3A78",
-        rail: "#8A7A9A", batiment: "#DCC8E8", accent: "#7A3078", trace: "#1A0F24" }
+        rail: "#8A7A9A", batiment: "#DCC8E8", accent: "#7A3078", trace: "#1A0F24" },
+      // v0.2.33 : l'atlas porte ses pictogrammes d'enseignes (l'identité du
+      // style : posés dès qu'il est en usage, sans achat séparé).
+      icones: true
     },
     sf: {
       nom: "Atlas sidéral", prix: 500,
-      // v0.2.32 : pointillés fins comme des circuits, lettres espacées,
-      // forêts discrètes, eaux bordées de nuit, courbes et ombrage froids.
+      // v0.2.32/33 : pointillés fins comme des circuits, lettres espacées
+      // en capitales, forêts discrètes, eaux bordées de nuit, courbes et
+      // ombrage froids ; l'Atlas sidéral porte aussi sa grille de coordonnées.
       rendu: {
         "chemins": { "line-dasharray": [1, 1.2] },
         "rails": { "line-dasharray": [1.5, 1.5] },
         "frontieres": { "line-dasharray": [1, 2] },
-        "noms-lieux": { "text-letter-spacing": 0.18, "text-halo-width": 1.4 },
+        "noms-lieux": { "text-letter-spacing": 0.18, "text-halo-width": 1.4, "text-transform": "uppercase", "text-size": 11.5 },
         "foret": { "fill-opacity": 0.4 },
         "eau": { "fill-outline-color": "#22354E" },
         "ombrage": { "hillshade-shadow-color": "#1A2430", "hillshade-highlight-color": "#DEE9F2", "hillshade-accent-color": "#4A6A8A" },
-        "contour-lines": { "line-color": "rgba(26,36,48,0.5)" }
+        "contour-lines": { "line-color": "rgba(26,36,48,0.5)" },
+        "grille": { "line-color": "rgba(26,36,48,0.4)" }
       },
       palette: { papier: "#E8ECF2", papierVierge: "#DEE4EC", viergeTrait: "#C0C8D4", encre: "#1A2430",
         foret: "#4A6A5A", herbe: "#7A9A8A", parc: "#708E78", ferme: "#C8CCA8", residentiel: "#D4DCE4",
         eau: "#3A5A8C", route: "#7A8AA0", chemin: "#6A7A90", routeMajeure: "#4A5A74", autoroute: "#2A3A54",
-        rail: "#6A7484", batiment: "#C8D0DC", accent: "#2A6A9A", trace: "#0A0E14" }
+        rail: "#6A7484", batiment: "#C8D0DC", accent: "#2A6A9A", trace: "#0A0E14" },
+      icones: true
     },
     urbain: {
       nom: "Atlas des villes", prix: 400,
@@ -2379,7 +2385,7 @@ window.Commissions = (function () {
         "chemins": { "line-dasharray": [1, 0] },
         "rails": { "line-dasharray": [2.5, 1] },
         "frontieres": { "line-dasharray": [3, 0.5] },
-        "noms-lieux": { "text-letter-spacing": 0.02, "text-halo-width": 0.8 },
+        "noms-lieux": { "text-letter-spacing": 0.02, "text-halo-width": 0.8, "text-transform": "none", "text-size": 11 },
         "foret": { "fill-opacity": 0.5 },
         "eau": { "fill-outline-color": "#2E4A5E" },
         "ombrage": { "hillshade-shadow-color": "#3A3A3A", "hillshade-highlight-color": "#F2F2F0", "hillshade-accent-color": "#707070" },
@@ -2388,7 +2394,8 @@ window.Commissions = (function () {
       palette: { papier: "#F0F0EA", papierVierge: "#E6E6E0", viergeTrait: "#C8C8C0", encre: "#222222",
         foret: "#7A9A6A", herbe: "#A0B888", parc: "#98B078", ferme: "#E0D8B0", residentiel: "#E8E8E2",
         eau: "#5A8AA8", route: "#909090", chemin: "#808080", routeMajeure: "#5A5A5A", autoroute: "#3A3A3A",
-        rail: "#707070", batiment: "#D8D8D2", accent: "#C0502A", trace: "#111111" }
+        rail: "#707070", batiment: "#D8D8D2", accent: "#C0502A", trace: "#111111" },
+      icones: true
     },
     militaire: {
       nom: "Atlas de campagne", prix: 450,
@@ -2398,7 +2405,7 @@ window.Commissions = (function () {
         "chemins": { "line-dasharray": [3, 1] },
         "rails": { "line-dasharray": [3.5, 1.5] },
         "frontieres": { "line-dasharray": [5, 2] },
-        "noms-lieux": { "text-letter-spacing": 0.08, "text-halo-width": 1 },
+        "noms-lieux": { "text-letter-spacing": 0.08, "text-halo-width": 1, "text-transform": "uppercase", "text-size": 11.5 },
         "foret": { "fill-opacity": 0.62 },
         "eau": { "fill-outline-color": "#384E5C" },
         "ombrage": { "hillshade-shadow-color": "#4A4428", "hillshade-highlight-color": "#F2EED8", "hillshade-accent-color": "#7A7458" },
@@ -2407,7 +2414,8 @@ window.Commissions = (function () {
       palette: { papier: "#E8E4D0", papierVierge: "#DED8C0", viergeTrait: "#C0B898", encre: "#2A2E18",
         foret: "#5A6E3A", herbe: "#8A9A50", parc: "#7E8E48", ferme: "#D0C080", residentiel: "#D8D4BE",
         eau: "#6A88A0", route: "#9A8A50", chemin: "#8A7A48", routeMajeure: "#6A5E38", autoroute: "#4A4428",
-        rail: "#7A7458", batiment: "#C8C0A0", accent: "#7A2820", trace: "#14140A" }
+        rail: "#7A7458", batiment: "#C8C0A0", accent: "#7A2820", trace: "#14140A" },
+      icones: true
     },
     western: {
       nom: "Atlas des pionniers", prix: 450,
@@ -2417,7 +2425,7 @@ window.Commissions = (function () {
         "chemins": { "line-dasharray": [4, 2] },
         "rails": { "line-dasharray": [4, 1.5] },
         "frontieres": { "line-dasharray": [3.5, 3] },
-        "noms-lieux": { "text-letter-spacing": 0.02, "text-halo-width": 1.8 },
+        "noms-lieux": { "text-letter-spacing": 0.02, "text-halo-width": 1.8, "text-transform": "none", "text-size": 13 },
         "foret": { "fill-opacity": 0.5 },
         "eau": { "fill-outline-color": "#3A5A64" },
         "ombrage": { "hillshade-shadow-color": "#6A4E30", "hillshade-highlight-color": "#FFF6E2", "hillshade-accent-color": "#A07848" },
@@ -2426,7 +2434,8 @@ window.Commissions = (function () {
       palette: { papier: "#F0E4C8", papierVierge: "#E6D8B4", viergeTrait: "#C8B48C", encre: "#3A2A18",
         foret: "#8A8A4A", herbe: "#D8B878", parc: "#CCB070", ferme: "#E8CC88", residentiel: "#EADDC0",
         eau: "#6A9AA8", route: "#B07838", chemin: "#A06830", routeMajeure: "#8A5420", autoroute: "#6A3E14",
-        rail: "#8A6A48", batiment: "#DCC49A", accent: "#B03A20", trace: "#2A1A0A" }
+        rail: "#8A6A48", batiment: "#DCC49A", accent: "#B03A20", trace: "#2A1A0A" },
+      icones: true
     },
     nature: {
       nom: "Atlas des forêts", prix: 450,
@@ -2436,7 +2445,7 @@ window.Commissions = (function () {
         "chemins": { "line-dasharray": [1.2, 1.8] },
         "rails": { "line-dasharray": [2, 2.5] },
         "frontieres": { "line-dasharray": [1, 2.5] },
-        "noms-lieux": { "text-letter-spacing": 0.1, "text-halo-width": 1.5 },
+        "noms-lieux": { "text-letter-spacing": 0.1, "text-halo-width": 1.5, "text-transform": "none", "text-size": 12 },
         "foret": { "fill-opacity": 0.78 },
         "eau": { "fill-outline-color": "#1F5A5A" },
         "ombrage": { "hillshade-shadow-color": "#2E4A32", "hillshade-highlight-color": "#F2FAEE", "hillshade-accent-color": "#6FA85A" },
@@ -2445,7 +2454,8 @@ window.Commissions = (function () {
       palette: { papier: "#EAF0E2", papierVierge: "#DFE8D4", viergeTrait: "#BFCFB0", encre: "#1F3A24",
         foret: "#3E7A46", herbe: "#8FBF6A", parc: "#6FA85A", ferme: "#D4D488", residentiel: "#DCE8CE",
         eau: "#3A8A8A", route: "#9A8A50", chemin: "#8A7A44", routeMajeure: "#7A6634", autoroute: "#5A4A24",
-        rail: "#7A7A5A", batiment: "#C8D4B0", accent: "#2A7A4A", trace: "#12240E" }
+        rail: "#7A7A5A", batiment: "#C8D4B0", accent: "#2A7A4A", trace: "#12240E" },
+      icones: true
     }
   };
 
@@ -2513,8 +2523,16 @@ window.Commissions = (function () {
 
   var TERRAIN_BOUTIQUE = [
     { id: "topo", nom: "Lignes topographiques", prix: 150, note: "courbes de niveau sur ta carte" },
-    { id: "ombrage", nom: "Ombrage du relief", prix: 180, note: "le relief se dessine en creux et en lumière" }
+    { id: "ombrage", nom: "Ombrage du relief", prix: 180, note: "le relief se dessine en creux et en lumière" },
+    // v0.2.33 : la grille des coordonnées se vend comme le terrain. Elle naît
+    // de l'Atlas sidéral, qui la pose quand il est en usage ; l'achat seul la
+    // teinte au style en usage, parchemin compris.
+    { id: "grille", nom: "Grille des coordonnées", prix: 140, note: "un quadrillage de longitude et latitude épouse ta carte" }
   ];
+
+  // v0.2.33 : correspondance article de terrain -> calque du rendu, pour
+  // dire à l'échoppe quels atlas le posent quand ils sont en usage.
+  var CORRESP_TERRAIN = { topo: "contour-lines", ombrage: "ombrage", grille: "grille" };
 
   var TOPONYMES_BOUTIQUE = [
     { id: "rues", nom: "Noms des rues", prix: 120, note: "chaque voie cartographiée porte son nom le long de son tracé" },
@@ -2561,16 +2579,22 @@ window.Commissions = (function () {
         if (COULEURS_CARTO[c].id === etat.boutique.couleurs[i]) couleurs.push(COULEURS_CARTO[c]);
       }
     }
+    var renduStyle = st.rendu || null;
+    // v0.2.33 : le terrain que l'atlas en usage porte dans son rendu se pose
+    // avec lui (sans achat séparé) ; l'achat seul l'affiche sur n'importe
+    // quel style, teinté par le style en usage (RENDU_DEFAUT au parchemin).
     return {
       palette: st.palette,
       couleurs: couleurs,
-      topo: !!etat.boutique.topo,
-      ombrage: !!etat.boutique.ombrage,
+      topo: !!etat.boutique.topo || !!(renduStyle && renduStyle["contour-lines"]),
+      ombrage: !!etat.boutique.ombrage || !!(renduStyle && renduStyle["ombrage"]),
+      grille: !!etat.boutique.grille || !!(renduStyle && renduStyle["grille"]),
       enseignes: (etat.boutique.enseignes || []).slice(),
       toponymes: (etat.boutique.toponymes || []).slice(),
       police: etat.boutique.police || "regular",
       style: etat.boutique.style,
-      rendu: st.rendu || null
+      rendu: st.rendu || null,
+      icones: !!etat.boutique.icones && st.icones === true
     };
   }
 
@@ -2578,6 +2602,8 @@ window.Commissions = (function () {
     if (Core && typeof Core.appliquerHabillage === "function") {
       Core.appliquerHabillage(descripteurBoutique());
     }
+    // v0.2.33 : la rose gravée, si posée, se re-teinte au style en usage
+    appliquerRoseCarte();
   }
 
   function acheterArticle(idArticle) {
@@ -2667,7 +2693,11 @@ window.Commissions = (function () {
     etat.boutique.achats.push(idArticle);
     if (famille === "couleur") etat.boutique.couleurs.push(idArticle);
     if (famille === "terrain") etat.boutique[idArticle] = true;
-    if (famille === "style") etat.boutique.style = idArticle;
+    if (famille === "style") {
+      etat.boutique.style = idArticle;
+      // v0.2.33 : les pictogrammes de l'atlas acheté s'intègrent d'eux-mêmes
+      if (STYLES_CARTO[idArticle].icones) etat.boutique.icones = true;
+    }
     if (famille === "enseigne") etat.boutique.enseignes.push(idArticle);
     if (famille === "toponyme") etat.boutique.toponymes.push(idArticle);
     if (famille === "police") etat.boutique.police = idArticle;
@@ -2739,6 +2769,23 @@ window.Commissions = (function () {
     Core.statut("Police en usage : " + art.nom + ".");
   }
 
+  // v0.2.33 : les pictogrammes des atlas, sous-élément intégré au composer,
+  // se replient et se déplient à volonté : posés, ils suivent le style en
+  // usage (chaque atlas y met sa signature) ; repliés, les lettres de la
+  // Guilde reprennent la pastille.
+  function basculerIcones() {
+    var st = STYLES_CARTO[etat.boutique.style] || STYLES_CARTO.parchemin;
+    if (st.icones !== true) return false;
+    etat.boutique.icones = !etat.boutique.icones;
+    Core.sauver();
+    appliquerBoutiqueCarte();
+    majComposer();
+    Core.statut(etat.boutique.icones
+      ? "Icônes dépliées : les symboles du style en usage remplacent les lettres des enseignes."
+      : "Icônes repliées : les lettres de la Guilde reprennent la pastille.");
+    return true;
+  }
+
   // ------------------------------------------------------------------
   // Optique de Barnabé Rouquin : instruments de triangulation, jumelles,
   // longues-vues et boussoles de collection.
@@ -2746,7 +2793,11 @@ window.Commissions = (function () {
   var OUTILS_OPTIQUE = [
     { id: "triangulation", nom: "Instrument de triangulation", prix: 250, note: "l'art des trois visées rejoint ta panoplie : le bouton 🔭 Visée s'éveille" },
     { id: "jumelles", nom: "Jumelles de marine", prix: 180, note: "chaque visée porte 400 m plus loin ; depuis une hauteur, l'altitude pèse une fois et demie" },
-    { id: "longuevue", nom: "Longue-vue de belvédère", prix: 450, note: "chaque visée porte 1 000 m plus loin ; depuis une hauteur, l'altitude pèse double" }
+    { id: "longuevue", nom: "Longue-vue de belvédère", prix: 450, note: "chaque visée porte 1 000 m plus loin ; depuis une hauteur, l'altitude pèse double" },
+    // v0.2.33 : la rose des vents, ornement de navigation. Comme les
+    // boussoles, elle se vend chez Barnabé : posée sur la carte, elle se
+    // grave aux couleurs du style en usage.
+    { id: "rose", nom: "Rose des vents gravée", prix: 120, note: "une rose N-S-E-O se pose sur ta carte, gravée aux couleurs du style en usage" }
   ];
 
   var BOUSSOLES_OPTIQUE = {
@@ -2803,8 +2854,11 @@ window.Commissions = (function () {
     Core.ajouterFlorins(-article.prix);
     etat.optique.achats.push(idArticle);
     if (famille === "boussole") etat.optique.boussole = idArticle;
+    // v0.2.33 : la rose des vents, achetée, se pose d'elle-même
+    if (idArticle === "rose") etat.optique.rosePosee = true;
     Core.sauver();
     if (famille === "boussole") appliquerBoussoleCarte();
+    if (idArticle === "rose") appliquerRoseCarte();
     majOptique();
     Core.statut("Barnabé Rouquin : « " + article.nom + ", emballé ! Fais-en bon usage, arpenteur. » −" + article.prix + " fl.");
     return true;
@@ -2817,6 +2871,61 @@ window.Commissions = (function () {
     appliquerBoussoleCarte();
     majOptique();
     Core.statut("Boussole en usage : " + BOUSSOLES_OPTIQUE[idBoussole].nom + ".");
+  }
+
+  // v0.2.33 : la rose des vents gravée se pose et se range à volonté ; posée,
+  // elle se grave à l'accent du style en usage, parchemin compris.
+  function basculerRose() {
+    if (!possedeOptique("rose")) return false;
+    etat.optique.rosePosee = !etat.optique.rosePosee;
+    Core.sauver();
+    appliquerRoseCarte();
+    majOptique();
+    Core.statut(etat.optique.rosePosee ? "Rose des vents posée sur la carte." : "Rose des vents rangée dans la besace.");
+    return true;
+  }
+
+  function appliquerRoseCarte() {
+    var conteneur = document.getElementById("map");
+    if (!conteneur) return;
+    var rose = null;
+    for (var ri = 0; ri < (conteneur.children || []).length; ri++) {
+      if (conteneur.children[ri] && conteneur.children[ri].id === "rose-vents") { rose = conteneur.children[ri]; break; }
+    }
+    if (!possedeOptique("rose") || !etat.optique.rosePosee) {
+      if (rose && typeof conteneur.removeChild === "function") conteneur.removeChild(rose);
+      return;
+    }
+    var pal = (Core && typeof Core.couleurs === "function") ? Core.couleurs() : {};
+    var teinte = pal.accent || "#A03027";
+    var papier = pal.papier || "#F3EAD8";
+    if (!rose) {
+      rose = document.createElement("div");
+      rose.id = "rose-vents";
+      rose.className = "rose-vents";
+      rose.style.position = "absolute";
+      rose.style.top = "10px";
+      rose.style.right = "10px";
+      rose.style.width = "86px";
+      rose.style.height = "86px";
+      rose.style.pointerEvents = "none";
+      rose.style.zIndex = "5";
+      conteneur.appendChild(rose);
+    }
+    rose.innerHTML =
+      '<svg viewBox="0 0 100 100" width="86" height="86" xmlns="http://www.w3.org/2000/svg">' +
+      '<circle cx="50" cy="50" r="46" fill="' + papier + '" fill-opacity="0.88" stroke="' + teinte + '" stroke-width="2.5"/>' +
+      '<circle cx="50" cy="50" r="5.5" fill="' + teinte + '"/>' +
+      '<path d="M50 6 L56 44 L50 50 L44 44 Z" fill="' + teinte + '"/>' +
+      '<path d="M50 94 L56 56 L50 50 L44 56 Z" fill="' + teinte + '" fill-opacity="0.55"/>' +
+      '<path d="M6 50 L44 44 L50 50 L44 56 Z" fill="' + teinte + '" fill-opacity="0.55"/>' +
+      '<path d="M94 50 L56 44 L50 50 L56 56 Z" fill="' + teinte + '" fill-opacity="0.55"/>' +
+      '<path d="M22 22 L45 45 M78 22 L55 45 M22 78 L45 55 M78 78 L55 55" stroke="' + teinte + '" stroke-width="1.4" fill="none" stroke-opacity="0.6"/>' +
+      '<text x="50" y="18" text-anchor="middle" font-size="12" font-family="Noto Sans, serif" font-weight="bold" fill="' + teinte + '">N</text>' +
+      '<text x="50" y="90" text-anchor="middle" font-size="9" font-family="Noto Sans, serif" fill="' + teinte + '">S</text>' +
+      '<text x="14" y="54" text-anchor="middle" font-size="9" font-family="Noto Sans, serif" fill="' + teinte + '">O</text>' +
+      '<text x="86" y="54" text-anchor="middle" font-size="9" font-family="Noto Sans, serif" fill="' + teinte + '">E</text>' +
+      '</svg>';
   }
 
   // La rose de la boussole de guilde se change au moyeu d'une classe CSS :
@@ -2845,13 +2954,15 @@ window.Commissions = (function () {
         var boutons = [];
         if (!possede) {
           boutons.push(boutonBoutique("Acheter (" + art.prix + " fl)", function () { acheterOptique(art.id); }));
+        } else if (art.id === "rose") {
+          boutons.push(boutonBoutique(etat.optique.rosePosee ? "Ranger" : "Poser", function () { basculerRose(); }));
         } else {
           var usage = document.createElement("span");
           usage.className = "sac-valeur";
           usage.textContent = "possédé";
           boutons.push(usage);
         }
-        instruments.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note : " · " + art.note + " · " + art.prix + " fl"), boutons));
+        instruments.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note + (art.id === "rose" && etat.optique.rosePosee ? " · posée" : "") : " · " + art.note + " · " + art.prix + " fl"), boutons));
       })(OUTILS_OPTIQUE[o]);
     }
     instruments.appendChild(texteBloc("L'Instrument de triangulation éveille le bouton 🔭 Visée : trois photos du paysage, prises dans trois directions, dessinent un triangle dont le cœur rejoint la carte. Les jumelles et la longue-vue allongent chaque visée, et depuis une hauteur leur optique amplifie le gain d'altitude."));
@@ -3086,10 +3197,20 @@ window.Commissions = (function () {
         } else {
           boutons.push(boutonBoutique(actif ? "Replier" : "Déplier", function () { basculerTerrain(art.id); }));
         }
-        terrain.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note : " · " + art.note + " · " + art.prix + " fl"), boutons));
+        // v0.2.33 : les atlas qui portent l'élément dans leur rendu le posent
+        // quand ils sont en usage ; l'achat seul reste le seul chemin pour
+        // l'afficher sur les styles qui ne le portent pas (prix conservé).
+        var poseurs = [];
+        for (var sidT in STYLES_CARTO) {
+          if (sidT === "parchemin") continue;
+          var stT = STYLES_CARTO[sidT];
+          if (stT.rendu && stT.rendu[CORRESP_TERRAIN[art.id]] && possedeArticle(sidT)) poseurs.push(stT.nom);
+        }
+        var suffixeT = poseurs.length ? " · posé aussi en usage par : " + poseurs.join(", ") : "";
+        terrain.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note : " · " + art.note + " · " + art.prix + " fl") + suffixeT, boutons));
       })(TERRAIN_BOUTIQUE[t]);
     }
-    terrain.appendChild(texteBloc("Les lignes topographiques tracent les courbes de niveau ; l'ombrage dessine le relief en creux et en lumière. (Modèle d'élévation Mapzen, tuiles AWS.)"));
+    terrain.appendChild(texteBloc("Les lignes topographiques tracent les courbes de niveau ; l'ombrage dessine le relief en creux et en lumière ; la grille gradue ton territoire. Chaque élément se pose avec l'atlas qui le porte quand cet atlas est en usage, et s'achète ici pour l'afficher sur n'importe quel style. (Modèle d'élévation Mapzen, tuiles AWS.)"));
     corps.appendChild(terrain);
 
     var fournitures = blocDeplie("◆ Fournitures de l'arpenteur", false, "boutique-fournitures");
@@ -3268,8 +3389,32 @@ window.Commissions = (function () {
       })(TERRAIN_BOUTIQUE[t]);
     }
     if (nbTerrain) {
-      terrain.appendChild(texteBloc("Les lignes topographiques tracent les courbes de niveau ; l'ombrage dessine le relief en creux et en lumière."));
+      terrain.appendChild(texteBloc("Les lignes topographiques tracent les courbes de niveau ; l'ombrage dessine le relief en creux et en lumière ; la grille gradue ton territoire."));
       corps.appendChild(terrain);
+    }
+
+    // Icônes des atlas possédés (v0.2.33) : le sous-élément s'intègre au
+    // composer dès qu'un atlas à pictogrammes est acheté. Les éléments de
+    // terrain portés par un atlas n'entrent pas ici : seuls leurs achats
+    // directs s'y listent, la dérivation suit l'atlas en usage.
+    var stylesIcones = 0;
+    for (var si in STYLES_CARTO) {
+      if (STYLES_CARTO[si].icones && possedeArticle(si)) stylesIcones++;
+    }
+    if (stylesIcones) {
+      var iconesBloc = blocDeplie("◆ Icônes des atlas", false, "composer-icones");
+      for (var sj in STYLES_CARTO) {
+        (function (idStyle) {
+          if (!STYLES_CARTO[idStyle].icones || !possedeArticle(idStyle)) return;
+          var nomStyleI = STYLES_CARTO[idStyle].nom;
+          var elisionI = /^[AEIOUYÉÈÊÀ]/i.test(nomStyleI) ? "l'" : "";
+          iconesBloc.appendChild(ligneBoutique("Icônes de " + elisionI + nomStyleI + " · les pictogrammes propres à cet atlas, posés quand il est en usage", []));
+        })(sj);
+      }
+      iconesBloc.appendChild(ligneBoutique("Symboles à la place des lettres",
+        [boutonBoutique(etat.boutique.icones ? "Replier" : "Déplier", function () { basculerIcones(); })]));
+      iconesBloc.appendChild(texteBloc("Dépliées, les icônes du style en usage remplacent les lettres des enseignes ; repliées, les lettres de la Guilde reprennent la pastille. Le terrain porté par un atlas (courbes, ombrage, grille) ne se règle pas ici : il suit l'atlas en usage, ou s'achète à l'échoppe."));
+      corps.appendChild(iconesBloc);
     }
 
     if (!etat.boutique.achats.length) {
@@ -3828,6 +3973,11 @@ window.Commissions = (function () {
         ));
       }
       ens.appendChild(texteBloc("Les enseignes achetées chez Capucine dessinent leurs symboles sur la carte, uniquement là où tu as déjà posé l'encre."));
+      // v0.2.33 : les pictogrammes de l'atlas en usage remplacent les lettres
+      var stLeg = STYLES_CARTO[etat.boutique.style] || STYLES_CARTO.parchemin;
+      if (etat.boutique.icones && stLeg.icones) {
+        ens.appendChild(texteBloc("Les icônes de " + (/^[AEIOUYÉÈÊÀ]/i.test(stLeg.nom) ? "l'" : "") + stLeg.nom + " remplacent ici les lettres : chaque pastille porte le pictogramme de sa famille, dessiné dans l'esprit de l'atlas."));
+      }
       corps.appendChild(ens);
     }
 
@@ -4261,21 +4411,31 @@ window.Commissions = (function () {
         etat.ajustements = lu.ajustements; // les accostages déjà tranchés ne se recalculent pas
       }
       if (lu.boutique && Array.isArray(lu.boutique.achats)) {
+        // v0.2.33 : les icônes des atlas déjà achetés s'intègrent d'elles-mêmes
+        // au premier lancement (sauf repli explicite déjà persisté).
+        var iconesAuto = false;
+        for (var ia = 0; ia < lu.boutique.achats.length; ia++) {
+          var stA = STYLES_CARTO[lu.boutique.achats[ia]];
+          if (stA && stA.icones) iconesAuto = true;
+        }
         etat.boutique = {
           style: lu.boutique.style || "parchemin",
           achats: lu.boutique.achats,
           couleurs: Array.isArray(lu.boutique.couleurs) ? lu.boutique.couleurs : [],
           topo: !!lu.boutique.topo,
           ombrage: !!lu.boutique.ombrage,
+          grille: !!lu.boutique.grille,
           enseignes: Array.isArray(lu.boutique.enseignes) ? lu.boutique.enseignes : [],
           toponymes: Array.isArray(lu.boutique.toponymes) ? lu.boutique.toponymes : [],
-          police: typeof lu.boutique.police === "string" ? lu.boutique.police : "regular"
+          police: typeof lu.boutique.police === "string" ? lu.boutique.police : "regular",
+          icones: typeof lu.boutique.icones === "boolean" ? lu.boutique.icones : iconesAuto
         };
       }
       if (lu.optique && Array.isArray(lu.optique.achats)) {
         etat.optique = {
           achats: lu.optique.achats,
-          boussole: BOUSSOLES_OPTIQUE[lu.optique.boussole] ? lu.optique.boussole : "guilde"
+          boussole: BOUSSOLES_OPTIQUE[lu.optique.boussole] ? lu.optique.boussole : "guilde",
+          rosePosee: lu.optique.rosePosee === true
         };
       }
       if (lu.dragon && lu.dragon.compagnie) {
@@ -4422,6 +4582,10 @@ window.Commissions = (function () {
       basculerEnseigne: basculerEnseigne,
       basculerToponyme: basculerToponyme,
       basculerPolice: basculerPolice,
+      basculerIcones: basculerIcones,
+      basculerRose: basculerRose,
+      terrainBoutique: function () { return TERRAIN_BOUTIQUE; },
+      appliquerRoseCarte: appliquerRoseCarte,
       toponymesBoutique: function () { return TOPONYMES_BOUTIQUE; },
       policesBoutique: function () { return POLICES_BOUTIQUE; },
       ouvrirBoutique: ouvrirBoutique,
