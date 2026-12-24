@@ -944,16 +944,8 @@ window.Commissions = (function () {
         properties: { role: "capucine", lettre: "C", titre: "Échoppe de Capucine Rey" }
       });
     }
-    // La Guilde a déjà cartographié ses propres destinations, même hors de ton territoire.
-    var nouvellesFeuilles = 0;
-    for (var f = 0; f < features.length; f++) {
-      var co = features[f].geometry.coordinates;
-      if (Core.revelerGuilde) nouvellesFeuilles += Core.revelerGuilde(co[1], co[0]);
-    }
-    if (nouvellesFeuilles > 0) {
-      Core.sauver();
-      if (Core.majBrouillard) Core.majBrouillard();
-    }
+    // Les marqueurs ne dévoilent pas de terrain : des points posés sur le papier
+    // vierge, c'est tout. Lire le terrain autour d'eux reste le travail des jambes.
     carte.getSource("commissions").setData({ type: "FeatureCollection", features: features });
     majTrouvailles();
   }
@@ -2228,7 +2220,7 @@ window.Commissions = (function () {
     var brouillard = blocDeplie("◆ Papier vierge et encre", false, "leg-brouillard");
     brouillard.appendChild(ligneLegendeCouleur(couleurs.papierVierge || "#EFE6D0", "Papier vierge", "terres non encore arpentées"));
     brouillard.appendChild(ligneLegendeCouleur(couleurs.papier || "#F3EAD8", "Papier cartographié", "révélé en marchant (120 m autour de toi)"));
-    brouillard.appendChild(texteBloc("Marcher pose l'encre : chaque feuille de papier vierge traversée rejoint ta carte. Les marqueurs de la Guilde restent visibles même sur le papier vierge, et leurs destinations sont pré-cartographiées : la Guilde connaît les lieux où elle t'envoie."));
+    brouillard.appendChild(texteBloc("Marcher pose l'encre : chaque feuille de papier vierge traversée rejoint ta carte. Les marqueurs de la Guilde (commissions, échoppe, rendez-vous) restent visibles même sur le papier vierge, mais ils ne dévoilent rien du terrain autour d'eux : des points sur le blanc, à toi d'arpenter pour lire la lie du lieu."));
     corps.appendChild(brouillard);
 
     // Rangs
