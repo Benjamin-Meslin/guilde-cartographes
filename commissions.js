@@ -1593,6 +1593,48 @@ window.Commissions = (function () {
     if (etat.actives.length < NB_MAX_ACTIVES) generer(false);
   }
 
+  // Abandonner une commission (v0.2.25) : la quête retourne au registre
+  // sans pénalité, et la Guilde en cherche aussitôt une autre à portée
+  // de commissions. La place libérée relance la recherche depuis le
+  // rayon de pas (2 km), qui s'élargit si les alentours sont trop vierges.
+  function abandonnerCommission(c) {
+    var index = etat.actives.indexOf(c);
+    if (index === -1) return null;
+    etat.actives.splice(index, 1);
+    if (trace && trace.ref === c.id) {
+      effacerItineraire();
+      messageItineraire = "Commission abandonnée : itinéraire effacé de la carte.";
+    }
+    Core.sauver();
+    majMarqueurs();
+    var attente = null;
+    if (etat.actives.length < NB_MAX_ACTIVES) attente = generer(true);
+    Core.statut("Commission abandonnée : « " + c.titre + " » retourne au registre. La Guilde t'en cherche une autre.");
+    majJournal();
+    return attente;
+  }
+
+  // Recommencer l'histoire principale (v0.2.25) : l'Atlas se referme et
+  // se rouvre à la première page. Seule l'histoire est remise à zéro ;
+  // XP, florins, rang, sac, boutique, commissions et collections restent.
+  function recommencerHistoire() {
+    etat.chapitre = 1;
+    etat.chapitresFinis = [];
+    etat.lettreLue = false;
+    etat.rendezVous = null;
+    etat.chapitreSurPlace = false;
+    etat.itineraire = null;
+    if (trace && trace.ref === "histoire") {
+      effacerItineraire();
+      messageItineraire = "";
+    }
+    Core.sauver();
+    majMarqueurs();
+    majJournal();
+    Core.statut("L'Atlas se referme et s'ouvre à la première page : les " + H.CHAPITRES.length + " quêtes de l'histoire t'attendent à nouveau.");
+    return true;
+  }
+
   // ------------------------------------------------------------------
   // Histoire principale
   // ------------------------------------------------------------------
@@ -2680,6 +2722,26 @@ window.Commissions = (function () {
       msgHist.textContent = messageItineraire;
       hist.appendChild(msgHist);
     }
+    // Recommencer l'histoire (v0.2.25) : offerte dès qu'une quête est
+    // accomplie, gardée par une confirmation en deux clics.
+    if (etat.chapitresFinis.length > 0) {
+      var actionsHist = document.createElement("div");
+      actionsHist.className = "mini-jeu-actions";
+      (function () {
+        var confirme = false;
+        var btnRejouer = boutonBloc("Recommencer l'histoire", "btn-secondaire", function () {
+          if (!confirme) {
+            confirme = true;
+            btnRejouer.textContent = "Confirmer : tout rejouer ?";
+            btnRejouer.className = "btn-principal";
+            return;
+          }
+          recommencerHistoire();
+        });
+        actionsHist.appendChild(btnRejouer);
+      })();
+      hist.appendChild(actionsHist);
+    }
     corps.appendChild(hist);
 
     // ----- Commissions suivies -----
@@ -2708,6 +2770,10 @@ window.Commissions = (function () {
           actionsG.className = "mini-jeu-actions";
           actionsG.appendChild(boutonBloc("📸 Photographier le graffiti", "btn-principal", function () {
             lancerMiniJeu(cc, null);
+          }));
+          actionsG.appendChild(boutonBloc("Abandonner", "btn-secondaire", function () {
+            abandonnerCommission(cc);
+            majJournal();
           }));
           itemG.appendChild(actionsG);
           com.appendChild(itemG);
@@ -2743,6 +2809,11 @@ window.Commissions = (function () {
             attente.then(function () { majJournal(); });
           }
         ));
+        actions.appendChild(boutonBloc("Abandonner", "btn-secondaire", function () {
+          var attenteAb = abandonnerCommission(cc) || Promise.resolve();
+          majJournal();
+          attenteAb.then(function () { majJournal(); });
+        }));
         item.appendChild(actions);
         com.appendChild(item);
       })(etat.actives[i]);
@@ -3517,6 +3588,8 @@ window.Commissions = (function () {
       ouvrirDialogueHistoire: ouvrirDialogueHistoire,
       lancerMissionHistoire: lancerMissionHistoire,
       chapitreCourant: chapitreCourant,
+      abandonnerCommission: abandonnerCommission,
+      recommencerHistoire: recommencerHistoire,
       generer: generer,
       composer: composer,
       tracerItineraire: tracerItineraire,
