@@ -32,6 +32,19 @@
   var TUILES_URL = "https://tiles.openfreemap.org/planet";
   var GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 
+  // ---------- Enseignes POI achetables chez Capucine ----------
+  // Dessinées depuis les tuiles vectorielles déjà chargées (querySourceFeatures,
+  // zéro requête réseau). Glyphes : lettres et caractères sûrs en Noto Sans
+  // uniquement (pas d'emoji, les pbf OpenFreeMap ne les portent pas).
+  var ENSEIGNES_POI = {
+    cimetieres: { sourceLayer: "poi", classes: ["cemetery"], lettres: { parchemin: "†", fantasy: "†", sf: "†", urbain: "†", militaire: "‡" }, couleur: "#6E5E7E", nom: "Cimetières" },
+    villes: { sourceLayer: "place", classes: ["city", "town", "village", "hamlet"], lettres: { parchemin: "V", fantasy: "V", sf: "V", urbain: "V", militaire: "V" }, couleur: "#8A6A2E", nom: "Villes et villages" },
+    bars: { sourceLayer: "poi", classes: ["bar", "beer", "cafe"], lettres: { parchemin: "B", fantasy: "B", sf: "B", urbain: "B", militaire: "B" }, couleur: "#8A3A2B", nom: "Bars et cafés" },
+    commerces: { sourceLayer: "poi", classes: ["shop", "grocery", "bakery", "alcohol_shop", "clothing_store"], lettres: { parchemin: "C", fantasy: "C", sf: "C", urbain: "C", militaire: "C" }, couleur: "#4A7A3A", nom: "Commerces" },
+    cultes: { sourceLayer: "poi", classes: ["place_of_worship"], lettres: { parchemin: "‡", fantasy: "‡", sf: "‡", urbain: "‡", militaire: "‡" }, couleur: "#5A5A8A", nom: "Lieux de culte" },
+    sante: { sourceLayer: "poi", classes: ["hospital", "pharmacy", "doctors", "dentist"], lettres: { parchemin: "+", fantasy: "+", sf: "+", urbain: "+", militaire: "+" }, couleur: "#B03A3A", nom: "Soins et pharmacies" }
+  };
+
   // ---------- Style de carte parchemin ----------
   var STYLE = {
     version: 8,
@@ -55,6 +68,10 @@
         data: { type: "FeatureCollection", features: [] }
       },
       itineraire: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      },
+      enseignes: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] }
       }
@@ -143,6 +160,22 @@
         },
         paint: { "text-color": "#F8F2E4" } },
 
+      // ---------- Enseignes de cartographie : visibles sur terres cartographiées ----------
+      { id: "enseignes-points", type: "circle", source: "enseignes",
+        paint: {
+          "circle-color": ["get", "couleur"],
+          "circle-stroke-color": ENC.papier,
+          "circle-stroke-width": 1.5,
+          "circle-radius": 7
+        } },
+      { id: "enseignes-lettres", type: "symbol", source: "enseignes",
+        layout: {
+          "text-field": ["get", "lettre"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 10
+        },
+        paint: { "text-color": "#F8F2E4" } },
+
       // ---------- Brouillard : papier vierge ----------
       { id: "brouillard", type: "fill", source: "brouillard",
         paint: { "fill-color": ENC.papierVierge, "fill-opacity": 1 } },
@@ -162,19 +195,19 @@
       // ---------- Marqueurs de la Guilde (au-dessus du papier vierge) ----------
       { id: "marqueurs-commission", type: "circle", source: "commissions",
         paint: {
-          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, ENC.accent],
+          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, "capucine", "#C09A2E", ENC.accent],
           "circle-stroke-color": ENC.encre,
           "circle-stroke-width": 2,
-          "circle-radius": ["match", ["get", "role"], "histoire", 11, 7]
+          "circle-radius": ["match", ["get", "role"], "histoire", 11, "capucine", 9, 7]
         } },
       { id: "marqueurs-commission-texte", type: "symbol", source: "commissions",
         layout: {
           "text-field": ["get", "lettre"],
           "text-font": ["Noto Sans Regular"],
-          "text-size": ["match", ["get", "role"], "histoire", 12, 10]
+          "text-size": ["match", ["get", "role"], "histoire", 12, "capucine", 11, 10]
         },
         paint: {
-          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, ENC.papier]
+          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, "capucine", ENC.encre, ENC.papier]
         } }
     ]
   };
@@ -485,7 +518,12 @@
     var fleche = document.querySelector(".marqueur-joueur-fleche");
     if (!fleche) return;
     fleche.style.display = "block";
-    fleche.style.transform = "rotate(" + cap + "deg)";
+    // Le marqueur DOM ne tourne pas avec la carte : en vue subjective la carte a
+    // bearing = -cap, donc un cap θ s'affiche vers θ + bearing. Sans ça le cône
+    // pointait à 2×cap à l'écran au lieu de vers le haut.
+    var b = carte && carte.getBearing ? carte.getBearing() : 0;
+    var rotation = ((cap + b) % 360 + 360) % 360;
+    fleche.style.transform = "rotate(" + rotation + "deg)";
   }
 
   function orienterCarte(cap) {
@@ -775,6 +813,57 @@
     }
   }
 
+  var dernierHabillage = { enseignes: [], style: "parchemin" };
+
+  // Pose les enseignes achetées sur la carte, depuis les tuiles vectorielles déjà
+  // chargées (aucune requête réseau). Les enseignes sont sous le brouillard :
+  // elles ne se dessinent que sur les terres déjà cartographiées.
+  function majEnseignes() {
+    if (!carte) return;
+    var actives = dernierHabillage.enseignes || [];
+    var features = [];
+    for (var i = 0; i < actives.length; i++) {
+      var cfg = ENSEIGNES_POI[actives[i]];
+      if (!cfg) continue;
+      var brutes = carte.querySourceFeatures("openmaptiles", { sourceLayer: cfg.sourceLayer });
+      var vuesUtile = [];
+      for (var j = 0; j < brutes.length; j++) {
+        var p = brutes[j] && brutes[j].properties;
+        if (p && cfg.classes.indexOf(p.class) !== -1) vuesUtile.push(brutes[j]);
+      }
+      var vues = vuesUtile.slice(0, 400);
+      for (var k = 0; k < vues.length; k++) {
+        var g = vues[k].geometry;
+        var lat = null, lon = null;
+        if (g && g.type === "Point") { lon = g.coordinates[0]; lat = g.coordinates[1]; }
+        else if (g && (g.type === "Polygon" || g.type === "MultiPolygon")) {
+          var anneau = g.type === "Polygon" ? g.coordinates[0] : g.coordinates[0][0];
+          if (anneau && anneau.length) {
+            var sx = 0, sy = 0;
+            for (var a = 0; a < anneau.length; a++) { sx += anneau[a][0]; sy += anneau[a][1]; }
+            lon = sx / anneau.length; lat = sy / anneau.length;
+          }
+        }
+        if (lat === null) continue;
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [Number(lon.toFixed(4)), Number(lat.toFixed(4))] },
+          properties: { couleur: cfg.couleur, lettre: cfg.lettres[dernierHabillage.style] || cfg.lettres.parchemin }
+        });
+      }
+    }
+    // Dédup par clé (arrondi déjà à 4 décimales dans la géométrie)
+    var uniques = [];
+    var deja = {};
+    for (var f = 0; f < features.length; f++) {
+      var cle = features[f].properties.couleur + features[f].properties.lettre + features[f].geometry.coordinates.join(",");
+      if (deja[cle]) continue;
+      deja[cle] = true;
+      uniques.push(features[f]);
+    }
+    if (carte.getSource("enseignes")) carte.getSource("enseignes").setData({ type: "FeatureCollection", features: uniques });
+  }
+
   function appliquerHabillage(desc) {
     if (!carte) return;
     var pal = Object.assign({}, ENC, (desc && desc.palette) || {});
@@ -791,12 +880,17 @@
       }
     }
     if (carte.getLayer("marqueurs-commission")) {
-      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, pal.accent]);
+      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, "capucine", "#C09A2E", pal.accent]);
       carte.setPaintProperty("marqueurs-commission", "circle-stroke-color", pal.encre);
-      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, pal.papier]);
+      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, pal.papier]);
     }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));
+    dernierHabillage = {
+      enseignes: (desc && desc.enseignes) || [],
+      style: (desc && desc.style) || "parchemin"
+    };
+    majEnseignes();
   }
 
   // ---------- API Core (consommée par commissions.js) ----------
@@ -814,6 +908,7 @@
     palier: palier,
     TITRES: function () { return TITRES; },
     couleurs: function () { return ENC; },
+    enseignes: function () { return ENSEIGNES_POI; },
     majHud: majHud,
     majBrouillard: majBrouillard,
     revelerGuilde: revelerGuilde,
@@ -865,6 +960,7 @@
 
     carte.on("moveend", function () {
       majBrouillard();
+      majEnseignes();
       if (moduleCommissionsInit && window.Commissions) window.Commissions.surMoveend();
     });
     carte.on("load", function () {
