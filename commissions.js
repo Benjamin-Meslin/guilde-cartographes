@@ -2639,6 +2639,56 @@ window.Commissions = (function () {
   }
 
   // ------------------------------------------------------------------
+  // Infobulle de la Guilde (v0.2.21) : un clic sur un marqueur de la
+  // carte dit son nom et son rôle, sans rouvrir la légende. La légende
+  // et l'infobulle partagent les mêmes descriptions courtes.
+  // ------------------------------------------------------------------
+  var DESCRIPTIONS_COMMISSIONS = {
+    reperage: "Repérage de terrain : à valider en arrivant sur place",
+    grimoire: "Grimoire de chiffres : sudoku à remplir",
+    messageChiffre: "Message chiffré : énigme à déchiffrer",
+    croquis: "Croquis sur le vif : photo + tracé au doigt",
+    carteDechiree: "Carte déchirée : puzzle à reconstituer",
+    itineraire: "Itinéraire de l'arpenteur : étapes à suivre",
+    graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur"
+  };
+
+  function decrireMarqueur(p) {
+    if (!p) return null;
+    var role = p.role;
+    if (role === "commission") {
+      var typeTrouve = null;
+      for (var type in TITRES_TYPES) {
+        if (TITRES_TYPES[type].lettre === p.lettre) { typeTrouve = type; break; }
+      }
+      var titre = p.titre || (typeTrouve
+        ? titreCommission(typeTrouve, parametresType(typeTrouve, 0), 0).replace(/ \(.*\)$/, "")
+        : "Commission de la Guilde");
+      return { titre: titre, texte: (typeTrouve && DESCRIPTIONS_COMMISSIONS[typeTrouve]) || "commission de la Guilde" };
+    }
+    if (role === "histoire") return { titre: "Rendez-vous de la Guilde", texte: "lettre, dialogue ou mission du chapitre en cours" };
+    if (role === "capucine") return { titre: "Échoppe de Capucine Rey", texte: "fournitures de cartographie : entre quand tu es à portée" };
+    if (role === "barnabe") return { titre: "Optique de Barnabé Rouquin", texte: "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée" };
+    // Trouvailles, butin et fiches partagent la source « trouvailles » : pas
+    // de role, mais un titre que l'on confronte aux catalogues de la Guilde.
+    var nom = p.titre || "";
+    if (!nom) return null;
+    for (var t = 0; t < TROUVAILLES.length; t++) {
+      if (TROUVAILLES[t].nom === nom) return { titre: nom, texte: "pièce unique, la Guilde la paie " + TROUVAILLES[t].valeur + " fl." };
+    }
+    for (var f = 0; f < FICHES_CARTOGRAPHES.length; f++) {
+      if (FICHES_CARTOGRAPHES[f].nom === nom) return { titre: nom, texte: "fiche de cartographe : à l'approche, l'histoire s'ouvre, +" + FICHE_XP + " XP" };
+    }
+    if (nom === BUTIN.piece.titre) return { titre: nom, texte: "5 à 15 fl, en passant dessus" };
+    if (nom === BUTIN.coffre.titre) return { titre: nom, texte: "25 à 60 fl, un employé l'a oublié là" };
+    var typesCuriosite = BUTIN.curiosite.types;
+    for (var c = 0; c < typesCuriosite.length; c++) {
+      if (typesCuriosite[c].nom === nom) return { titre: nom, texte: "curiosité, la Guilde la rachète " + typesCuriosite[c].valeur + " fl" };
+    }
+    return { titre: nom, texte: "" };
+  }
+
+  // ------------------------------------------------------------------
   // Légende de la carte
   // ------------------------------------------------------------------
   function ouvrirLegende() {
@@ -2648,17 +2698,8 @@ window.Commissions = (function () {
 
     // Marqueurs de la Guilde
     var marqueurs = blocDeplie("◆ Marqueurs de la Guilde", true, "leg-marqueurs");
-    var descriptions = {
-      reperage: "Repérage de terrain : à valider en arrivant sur place",
-      grimoire: "Grimoire de chiffres : sudoku à remplir",
-      messageChiffre: "Message chiffré : énigme à déchiffrer",
-      croquis: "Croquis sur le vif : photo + tracé au doigt",
-      carteDechiree: "Carte déchirée : puzzle à reconstituer",
-      itineraire: "Itinéraire de l'arpenteur : étapes à suivre",
-      graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur"
-    };
     for (var type in TITRES_TYPES) {
-      marqueurs.appendChild(ligneLegendePastille(TITRES_TYPES[type].lettre, "", titreCommission(type, parametresType(type, 0), 0).replace(/ \(.*\)$/, ""), descriptions[type]));
+      marqueurs.appendChild(ligneLegendePastille(TITRES_TYPES[type].lettre, "", titreCommission(type, parametresType(type, 0), 0).replace(/ \(.*\)$/, ""), DESCRIPTIONS_COMMISSIONS[type]));
     }
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
     marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
@@ -3055,6 +3096,7 @@ window.Commissions = (function () {
       Core.sauver();
     },
     majMarqueurs: majMarqueurs,
+    decrireMarqueur: decrireMarqueur,
     ouvrirJournal: ouvrirJournal,
     ouvrirLegende: ouvrirLegende,
     ouvrirInventaire: ouvrirInventaire,

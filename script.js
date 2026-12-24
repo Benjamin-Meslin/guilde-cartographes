@@ -1041,6 +1041,61 @@
   };
   window.Core = Core;
 
+  // ---------- Infobulle de la Guilde (v0.2.21) ----------
+  // Un clic sur un marqueur de la carte ouvre un carton parchemin qui
+  // donne son nom et son rôle : plus besoin de rouvrir la légende à
+  // chaque fois. Les calques cliquables, par ordre de priorité.
+  var CALQUES_INFOBULLE = [
+    "marqueurs-commission", "marqueurs-commission-texte",
+    "trouvailles-points", "trouvailles-lettres",
+    "enseignes-points", "enseignes-lettres"
+  ];
+
+  function echapperHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function surClicCarte(e) {
+    if (!e || !e.point) return;
+    var calques = [];
+    for (var i = 0; i < CALQUES_INFOBULLE.length; i++) {
+      if (carte.getLayer(CALQUES_INFOBULLE[i])) calques.push(CALQUES_INFOBULLE[i]);
+    }
+    if (!calques.length) return;
+    var features = carte.queryRenderedFeatures(e.point, { layers: calques });
+    if (!features || !features.length) return;
+    var p = features[0].properties || {};
+    var titre = p.titre || "";
+    var texte = "";
+    if (window.Commissions && typeof window.Commissions.decrireMarqueur === "function") {
+      var d = window.Commissions.decrireMarqueur(p);
+      if (d) { titre = d.titre || titre; texte = d.texte || ""; }
+    }
+    if (!titre) {
+      // Enseignes achetées chez Capucine : leurs pastilles n'ont pas de
+      // titre dans les tuiles, le catalogue le donne depuis la lettre.
+      for (var id in ENSEIGNES_POI) {
+        var cfg = ENSEIGNES_POI[id];
+        if (cfg && p.lettre) {
+          for (var style in cfg.lettres) {
+            if (cfg.lettres[style] === p.lettre) {
+              titre = cfg.nom;
+              texte = "enseigne de cartographie, dessinée sur les terres déjà cartographiées";
+              break;
+            }
+          }
+        }
+        if (titre) break;
+      }
+    }
+    if (!titre) return;
+    var html = "<strong>" + echapperHtml(titre) + "</strong>" + (texte ? "<p>" + echapperHtml(texte) + "</p>" : "");
+    new maplibregl.Popup({ closeButton: false, closeOnClick: true, offset: 12, className: "popup-guilde" })
+      .setLngLat(e.lngLat)
+      .setHTML(html)
+      .addTo(carte);
+  }
+
   // ---------- Démarrage ----------
   function demarrer() {
     if (typeof maplibregl === "undefined") {
@@ -1106,6 +1161,18 @@
       }
       statut("Marche pour poser l'encre sur la carte");
     });
+
+    // Infobulle de la Guilde : le nom et le rôle de chaque marqueur au
+    // clic, et la main du cartographe qui s'ouvre au survol.
+    carte.on("click", surClicCarte);
+    for (var ci = 0; ci < CALQUES_INFOBULLE.length; ci++) {
+      carte.on("mouseenter", CALQUES_INFOBULLE[ci], function () {
+        if (carte.getCanvas) carte.getCanvas().style.cursor = "pointer";
+      });
+      carte.on("mouseleave", CALQUES_INFOBULLE[ci], function () {
+        if (carte.getCanvas) carte.getCanvas().style.cursor = "";
+      });
+    }
 
     $("btn-loc").addEventListener("click", function () {
       if (dernierePosition) {

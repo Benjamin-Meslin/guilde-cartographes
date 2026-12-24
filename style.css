@@ -830,6 +830,35 @@ html, body {
   line-height: 1.25;
 }
 
+/* ---------- Infobulle de la Guilde (v0.2.21) : carton parchemin au clic sur un marqueur ---------- */
+.popup-guilde .maplibregl-popup-content {
+  padding: 10px 14px;
+  background: var(--papier);
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+  box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.3);
+  color: var(--encre);
+  font-family: "Cormorant", Georgia, serif;
+}
+
+.popup-guilde .maplibregl-popup-content strong {
+  display: block;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.popup-guilde .maplibregl-popup-content p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.popup-guilde .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--encre); }
+.popup-guilde .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--encre); }
+.popup-guilde .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--encre); }
+.popup-guilde .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--encre); }
+
 /* ---------- Téléphone ---------- */
 @media (max-width: 600px) {
   #hud {
