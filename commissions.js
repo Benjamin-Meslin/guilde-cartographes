@@ -8,6 +8,8 @@
  * v0.2.5 : butin des chemins (pièces, coffres, curiosités revendables), boutique de Capucine
  * (styles de cartographie, couleurs composables, lignes topographiques, ombrage), cinquième
  * miroir Overpass avec délai de garde par tentative et relance automatique après une panne.
+ * v0.2.7 : accostage piéton du butin et des trouvailles, posés sur les voies accessibles
+ * à pied (lues dans les tuiles vectorielles déjà chargées, aucun aller-retour réseau).
  */
 "use strict";
 
@@ -35,6 +37,7 @@ window.Commissions = (function () {
     inventaire: [],
     trouvailles: { graine: 0, ramassees: [] },
     butin: { ramasses: [] },
+    ajustements: {},
     boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false }
   };
 
@@ -380,10 +383,97 @@ window.Commissions = (function () {
     return h >>> 0;
   }
 
+  // ------------------------------------------------------------------
+  // Accostage piéton (v0.2.7) : un objet semé au hasard doit tomber sur
+  // une voie accessible à pied, pas dans un jardin entre deux maisons.
+  // On lit les chemins déjà dessinés par les tuiles vectorielles de la
+  // carte (aucune nouvelle requête réseau), on tire le point sur le
+  // segment piéton le plus proche, et on mémorise l'ajustement dans la
+  // sauvegarde : une fois accosté, un objet ne bouge plus jamais. Une
+  // cellule sans aucune voie à portée de pied ne reçoit rien.
+  // ------------------------------------------------------------------
+  var ACCOSTAGE_ZOOM = 14;        // en dessous, les tuiles ne dessinent plus les chemins de quartier
+  var ACCOSTAGE_CATEGORIQUE = 15; // zoom à partir duquel une recherche vide exclut la cellule
+  var ACCOSTAGE_RAYON_M = 250;   // au-delà, la voie la plus proche est trop loin pour être joignable à pied
+  var CLASSES_PIETONNES = { path: 1, pedestrian: 1, track: 1, minor: 1, service: 1, tertiary: 1, secondary: 1 };
+  var ajustementsNouveaux = false;
+
+  function memoireAccostage() {
+    if (!etat.ajustements) etat.ajustements = {};
+    return etat.ajustements;
+  }
+
+  // Les segments piétons des tuiles chargées, prêts pour un accostage.
+  function contexteAccostage() {
+    var carte = Core.carte();
+    if (!carte || typeof carte.querySourceFeatures !== "function" || !carte.getBounds) return null;
+    var zoom = carte.getZoom ? carte.getZoom() : 0;
+    if (zoom < ACCOSTAGE_ZOOM) return null;
+    var brutes = carte.querySourceFeatures("openmaptiles", { sourceLayer: "transportation" });
+    var segments = [];
+    for (var f = 0; f < brutes.length; f++) {
+      var p = brutes[f].properties || {};
+      if (!CLASSES_PIETONNES[p.class]) continue;
+      var geo = brutes[f].geometry;
+      if (!geo) continue;
+      var lignes = geo.type === "MultiLineString" ? geo.coordinates : [geo.coordinates];
+      for (var l = 0; l < lignes.length; l++) {
+        var pts = lignes[l];
+        if (!pts || pts.length < 2) continue;
+        for (var s = 1; s < pts.length; s++) segments.push([pts[s - 1], pts[s]]);
+      }
+    }
+    var b = carte.getBounds();
+    return {
+      zoom: zoom,
+      segments: segments,
+      ouest: b.getWest(), est: b.getEast(), sud: b.getSouth(), nord: b.getNorth()
+    };
+  }
+
+  // [lon, lat] si l'objet est accosté sur une voie, false si la cellule n'a
+  // aucune voie à portée de pied, null tant qu'on ne sait pas encore.
+  function positionAccostee(lat, lon, cle, ctx) {
+    var memo = memoireAccostage();
+    if (cle in memo) return memo[cle];
+    if (!ctx) ctx = contexteAccostage();
+    if (!ctx) return null;
+    // le point n'est pas dans le cadre chargé : on ne décide rien sur des tuiles absentes
+    if (lon < ctx.ouest || lon > ctx.est || lat < ctx.sud || lat > ctx.nord) return null;
+    // des tuiles non chargées se présentent comme une carte vide : ne pas conclure
+    if (!ctx.segments.length) return null;
+    var cos = Math.cos(lat * Math.PI / 180);
+    var px = lon * cos, py = lat;
+    var dMin = Infinity, accoste = null;
+    for (var s = 0; s < ctx.segments.length; s++) {
+      var a = ctx.segments[s][0], b = ctx.segments[s][1];
+      var ax = a[0] * cos, ay = a[1], bx = b[0] * cos, by = b[1];
+      var dx = bx - ax, dy = by - ay;
+      var norm2 = dx * dx + dy * dy;
+      var t = norm2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / norm2 : 0;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      var qx = ax + t * dx, qy = ay + t * dy;
+      var d2 = (px - qx) * (px - qx) + (py - qy) * (py - qy);
+      if (d2 < dMin) { dMin = d2; accoste = [qx / cos, qy]; }
+    }
+    if (accoste && Math.sqrt(dMin) * 111320 <= ACCOSTAGE_RAYON_M) {
+      memo[cle] = [Math.round(accoste[0] * 1e6) / 1e6, Math.round(accoste[1] * 1e6) / 1e6];
+      ajustementsNouveaux = true;
+      return memo[cle];
+    }
+    if (ctx.zoom >= ACCOSTAGE_CATEGORIQUE) {
+      memo[cle] = false; // ni chemin ni sentier à portée : la Guilde ne sème pas ici
+      ajustementsNouveaux = true;
+      return false;
+    }
+    return null;
+  }
+
   // La trouvaille d'une cellule de la grille, ou null. Déterministe :
   // même graine, même terrain ; la graine, propre à chaque arpenteur,
-  // empêche de lire la carte du monde à l'avance.
-  function trouvailleCellule(iLat, iLon) {
+  // empêche de lire la carte du monde à l'avance. L'objet n'est posé
+  // que sur une voie accessible à pied (accostage ci-dessus).
+  function trouvailleCellule(iLat, iLon, ctx) {
     if (!etat.trouvailles || !etat.trouvailles.graine) return null;
     var h = hashTrouvaille(iLat, iLon, etat.trouvailles.graine);
     if (h % DENSITE_TROUVAILLES !== 0) return null;
@@ -391,13 +481,19 @@ window.Commissions = (function () {
     if (etat.trouvailles.ramassees.indexOf(type.id) !== -1) return null; // collection déjà complète pour ce type
     var lat = (iLat + 0.1 + ((h >>> 16) % 100) / 125) * TROUVAILLE_DLAT;
     var lon = (iLon + 0.1 + ((h >>> 24) % 100) / 125) * TROUVAILLE_DLON;
-    return { type: type, lat: lat, lon: lon };
+    var cle = "T:" + iLat + "|" + iLon;
+    var acc = positionAccostee(lat, lon, cle, ctx);
+    if (acc === false) return null; // aucune voie à pied dans cette cellule
+    if (acc) { lon = acc[0]; lat = acc[1]; }
+    return { type: type, lat: lat, lon: lon, cle: cle, accoste: !!acc };
   }
+
 
   function majTrouvailles() {
     var carte = Core.carte();
     if (!carte || !carte.getSource("trouvailles")) return;
     var b = carte.getBounds();
+    var ctx = contexteAccostage(); // les segments piétons des tuiles chargées, une seule fois
     var features = [];
     var latMin = Math.floor(b.getSouth() / TROUVAILLE_DLAT) - 1;
     var latMax = Math.ceil(b.getNorth() / TROUVAILLE_DLAT) + 1;
@@ -406,7 +502,7 @@ window.Commissions = (function () {
     if (latMax - latMin > 400 || lonMax - lonMin > 400) return; // dézoomé : on épargne le téléphone
     for (var i = latMin; i <= latMax; i++) {
       for (var j = lonMin; j <= lonMax; j++) {
-        var t = trouvailleCellule(i, j);
+        var t = trouvailleCellule(i, j, ctx);
         if (t) {
           features.push({
             type: "Feature",
@@ -415,7 +511,7 @@ window.Commissions = (function () {
           });
         }
         for (var f = 0; f < FAMILLES_BUTIN.length; f++) {
-          var b = butinCellule(FAMILLES_BUTIN[f], i, j);
+          var b = butinCellule(FAMILLES_BUTIN[f], i, j, ctx);
           if (!b) continue;
           var cfg = BUTIN[b.famille];
           features.push({
@@ -431,17 +527,21 @@ window.Commissions = (function () {
       }
     }
     carte.getSource("trouvailles").setData({ type: "FeatureCollection", features: features });
+    if (ajustementsNouveaux) { ajustementsNouveaux = false; Core.sauver(); } // les accostages rejoignent la sauvegarde
   }
 
   function ramasserTrouvailles(lat, lon) {
     var i0 = Math.round(lat / TROUVAILLE_DLAT);
     var j0 = Math.round(lon / TROUVAILLE_DLON);
+    var ctx = contexteAccostage();
     var prise = false;
     var trouvePrise = null;
     for (var di = -1; di <= 1; di++) {
       for (var dj = -1; dj <= 1; dj++) {
-        var t = trouvailleCellule(i0 + di, j0 + dj);
-        if (t && Core.distanceMetres(lat, lon, t.lat, t.lon) <= TROUVAILLE_RAYON_M) {
+        var t = trouvailleCellule(i0 + di, j0 + dj, ctx);
+        // on ne ramasse qu'un objet réellement accosté sur une voie à pied :
+        // tant que les tuiles du coin ne sont pas chargées, l'objet attend
+        if (t && t.accoste && Core.distanceMetres(lat, lon, t.lat, t.lon) <= TROUVAILLE_RAYON_M) {
           etat.trouvailles.ramassees.push(t.type.id);
           etat.inventaire.push({ nom: t.type.nom, emoji: t.type.emoji, valeur: t.type.valeur, quand: Date.now(), trouvaille: true });
           trouvePrise = t.type;
@@ -450,8 +550,9 @@ window.Commissions = (function () {
         // le butin des chemins : pièces, coffres, curiosités. Leurs messages
         // passent d'abord ; une trouvaille, plus rare, les écrase à la fin.
         for (var f = 0; f < FAMILLES_BUTIN.length; f++) {
-          var b = butinCellule(FAMILLES_BUTIN[f], i0 + di, j0 + dj);
+          var b = butinCellule(FAMILLES_BUTIN[f], i0 + di, j0 + dj, ctx);
           if (!b) continue;
+          if (!b.accoste) continue;
           if (Core.distanceMetres(lat, lon, b.lat, b.lon) > TROUVAILLE_RAYON_M) continue;
           ramasserButinCellule(b);
           prise = true;
@@ -497,7 +598,7 @@ window.Commissions = (function () {
     return hashTrouvaille(i * 3 + famille.length * 7, j * 11 + famille.charCodeAt(0) * 5, etat.trouvailles.graine + famille.charCodeAt(0) * 17);
   }
 
-  function butinCellule(famille, i, j) {
+  function butinCellule(famille, i, j, ctx) {
     if (!etat.trouvailles || !etat.trouvailles.graine) return null;
     if (!etat.butin) etat.butin = { ramasses: [] };
     var h = hashButin(famille, i, j);
@@ -511,6 +612,9 @@ window.Commissions = (function () {
       lat: (i + 0.15 + ((h >>> 8) % 100) / 140) * TROUVAILLE_DLAT,
       lon: (j + 0.15 + ((h >>> 20) % 100) / 140) * TROUVAILLE_DLON
     };
+    var acc = positionAccostee(b.lat, b.lon, cle, ctx);
+    if (acc === false) return null; // aucune voie à pied : le butin n'est pas semé ici
+    if (acc) { b.lon = acc[0]; b.lat = acc[1]; b.accoste = true; }
     if (famille === "piece") b.valeur = 5 + ((h >>> 4) % 11);
     else if (famille === "coffre") b.valeur = 25 + ((h >>> 4) % 36);
     else b.type = cfg.types[(h >>> 3) % cfg.types.length];
@@ -1925,6 +2029,9 @@ window.Commissions = (function () {
       if (lu.butin && Array.isArray(lu.butin.ramasses)) {
         etat.butin = { ramasses: lu.butin.ramasses };
       }
+      if (lu.ajustements && typeof lu.ajustements === "object") {
+        etat.ajustements = lu.ajustements; // les accostages déjà tranchés ne se recalculent pas
+      }
       if (lu.boutique && Array.isArray(lu.boutique.achats)) {
         etat.boutique = {
           style: lu.boutique.style || "parchemin",
@@ -1962,7 +2069,18 @@ window.Commissions = (function () {
     init: init,
     surFix: surFix,
     surMoveend: surMoveend,
-    etatPourSauvegarde: function () { return etat; },
+    etatPourSauvegarde: function () {
+      // Les accostages (positions sur les voies) sont persistés ; les
+      // exclusions (false), non : une cellule jugée sans chemin alors que
+      // ses tuiles n'étaient pas chargées doit pouvoir être rejugée.
+      if (!etat.ajustements) return etat;
+      var copie = {};
+      for (var k in etat) copie[k] = etat[k];
+      var gardes = {};
+      for (var cle in etat.ajustements) if (etat.ajustements[cle]) gardes[cle] = etat.ajustements[cle];
+      copie.ajustements = gardes;
+      return copie;
+    },
     sauver: function () {
       Core.data.commissions = etat;
       Core.sauver();
@@ -1994,6 +2112,8 @@ window.Commissions = (function () {
       majTrouvailles: majTrouvailles,
       ramasserTrouvailles: ramasserTrouvailles,
       butinCellule: butinCellule,
+      contexteAccostage: contexteAccostage,
+      positionAccostee: positionAccostee,
       descripteurBoutique: descripteurBoutique,
       acheterArticle: acheterArticle,
       basculerStyle: basculerStyle,
