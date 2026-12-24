@@ -39,9 +39,10 @@
     <button id="btn-journal" type="button" title="Quêtes et commissions de la guilde : histoire, commissions, sac">📜 Commissions</button>
     <button id="btn-inventaire" type="button" title="Sac de l'arpenteur : trophées gagnés en mission, à vendre ou à garder">🎒 Sac</button>
     <button id="btn-legende" type="button" title="Signification des symboles et des terrains">🗺 Légende</button>
+    <button id="btn-registre" type="button" title="Registre de la cartographie : pages d'histoire et savoirs de la Guilde, d'Ératosthène à OpenStreetMap">📖 Registre</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-cap" type="button" title="Vue subjective : la carte tourne dans le sens où tu regardes (boussole du téléphone, ou direction de marche en secours)" aria-pressed="false">🧭 Regard</button>
-    <button id="btn-visee" type="button" title="Triangulation : vise au loin dans le sens de ton regard ; trois visées dessinent un triangle dont le cœur rejoint la carte (la portée augmente avec l'altitude)">🔭 Visée</button>
+    <button id="btn-visee" type="button" title="Triangulation : photographie le paysage dans le sens de ton regard ; la visée se trace au cap de ta photo, et trois visées dessinent un triangle dont le cœur rejoint la carte (la portée augmente avec l'altitude)">🔭 Visée</button>
     <button id="btn-export" type="button" title="Télécharger ma sauvegarde">💾 Sauvegarde</button>
     <button id="btn-import" type="button" title="Charger un fichier de sauvegarde exporté : reprends une progression d'arpenteur sans rien perdre">📂 Charger</button>
   </div>
@@ -75,6 +76,12 @@
     <div id="corps-legende"></div>
   </section>
 
+  <section id="volet-registre" class="volet volet-large cache" aria-label="Registre de la cartographie">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>📖 Registre de la cartographie</h2>
+    <div id="corps-registre"></div>
+  </section>
+
   <section id="volet-lettre" class="volet cache" aria-label="Lettre de la guilde">
     <button type="button" class="fermer" data-fermer>✕</button>
     <div id="corps-lettre"></div>
@@ -100,6 +107,7 @@
   </script>
   <script defer src="histoire.js"></script>
   <script defer src="mini-jeux.js"></script>
+  <script defer src="registre.js"></script>
   <script defer src="commissions.js"></script>
   <script defer src="script.js"></script>
 </body>

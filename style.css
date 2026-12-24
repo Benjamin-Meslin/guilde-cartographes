@@ -144,57 +144,8 @@ html, body {
   box-shadow: 0 0 0 2px var(--encre), 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
-/* Regard (vue subjective) : cône de vision + aiguille, pivote sur le point du joueur */
-.marqueur-joueur-fleche {
-  display: none;
-  position: absolute;
-  left: 50%;
-  bottom: -4px;
-  width: 96px;
-  height: 96px;
-  margin-left: -48px;
-  pointer-events: none;
-  /* Aiguille centrale : part du point du joueur (12px au-dessus du bas) vers l'avant */
-  background: linear-gradient(to right,
-    transparent 0, transparent calc(50% - 2px),
-    var(--encre) calc(50% - 2px), var(--encre) calc(50% + 2px),
-    transparent calc(50% + 2px));
-  -webkit-mask-image: linear-gradient(to top, transparent 0 12px, #000 12px);
-  mask-image: linear-gradient(to top, transparent 0 12px, #000 12px);
-  transform-origin: 50% 84px; /* le pivot reste sur le point du joueur */
-  transition: transform 0.2s ease-out;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 1px rgba(243, 234, 216, 0.8));
-}
-
-/* Cône de champ de vision : bords nets de vermillon, cœur estompé avec la distance */
-.marqueur-joueur-fleche::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: conic-gradient(from -30deg at 50% 84px,
-    rgba(160, 48, 39, 0) 0deg,
-    rgba(160, 48, 39, 0.5) 1.5deg,
-    rgba(160, 48, 39, 0.16) 30deg,
-    rgba(160, 48, 39, 0.16) 55deg,
-    rgba(160, 48, 39, 0.5) 58.5deg,
-    rgba(160, 48, 39, 0) 60deg);
-  -webkit-mask-image: radial-gradient(circle 80px at 50% 84px, #000 0 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
-  mask-image: radial-gradient(circle 80px at 50% 84px, #000 0 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
-}
-
-/* Pointe de l'aiguille, au centre du cône : aucun doute sur le sens du regard */
-.marqueur-joueur-fleche::after {
-  content: "";
-  position: absolute;
-  left: calc(50% - 9px);
-  bottom: 86px;
-  width: 0;
-  height: 0;
-  border-left: 9px solid transparent;
-  border-right: 9px solid transparent;
-  border-bottom: 15px solid var(--encre);
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 1px rgba(243, 234, 216, 0.9));
-}
+/* Regard (vue subjective) : la carte tournée porte le sens du regard ;
+   le marqueur du joueur reste un simple point, sans flèche. */
 
 #barre-outils button[aria-pressed="true"] {
   background: var(--accent);
@@ -473,7 +424,8 @@ html, body {
 
 /* ---------- Légende (volet dépliant) ---------- */
 #corps-legende details,
-#corps-journal details {
+#corps-journal details,
+#corps-registre details {
   border: 1px solid var(--encre-claire);
   border-radius: 6px;
   margin: 8px 0;
@@ -482,7 +434,8 @@ html, body {
 }
 
 #corps-legende summary,
-#corps-journal summary {
+#corps-journal summary,
+#corps-registre summary {
   cursor: pointer;
   padding: 8px 0;
   font-family: "Cinzel", Georgia, serif;
@@ -492,10 +445,12 @@ html, body {
 }
 
 #corps-legende summary::-webkit-details-marker,
-#corps-journal summary::-webkit-details-marker { display: none; }
+#corps-journal summary::-webkit-details-marker,
+#corps-registre summary::-webkit-details-marker { display: none; }
 
 #corps-legende summary::before,
-#corps-journal summary::before {
+#corps-journal summary::before,
+#corps-registre summary::before {
   content: "▸";
   display: inline-block;
   margin-right: 6px;
@@ -503,8 +458,17 @@ html, body {
 }
 
 #corps-legende details[open] summary::before,
-#corps-journal details[open] summary::before {
+#corps-journal details[open] summary::before,
+#corps-registre details[open] summary::before {
   transform: rotate(90deg);
+}
+
+/* ---------- Registre de la cartographie ---------- */
+.registre-epoque {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--encre-claire);
 }
 
 .leg-ligne {
@@ -611,6 +575,19 @@ html, body {
   background-position: center;
 }
 
+/* ---------- Attribution des sources (coin haut-droit, libre) ---------- */
+.maplibregl-ctrl-top-right {
+  top: 12px;
+  right: 12px;
+}
+
+.maplibregl-ctrl-attrib {
+  background: var(--papier);
+  border: 2px solid var(--encre);
+  border-radius: 6px;
+  box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.25);
+}
+
 /* ---------- Sac de l'arpenteur ---------- */
 .sac-ligne {
   display: flex;
@@ -637,7 +614,7 @@ html, body {
   #hud {
     top: 8px;
     left: 8px;
-    right: 8px;
+    right: 64px; /* le coin haut-droit reste libre pour l'attribution des sources */
     max-width: none;
     padding: 8px 10px;
   }

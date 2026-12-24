@@ -464,12 +464,13 @@
       derniereAltitude = pos.coords.altitude;
     }
     if (marqueur) marqueur.setLngLat(dernierePosition);
-    // Sans boussole capteur, la direction de marche oriente la vue subjective
+    // Sans boussole capteur, la direction de marche oriente la vue subjective.
+    // Seuil volontairement haut : un GPS immobile invente parfois une vitesse,
+    // et la carte ne doit pas tourner toute seule sur un téléphone posé.
     if (capActif && !capRecu && pos.coords.heading !== null && pos.coords.heading !== undefined && isFinite(pos.coords.heading) &&
-        pos.coords.speed !== undefined && pos.coords.speed !== null && pos.coords.speed > 0.8) {
+        pos.coords.speed !== undefined && pos.coords.speed !== null && pos.coords.speed > 1.2) {
       var cap = ((pos.coords.heading % 360) + 360) % 360;
       dernierCap = cap;
-      flecheRegard(cap);
       orienterCarte(cap);
     }
     var nouvelles = reveler(lat, lon);
@@ -514,16 +515,14 @@
   var dernierBearingCarte = null;
   var veilleCap = null;
 
-  function flecheRegard(cap) {
-    var fleche = document.querySelector(".marqueur-joueur-fleche");
-    if (!fleche) return;
-    fleche.style.display = "block";
-    // Le marqueur DOM ne tourne pas avec la carte : en vue subjective la carte a
-    // bearing = -cap, donc un cap θ s'affiche vers θ + bearing. Sans ça le cône
-    // pointait à 2×cap à l'écran au lieu de vers le haut.
-    var b = carte && carte.getBearing ? carte.getBearing() : 0;
-    var rotation = ((cap + b) % 360 + 360) % 360;
-    fleche.style.transform = "rotate(" + rotation + "deg)";
+  // La boussole frémit à l'arrêt : le cap est lissé (moyenne circulaire) pour
+  // que la carte ne pivote pas toute seule sur un téléphone posé à plat.
+  var capLisse = null;
+  function lisserCap(cap) {
+    if (capLisse === null) { capLisse = cap; return cap; }
+    var ecart = ((cap - capLisse) % 360 + 540) % 360 - 180;
+    capLisse = (capLisse + ecart * 0.3 + 360) % 360;
+    return capLisse;
   }
 
   function orienterCarte(cap) {
@@ -549,8 +548,8 @@
     if (cap === null || !isFinite(cap)) return;
     capRecu = true;
     cap = ((cap % 360) + 360) % 360;
+    cap = lisserCap(cap);
     dernierCap = cap;
-    flecheRegard(cap);
     orienterCarte(cap);
   }
 
@@ -577,9 +576,7 @@
     if (capActif) {
       capActif = false;
       arreterEcouteCap();
-      flecheRegard(0);
-      var fleche = document.querySelector(".marqueur-joueur-fleche");
-      if (fleche) fleche.style.display = "none";
+      capLisse = null;
       dernierBearingCarte = null;
       if (carte) carte.easeTo({ bearing: 0, duration: 300 });
       if (bouton) bouton.setAttribute("aria-pressed", "false");
@@ -657,11 +654,38 @@
     return true;
   }
 
+  // La visée se mérite : le rayon ne se trace qu'après une photo du
+  // paysage. La photo définit la direction : le cap retenu est celui du
+  // moment où elle est prise, comme un cartographe qui vise à travers
+  // son objectif.
   function viser() {
     if (!dernierePosition) {
       statut("Position inconnue : la Guilde ne peut pas viser. Active la localisation.");
       return;
     }
+    var input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.capture = "environment";
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!f) return;
+      var url = URL.createObjectURL(f);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        poserVisee();
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        statut("Photo illisible : la visée attend un paysage net, retente.");
+      };
+      img.src = url;
+    });
+    input.click();
+  }
+
+  function poserVisee() {
     if (dernierCap === null) {
       statut("Une visée a besoin d'un cap : active la boussole (🧭 Regard) ou marche un peu.");
       return;
@@ -938,25 +962,23 @@
       container: "map",
       style: STYLE,
       center: [2.4, 46.5],
-      zoom: 5.6,
-      attributionControl: {
-        compact: true,
-        customAttribution: "© OpenStreetMap contributors, tuiles OpenFreeMap"
-      }
+      zoom: 5.6
     });
 
     var elJoueur = document.createElement("div");
     elJoueur.className = "marqueur-joueur";
-    // Flèche de regard : elle pointe dans le sens où tu regardes (vue subjective)
-    var elFleche = document.createElement("div");
-    elFleche.className = "marqueur-joueur-fleche";
-    elJoueur.appendChild(elFleche);
     marqueur = new maplibregl.Marker({ element: elJoueur })
       .setLngLat([2.4, 46.5])
       .addTo(carte);
 
     // Boussole de guilde : la rose des vents, remise au nord d'un appui
     carte.addControl(new maplibregl.NavigationControl({ showZoom: false, showCompass: true, visualizePitch: false }), "bottom-left");
+
+    // Attribution des sources : en haut à droite, visible et à portée de pouce
+    carte.addControl(new maplibregl.AttributionControl({
+      compact: true,
+      customAttribution: "© OpenStreetMap contributors, tuiles OpenFreeMap"
+    }), "top-right");
 
     carte.on("moveend", function () {
       majBrouillard();
