@@ -273,7 +273,7 @@
   // le premier mouvement peut tarder à écrire cette dernière, la prime ne
   // doit attendre personne pour se verrouiller.
   var CLE_PRIME_FEUILLES = "guilde-cartographes-prime-feuilles-v1";
-  var PRIME_FEUILLES_FL = 2;
+  var PRIME_FEUILLES_FL = 1; // v0.2.29 : 2 fl payait trop cher l'update, la prime reste un geste d'accueil
   var GRAVIER_FIN = 0.001;
   var GRAVIER_GROS = 0.004;
   var RAYON_REVELATION_M = 120;
@@ -500,7 +500,7 @@
   }
 
   // ---------- Prime des feuilles (v0.2.27) : la Guilde paie l'encre déjà posée ----------
-  // À la mise à jour, l'Atlas verse 2 fl par feuille déjà DÉCOUVERTE en
+  // À la mise à jour, l'Atlas verse 1 fl par feuille déjà DÉCOUVERTE en
   // marchant : le travail d'avant n'est pas perdu, il se paie. La prime se
   // verse UNE SEULE FOIS : le drapeau voyage dans la sauvegarde (et les
   // exports) ET dans sa propre clé locale, le premier mouvement pouvant
