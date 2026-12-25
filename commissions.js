@@ -36,6 +36,8 @@
  * directement au même endroit tant qu'un autre lieu se propose), et le
  * composer montre la symbologie réelle : pastilles des couleurs achetées,
  * trio papier-encre-eau des styles, échantillon des polices.
+ * v0.2.42 : les tirages d'énigmes (commissions M et chapitres de l'histoire)
+ * ne posent l'énigme d'un cartographe que si sa fiche est débloquée.
  */
 "use strict";
 
@@ -484,7 +486,11 @@ window.Commissions = (function () {
       case "messageChiffre":
         var banque = [];
         for (var i = 0; i < H.ENIGMES.length; i++) {
-          if (H.ENIGMES[i].palier <= palier + 1) banque.push(H.ENIGMES[i]);
+          if (H.ENIGMES[i].palier > palier + 1) continue;
+          // v0.2.42 : l'énigme d'un cartographe ne se pose que si sa fiche
+          // est débloquée (le joueur a lu son histoire)
+          if (H.ENIGMES[i].fiche && etat.fiches.trouvees.indexOf(H.ENIGMES[i].fiche) === -1) continue;
+          banque.push(H.ENIGMES[i]);
         }
         return { enigme: choisir(banque) };
       case "croquis":
@@ -2725,7 +2731,11 @@ window.Commissions = (function () {
   function choisirEnigmePalier(palier) {
     var banque = [];
     for (var i = 0; i < H.ENIGMES.length; i++) {
-      if (H.ENIGMES[i].palier === palier) banque.push(H.ENIGMES[i]);
+      if (H.ENIGMES[i].palier !== palier) continue;
+      // v0.2.42 : l'énigme d'un cartographe n'est posée par l'histoire que
+      // si sa fiche est débloquée
+      if (H.ENIGMES[i].fiche && etat.fiches.trouvees.indexOf(H.ENIGMES[i].fiche) === -1) continue;
+      banque.push(H.ENIGMES[i]);
     }
     if (!banque.length) banque = H.ENIGMES;
     return choisir(banque);

@@ -2,6 +2,10 @@
  * PNJ caractérisés, quêtes de l'histoire principale (l'Atlas aux pages manquantes,
  * 16 quêtes réparties en 7 chapitres), banque d'énigmes du Message chiffré,
  * catégories de repérage.
+ * v0.2.41 : banque d'énigmes étendue de 12 à 31.
+ * v0.2.42 : énigmes érudit (champ registre : la page du Grand Registre qui
+ * éclaire, dépliée dans le mini-jeu) et énigmes de collection (champ fiche :
+ * un cartographe, posées seulement si sa fiche est débloquée).
  */
 "use strict";
 
@@ -373,7 +377,26 @@ window.HISTOIRE = (function () {
     { palier: 4, question: "Je mesure en degrés l'éloignement du nord ; personne ne m'a jamais vue, on me calcule. Qui suis-je ?", reponses: ["la latitude", "une latitude", "latitude"], indice: "Sa compagne mesure l'est et l'ouest." },
     { palier: 4, question: "Je dis au navire s'il arrive trop tôt ou trop tard sur sa terre, et les chronomètres ont été inventés pour me trouver. Qui suis-je ?", reponses: ["la longitude", "une longitude", "longitude"], indice: "Sa compagne mesure le nord et le sud." },
     { palier: 4, question: "J'aplatis la rondeur du monde sur la feuille, et j'en assume tous les mensonges. Qui suis-je ?", reponses: ["une projection", "la projection", "projection"], indice: "Mercator en a signé une célèbre." },
-    { palier: 4, question: "Je ne touche aucun pôle, mais tous les degrés partent de moi, et le jour m'y dure toujours douze heures. Qui suis-je ?", reponses: ["l equateur", "equateur", "la ligne d equateur"], indice: "Je partage la terre en deux hémisphères." }
+    { palier: 4, question: "Je ne touche aucun pôle, mais tous les degrés partent de moi, et le jour m'y dure toujours douze heures. Qui suis-je ?", reponses: ["l equateur", "equateur", "la ligne d equateur"], indice: "Je partage la terre en deux hémisphères." },
+    // v0.2.42 : énigmes érudit, elles citent la page du Grand Registre qui éclaire
+    { palier: 3, question: "Planté droit au soleil, je porte une ombre qui mesure les heures et les angles du ciel. Qui suis-je ?", reponses: ["un gnomon", "le gnomon", "gnomon"], indice: "C'est un bâton de mesure, cousin du cadran solaire.", registre: "Ératosthène et la taille du monde" },
+    { palier: 3, question: "Carte marine née en Méditerranée, je suis couverte de roses et de lignes de cap, et les marins me lisent port après port. Qui suis-je ?", reponses: ["un portulan", "le portulan", "portulan", "les portulans", "portulans"], indice: "La Carte Pisane est l'une des plus vieilles.", registre: "La boussole et les portulans" },
+    { palier: 3, question: "Seize branches sur les cartes des marins, je nomme les caps et j'oriente le regard des navigateurs. Qui suis-je ?", reponses: ["la rose des vents", "une rose des vents", "rose des vents", "la rose du vent", "rose du vent"], indice: "Le nord y est souvent fleuré.", registre: "La boussole et les portulans" },
+    { palier: 3, question: "Le titan qui portait le ciel me prête son nom, et Mercator m'employa le premier pour des recueils de cartes. Qui suis-je ?", reponses: ["un atlas", "l atlas", "atlas"], indice: "On me feuillette, on m'offre, on m'empile sur les étagères.", registre: "Mercator, la carte des navigateurs" },
+    { palier: 4, question: "Delambre et Méchain me traquèrent de Dunkerque à Barcelone pour me définir comme la dix-millionième partie du quart du méridien. Qui suis-je ?", reponses: ["le metre", "un metre", "metre"], indice: "C'est l'unité qui règle tous tes pas.", registre: "Le mètre et le méridien" },
+    { palier: 4, question: "Une seule base mesurée au sol, puis plus jamais de chaîne : seulement des angles, de clocher en clocher. Quelle méthode couvrit ainsi la France entière ?", reponses: ["la triangulation", "une triangulation", "triangulation"], indice: "Elle travaille en réseaux de triangles.", registre: "La triangulation, l'art de viser" },
+    { palier: 4, question: "Née en 2004, surnommée la Wikipédia des cartes, je suis le monde partagé que ta Guilde arpente à chaque commission. Qui suis-je ?", reponses: ["openstreetmap", "osm"], indice: "Trois mots anglais : les initiales sont sur tes commissions.", registre: "OpenStreetMap, la carte des arpenteurs" },
+    // v0.2.42 : énigmes de collection, une par cartographe, posées si sa fiche est débloquée
+    { palier: 3, question: "Bibliothécaire d'Alexandrie, je mesurai la Terre entière avec un puits, un bâton et des pas comptés par des professionnels. Qui suis-je ?", reponses: ["eratosthene"], indice: "Il inventa aussi le mot « géographie ».", fiche: "eratosthene" },
+    { palier: 3, question: "Ma Géographie donna à chaque lieu une adresse de nombres, et Colomb navigua sur mes cartes aux longitudes trop courtes. Qui suis-je ?", reponses: ["ptolemee", "claude ptolemee"], indice: "Alexandrie encore, quatorze siècles d'autorité.", fiche: "ptolemee" },
+    { palier: 3, question: "Pour le roi Roger de Sicile, je dessinai le monde connu le sud en haut : la Tabula Rogeriana. Qui suis-je ?", reponses: ["al idrisi", "idrisi"], indice: "Un géographe arabe de Palerme.", fiche: "idrisi" },
+    { palier: 3, question: "Dans mon atelier des Vosges, je baptisai l'Amérique en 1507, puis regrettai le baptême sur mes cartes suivantes. Qui suis-je ?", reponses: ["waldseemuller", "martin waldseemuller"], indice: "Un nom d'imprimeur allemand, honorant Amerigo.", fiche: "waldseemuller" },
+    { palier: 3, question: "Ma projection de 1569 mit les caps en lignes droites, et le Groenland enfle sur mes cartes pour toujours. Qui suis-je ?", reponses: ["mercator", "gerardus mercator", "gerard mercator"], indice: "Son nom reste sur toutes les cartes du monde.", fiche: "mercator" },
+    { palier: 4, question: "En 1570, j'assemblai dans un même livre des cartes dues à d'autres mains : le premier atlas moderne. Qui suis-je ?", reponses: ["ortelius", "abraham ortelius"], indice: "Anvers, et le Theatrum Orbis Terrarum.", fiche: "ortelius" },
+    { palier: 4, question: "Je triai les témoignages et rayai les îles de légende, et le royaume rapetissa sur mes cartes : Louis XIV m'en fit le reproche. Qui suis-je ?", reponses: ["delisle", "guillaume delisle"], indice: "Un Français qui rendit aux cartes leur honnêteté.", fiche: "delisle" },
+    { palier: 4, question: "De clocher en clocher, mes triangles couvrirent le royaume entier : la première grande carte topographique d'un pays. Qui suis-je ?", reponses: ["cassini", "cesar francois cassini", "cassini de thury"], indice: "Une dynastie d'astronomes parisiens.", fiche: "cassini" },
+    { palier: 4, question: "Marchand enrichi, je pris la mesure des choses à cinquante ans et arpentai mon archipel à pied dix-sept ans durant. Qui suis-je ?", reponses: ["ino tadataka", "inotadataka", "tadataka"], indice: "Il mesura le Japon, du Hokkaidō au Kyūshū.", fiche: "inotadataka" },
+    { palier: 4, question: "Ligne à ligne, je traçai le plancher de l'Atlantique et y vis la vallée qui court au milieu des océans. Qui suis-je ?", reponses: ["marie tharp", "tharp"], indice: "Une cartographe de New York, océans et plaques.", fiche: "tharp" }
   ];
 
   // ---------- Catégories de repérage et d'Overpass ----------

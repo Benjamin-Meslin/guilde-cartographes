@@ -5,6 +5,8 @@
  * Fresque urbaine (photo d'un graffiti + tracé, même moteur que le croquis).
  * v0.2.39 : la Carte déchirée tire ses cartes dans le dossier cartes/ du
  * site (PNG de cartes anciennes, découverte par sondes, recadrage carré).
+ * v0.2.42 : le Message chiffré déplie la page du Grand Registre qui éclaire
+ * son énigme (énigmes érudit) et signale les énigmes de collection (fiche).
  */
 "use strict";
 
@@ -409,6 +411,39 @@ window.MiniJeux = (function () {
     carte.className = "lettre-enigme";
     carte.textContent = enigme.question;
     conteneur.appendChild(carte);
+
+    // v0.2.42 : l'énigme érudit cite sa page du Grand Registre (dossier
+    // dépliant, sans quitter le mini-jeu) ; l'énigme de collection renvoie
+    // à la fiche du cartographe, relisible au coffre ou dans le journal.
+    if (enigme.registre && window.REGISTRE && window.REGISTRE.pages) {
+      for (var pr = 0; pr < window.REGISTRE.pages.length; pr++) {
+        if (window.REGISTRE.pages[pr].titre === enigme.registre) {
+          var aide = document.createElement("details");
+          aide.className = "aide-registre";
+          var sommaire = document.createElement("summary");
+          sommaire.textContent = "📖 Éclairage du Grand Registre";
+          aide.appendChild(sommaire);
+          var source = document.createElement("p");
+          source.className = "aide-registre-source";
+          source.textContent = "Page « " + window.REGISTRE.pages[pr].titre + " » du Grand Registre (bouton 📖 Registre) :";
+          aide.appendChild(source);
+          var parAide = window.REGISTRE.pages[pr].paragraphes;
+          for (var pa = 0; pa < parAide.length; pa++) {
+            var pp = document.createElement("p");
+            pp.textContent = parAide[pa];
+            aide.appendChild(pp);
+          }
+          conteneur.appendChild(aide);
+          break;
+        }
+      }
+    }
+    if (enigme.fiche) {
+      var noteCollection = document.createElement("p");
+      noteCollection.className = "mini-jeu-note";
+      noteCollection.textContent = "📜 Énigme de collection : elle honore un cartographe dont la fiche dort dans ton coffre (Sac → Coffre aux trésors) ou dans le journal. Relis-la si la mémoire tremble.";
+      conteneur.appendChild(noteCollection);
+    }
 
     var champ = document.createElement("input");
     champ.type = "text";

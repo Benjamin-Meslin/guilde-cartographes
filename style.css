@@ -338,6 +338,33 @@ html, body {
 
 .mini-jeu-note { font-size: 13px; color: var(--encre-claire); }
 
+/* v0.2.42 : éclairage du Grand Registre dans le Message chiffré */
+.aide-registre {
+  margin: 10px 0;
+  padding: 8px 12px;
+  background: #f8f2e2;
+  border: 1px solid var(--encre-claire);
+  border-radius: 4px;
+  text-align: left;
+}
+.aide-registre summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 14px;
+}
+.aide-registre .aide-registre-source {
+  font-style: italic;
+  color: var(--encre-claire);
+  font-size: 13px;
+  margin: 8px 0 4px;
+}
+.aide-registre p {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .mini-jeu-retour {
   font-size: 14px;
   font-style: italic;
