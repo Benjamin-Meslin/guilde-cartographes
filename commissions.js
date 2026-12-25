@@ -10,6 +10,20 @@
  * miroir Overpass avec délai de garde par tentative et relance automatique après une panne.
  * v0.2.7 : accostage piéton du butin et des trouvailles, posés sur les voies accessibles
  * à pied (lues dans les tuiles vectorielles déjà chargées, aucun aller-retour réseau).
+ * v0.2.35 : commissions denses près de l'arpenteur. Le palier d'un kilomètre
+ * trie ses POI par distance (les places se remplissent d'abord sous les 500 m),
+ * les catégories Overpass s'élargissent (panneaux, arrêts, mémoriaux), et quand
+ * les POI réels ne suffisent pas, la Guilde plante une commission fictive le
+ * long d'un sentier piéton interpolée dans la géométrie de la voie (plafonnée
+ * pour que les POI réels du monde partagé restent majoritaires).
+ * v0.2.36 : objets vivants. Pièces, coffres et curiosités éphémères qui
+ * apparaissent près de l'arpenteur au fil de ses pas, à une cadence et en
+ * des lieux tirés au sort (accostés sur les voies à pied des tuiles chargées,
+ * zéro réseau), expirent d'eux-mêmes et ne mémorisent jamais d'exclusion.
+ * v0.2.37 : marqueurs personnels. La Pochette de marqueurs se vend chez
+ * Barnabé Rouquin : l'arpenteur pose ses croix et maisons d'un appui long
+ * sur la carte (le tracé, l'effacement et l'itinéraire vivent dans script.js),
+ * et la légende présente les pastilles de l'arpenteur.
  */
 "use strict";
 
@@ -25,6 +39,29 @@ window.Commissions = (function () {
   // portée de pas), puis 2, puis 6, puis 20. Même hors de la carte visible,
   // les commissions proches restent dans le journal.
   var RAYONS_RECHERCHE = [1000, 2000, 6000, 20000];
+  // v0.2.35 : densité près de l'arpenteur. Les POI du premier palier (1 km)
+  // sont triés par distance et le composer pioche dans une fenêtre de
+  // proches : les places se remplissent d'abord sous les 500 m, puis sous
+  // le kilomètre, avant d'élargir la cascade. Un seul appel par palier.
+  var FENETRE_PROXIMITE = 4;
+  // Commissions fictives sur les voies piétonnes (v0.2.35) : posées le long
+  // des sentiers quand les POI réels ne suffisent pas, seulement à portée
+  // de pas (RAYON_FICTIF_M), jamais dans les bottes de l'arpenteur
+  // (DIST_MIN_FICTIVE_M), et plafonnées à un tiers des places pour que les
+  // POI du monde partagé restent majoritaires dans le journal.
+  var RAYON_FICTIF_M = 1000;
+  var PLAFOND_FICTIVES = 1;
+  var DIST_MIN_FICTIVE_M = 80;
+  var ECART_PIQUET_M = 60;
+  // Objets vivants (v0.2.36) : le monde respire près de l'arpenteur. Des
+  // pièces, coffres et curiosités éphémères naissent au fil des pas, à une
+  // cadence et en des lieux tirés au sort, s'accostent sur les voies à pied
+  // des tuiles déjà chargées (zéro réseau), expirent d'eux-mêmes et ne
+  // mémorisent JAMAIS d'exclusion : chaque tirage est neuf.
+  var VIVANTS_CADENCE_MS = [40000, 300000];   // un objet tente de naître toutes les 40 s à 5 min
+  var VIVANTS_EXPIRE_MS = [900000, 2700000];  // il s'évapore au bout de 15 à 45 min
+  var VIVANTS_DISTANCE_M = [120, 900];        // jamais dans les bottes, jamais hors de portée de pas
+  var VIVANTS_PLAFOND = 6;                    // la carte n'en noircit pas
   var XP_PALIERS = [10, 25, 50, 100];
   var FL_PALIERS = [10, 20, 35, 60];
 
@@ -51,6 +88,7 @@ window.Commissions = (function () {
     tropheesEnAttente: [],
     trouvailles: { graine: 0, ramassees: [] },
     butin: { ramasses: [], quand: {} },
+    objetsVivants: { actifs: [], horizon: 0 },
     fiches: { trouvees: [] },
     ajustements: {},
     boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, grille: false, enseignes: [], toponymes: [], police: "regular" },
@@ -182,7 +220,7 @@ window.Commissions = (function () {
       var cat = H.CATEGORIES[categories[i]];
       q += "nwr(around:" + rayon + "," + lat.toFixed(5) + "," + lon.toFixed(5) + ")" + cat.filtre + ";";
     }
-    q += ");out center 60;";
+    q += ");out center 200;";
     var requete = function (serveur) {
       return requeteOverpass(serveur, q);
     };
@@ -211,6 +249,22 @@ window.Commissions = (function () {
     });
   }
 
+  // v0.2.35 : les voies piétonnes autour de l'arpenteur, pour poser une
+  // commission fictive le long d'un sentier quand les POI réels manquent.
+  // Le mot-clé « geom » rend la géométrie complète des ways : la position
+  // s'interpole le long d'un segment au hasard, pas seulement aux croisements.
+  function overpassVoies(lat, lon, rayon) {
+    var q = "[out:json][timeout:20];way(around:" + rayon + "," + lat.toFixed(5) + "," + lon.toFixed(5) +
+      ')["highway"~"^(footway|path|pedestrian|steps)$"];out geom 40;';
+    var suite = Promise.reject(new Error("Aucun serveur essayé"));
+    for (var s = 0; s < SERVEURS_OVERPASS.length; s++) {
+      (function (serveur) {
+        suite = suite.catch(function () { return requeteOverpass(serveur, q); });
+      })(SERVEURS_OVERPASS[s]);
+    }
+    return suite;
+  }
+
   function poiCorrespond(e, cle) {
     var t = e.tags;
     switch (cle) {
@@ -220,6 +274,10 @@ window.Commissions = (function () {
       case "pointDeVue": return t.tourism === "viewpoint";
       case "oeuvre": return t.tourism === "artwork";
       case "mairie": return t.amenity === "townhall";
+      // v0.2.35 : catégories élargies pour densifier les alentours
+      case "panneau": return t.tourism === "information";
+      case "arret": return t.highway === "bus_stop";
+      case "memorial": return t.historic === "memorial" || t.historic === "monument";
       default: return false;
     }
   }
@@ -382,7 +440,9 @@ window.Commissions = (function () {
     croquis: { lettre: "C", pnj: "ysolt" },
     carteDechiree: { lettre: "D", pnj: "anselme" },
     itineraire: { lettre: "I", pnj: "ysolt" },
-    graffiti: { lettre: "A", pnj: "ysolt" }
+    graffiti: { lettre: "A", pnj: "ysolt" },
+    // v0.2.35 : commission fictive des sentiers, sans POI du monde partagé
+    balisage: { lettre: "K", pnj: "ysolt" }
   };
 
   // Trophées glissés dans le sac à la fin d'une commission (la Guilde les rachète).
@@ -393,7 +453,8 @@ window.Commissions = (function () {
     croquis: { nom: "Craie de terrain", emoji: "🖍", valeur: 12 },
     carteDechiree: { nom: "Fragment de carte", emoji: "🗺️", valeur: 20 },
     itineraire: { nom: "Boussole ébréchée", emoji: "🧭", valeur: 18 },
-    graffiti: { nom: "Pochoir d'artiste", emoji: "🎨", valeur: 15 }
+    graffiti: { nom: "Pochoir d'artiste", emoji: "🎨", valeur: 15 },
+    balisage: { nom: "Piquet de frêne", emoji: "🪧", valeur: 8 }
   };
 
   // ------------------------------------------------------------------
@@ -586,6 +647,36 @@ window.Commissions = (function () {
     return null;
   }
 
+  // v0.2.36 : l'accostage des objets vivants, sans mémoire. Contrairement
+  // aux cellules de la grille, un vivant ne mémorise aucune exclusion :
+  // un tirage qui échoue n'entache pas les suivants, chaque objet renaît
+  // neuf. Même projection et mêmes garde-fous que positionAccostee.
+  function accosterSansMemo(lat, lon, ctx) {
+    if (!ctx) return null;
+    // le point n'est pas dans le cadre chargé : on ne décide rien sur des tuiles absentes
+    if (lon < ctx.ouest || lon > ctx.est || lat < ctx.sud || lat > ctx.nord) return null;
+    // des tuiles non chargées se présentent comme une carte vide : ne pas conclure
+    if (!ctx.segments.length) return null;
+    var cos = Math.cos(lat * Math.PI / 180);
+    var px = lon * cos, py = lat;
+    var dMin = Infinity, accoste = null;
+    for (var s = 0; s < ctx.segments.length; s++) {
+      var a = ctx.segments[s][0], b = ctx.segments[s][1];
+      var ax = a[0] * cos, ay = a[1], bx = b[0] * cos, by = b[1];
+      var dx = bx - ax, dy = by - ay;
+      var norm2 = dx * dx + dy * dy;
+      var t = norm2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / norm2 : 0;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      var qx = ax + t * dx, qy = ay + t * dy;
+      var d2 = (px - qx) * (px - qx) + (py - qy) * (py - qy);
+      if (d2 < dMin) { dMin = d2; accoste = [qx / cos, qy]; }
+    }
+    if (accoste && Math.sqrt(dMin) * 111320 <= ACCOSTAGE_RAYON_M) {
+      return [Math.round(accoste[0] * 1e6) / 1e6, Math.round(accoste[1] * 1e6) / 1e6];
+    }
+    return false;
+  }
+
   // ------------------------------------------------------------------
   // Échoppe de Capucine (v0.2.8) : la boutique n'est plus un bouton,
   // c'est un lieu à trouver en marchant. Chaque secteur du monde
@@ -707,11 +798,81 @@ window.Commissions = (function () {
   }
 
 
+  // ------------------------------------------------------------------
+  // Objets vivants (v0.2.36) : le monde respire près de l'arpenteur.
+  // À chaque passe de majTrouvailles, si l'horizon tiré au sort est
+  // dépassé, UN objet tente de naître : distance et cap aléatoires
+  // depuis le joueur, accosté sur la voie à pied la plus proche lue
+  // dans les tuiles chargées (zéro réseau). Pas de setInterval : la
+  // cadence reste aléatoire et l'appareil dort. Tuiles absentes : la
+  // passe reste indécise et retente à la suivante ; jamais d'exclusion
+  // catégorique mémorisée pour les vivants, contrairement aux cellules.
+  // ------------------------------------------------------------------
+  function tirageVivant(borne) {
+    return borne[0] + Math.random() * (borne[1] - borne[0]);
+  }
+
+  function purgerVivants(maintenant) {
+    var garde = [];
+    for (var i = 0; i < etat.objetsVivants.actifs.length; i++) {
+      if (etat.objetsVivants.actifs[i].expire > maintenant) garde.push(etat.objetsVivants.actifs[i]);
+    }
+    if (garde.length !== etat.objetsVivants.actifs.length) {
+      etat.objetsVivants.actifs = garde;
+      return true;
+    }
+    return false;
+  }
+
+  function majVivants(ctx) {
+    var p = Core.position();
+    if (!p) return false;
+    var maintenant = Date.now();
+    var changement = purgerVivants(maintenant);
+    if (typeof etat.objetsVivants.horizon !== "number" || etat.objetsVivants.horizon <= 0) {
+      etat.objetsVivants.horizon = maintenant + tirageVivant(VIVANTS_CADENCE_MS);
+    }
+    if (maintenant < etat.objetsVivants.horizon) return changement;
+    if (etat.objetsVivants.actifs.length >= VIVANTS_PLAFOND) {
+      etat.objetsVivants.horizon = maintenant + tirageVivant(VIVANTS_CADENCE_MS);
+      return changement;
+    }
+    var cap = Math.random() * 2 * Math.PI;
+    var dist = tirageVivant(VIVANTS_DISTANCE_M);
+    var latCible = p[1] + dist * Math.cos(cap) / 111320;
+    var lonCible = p[0] + dist * Math.sin(cap) / (111320 * Math.cos(p[1] * Math.PI / 180));
+    var acc = accosterSansMemo(latCible, lonCible, ctx || contexteAccostage());
+    if (acc === null) return changement; // tuiles absentes : indécis, la passe suivante retentera
+    if (acc) {
+      if (emplacementLibre(acc[1], acc[0])) {
+        var famille = FAMILLES_BUTIN[Math.floor(Math.random() * FAMILLES_BUTIN.length)];
+        var vivant = {
+          id: "v" + maintenant + "-" + Math.floor(Math.random() * 100000),
+          famille: famille,
+          lat: acc[1],
+          lon: acc[0],
+          pose: maintenant,
+          expire: maintenant + tirageVivant(VIVANTS_EXPIRE_MS)
+        };
+        if (famille === "piece") vivant.valeur = 5 + Math.floor(Math.random() * 11);
+        else if (famille === "coffre") vivant.valeur = 25 + Math.floor(Math.random() * 36);
+        else vivant.type = BUTIN.curiosite.types[Math.floor(Math.random() * BUTIN.curiosite.types.length)];
+        etat.objetsVivants.actifs.push(vivant);
+        changement = true;
+        Core.statut("Quelque chose brille à l'horizon...");
+      }
+    }
+    // né, recalé ou raté : l'horizon se retire, la cadence reste aléatoire
+    etat.objetsVivants.horizon = maintenant + tirageVivant(VIVANTS_CADENCE_MS);
+    return changement;
+  }
+
   function majTrouvailles() {
     var carte = Core.carte();
     if (!carte || !carte.getSource("trouvailles")) return;
     var b = carte.getBounds();
     var ctx = contexteAccostage(); // les segments piétons des tuiles chargées, une seule fois
+    var vivantsChangent = majVivants(ctx); // v0.2.36 : le monde respire aussi
     var features = [];
     var latMin = Math.floor(b.getSouth() / TROUVAILLE_DLAT) - 1;
     var latMax = Math.ceil(b.getNorth() / TROUVAILLE_DLAT) + 1;
@@ -752,8 +913,27 @@ window.Commissions = (function () {
         }
       }
     }
+    // v0.2.36 : les objets vivants se dessinent comme le butin, mêmes
+    // pastilles, mais ils ne durent qu'un moment : nés du hasard près de
+    // l'arpenteur, ils s'évaporent à l'expiration tirée à leur naissance.
+    for (var vi = 0; vi < etat.objetsVivants.actifs.length; vi++) {
+      var viv = etat.objetsVivants.actifs[vi];
+      var cfgV = BUTIN[viv.famille];
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [viv.lon, viv.lat] },
+        properties: {
+          lettre: viv.famille === "curiosite" ? viv.type.lettre : cfgV.lettre,
+          couleur: viv.famille === "curiosite" ? viv.type.couleur : cfgV.couleur,
+          titre: viv.famille === "curiosite" ? viv.type.nom : cfgV.titre
+        }
+      });
+    }
     carte.getSource("trouvailles").setData({ type: "FeatureCollection", features: features });
-    if (ajustementsNouveaux) { ajustementsNouveaux = false; Core.sauver(); } // les accostages rejoignent la sauvegarde
+    if (ajustementsNouveaux || vivantsChangent) {
+      ajustementsNouveaux = false;
+      Core.sauver(); // les accostages et les vivants rejoignent la sauvegarde
+    }
   }
 
   function ramasserTrouvailles(lat, lon) {
@@ -792,6 +972,31 @@ window.Commissions = (function () {
           prise = true;
         }
       }
+    }
+    // les objets vivants (v0.2.36) : nés du hasard près de l'arpenteur,
+    // ils se ramassent comme le butin (même cueillette, mêmes messages),
+    // puis disparaissent pour de bon : ils ne repoussent jamais.
+    for (var vv = etat.objetsVivants.actifs.length - 1; vv >= 0; vv--) {
+      var viv = etat.objetsVivants.actifs[vv];
+      if (Core.distanceMetres(lat, lon, viv.lat, viv.lon) > rayonCueillette()) continue;
+      if (viv.famille === "piece") {
+        Core.ajouterFlorins(viv.valeur);
+        Core.statut("Une pièce de florin ! +" + viv.valeur + " fl : la Guilde note tout.");
+      } else if (viv.famille === "coffre") {
+        Core.ajouterFlorins(viv.valeur);
+        Core.statut("Un coffre oublié ! +" + viv.valeur + " fl dedans, l'encre était libre.");
+      } else {
+        // Le sac déborde : la curiosité vivante reste où elle est, visible
+        // sur la carte ; elle se ramassera après une vente ou une agrafe.
+        if (!sacPeutAccueillir(viv.type.nom)) {
+          Core.statut("Ton sac est plein (" + typesSac() + "/" + capaciteSac() + " places) : " + viv.type.nom + " " + viv.type.emoji + " reste au sol. Vends, ou étends ton sac chez Capucine.");
+          continue;
+        }
+        etat.inventaire.push({ nom: viv.type.nom, emoji: viv.type.emoji, valeur: viv.type.valeur, quand: Date.now() });
+        Core.statut("Curiosité ! " + viv.type.nom + " " + viv.type.emoji + " rejoint ton sac (la Guilde rachète " + viv.type.valeur + " fl).");
+      }
+      etat.objetsVivants.actifs.splice(vv, 1);
+      prise = true;
     }
     if (prise) {
       if (trouvePrise) {
@@ -1294,6 +1499,7 @@ window.Commissions = (function () {
       case "croquis": return "Croquis sur le vif (" + params.seuil + " %)";
       case "itineraire": return "Itinéraire de l'arpenteur (" + params.etapes + " étapes)";
       case "graffiti": return "Fresque urbaine (" + params.seuil + " %)";
+      case "balisage": return "Baliser un sentier";
       default: return "Commission";
     }
   }
@@ -1302,17 +1508,45 @@ window.Commissions = (function () {
   // puis 20. La Guilde élargit TANT QUE des places restent vides : les
   // commissions se cherchent d'abord à portée de marche, et une place
   // libre ne reste jamais vide tant qu'un rayon plus large peut la remplir.
+  // v0.2.35 : à chaque palier, les POI sont triés par distance avant le
+  // composer, qui pioche dans les plus proches : les places se remplissent
+  // d'abord sous les 500 m, puis sous le kilomètre. Et quand les POI réels
+  // du palier ne suffisent pas, la Guilde plante une commission fictive le
+  // long d'un sentier piéton du même rayon (plafonnée, cf. PLAFOND_FICTIVES).
+  var CATEGORIES_RECHERCHE = ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre", "panneau", "arret", "memorial"];
+
   function chercherAutour(p, palier, estVille, tour, cumul) {
     var deja = cumul || 0;
-    return overpass(p[1], p[0], ["banc", "fontaine", "arbre", "pointDeVue", "oeuvre"], RAYONS_RECHERCHE[tour])
+    var cats = [];
+    for (var i = 0; i < CATEGORIES_RECHERCHE.length; i++) {
+      if (H.CATEGORIES[CATEGORIES_RECHERCHE[i]]) cats.push(CATEGORIES_RECHERCHE[i]);
+    }
+    return overpass(p[1], p[0], cats, RAYONS_RECHERCHE[tour])
       .then(function (pois) {
-        var enDernier = tour + 1 >= RAYONS_RECHERCHE.length;
-        var ajoutees = composer(pois, palier, estVille, enDernier, deja);
-        if (etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
-          messageGeneration = "La Guilde élargit ses registres : elle fouille à " + (RAYONS_RECHERCHE[tour + 1] / 1000) + " km autour de toi...";
-          Core.statut(messageGeneration);
-          return chercherAutour(p, palier, estVille, tour + 1, deja + ajoutees);
+        for (var cle in pois) {
+          if (pois.hasOwnProperty(cle)) {
+            (function (liste) {
+              liste.sort(function (a, b) {
+                return Core.distanceMetres(p[1], p[0], a.lat, a.lon) -
+                       Core.distanceMetres(p[1], p[0], b.lat, b.lon);
+              });
+            })(pois[cle]);
+          }
         }
+        var enDernier = tour + 1 >= RAYONS_RECHERCHE.length;
+        var ajoutees = composer(pois, palier, estVille, enDernier, deja, p);
+        var apresFictive = Promise.resolve(0);
+        if (etat.actives.length < NB_MAX_ACTIVES && nbFictivesActives() < PLAFOND_FICTIVES &&
+            RAYONS_RECHERCHE[tour] <= RAYON_FICTIF_M) {
+          apresFictive = poserCommissionVoie(p, palier, RAYONS_RECHERCHE[tour]);
+        }
+        return apresFictive.then(function (fictives) {
+          if (etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
+            messageGeneration = "La Guilde élargit ses registres : elle fouille à " + (RAYONS_RECHERCHE[tour + 1] / 1000) + " km autour de toi...";
+            Core.statut(messageGeneration);
+            return chercherAutour(p, palier, estVille, tour + 1, deja + ajoutees + fictives);
+          }
+        });
       });
   }
 
@@ -1368,7 +1602,7 @@ window.Commissions = (function () {
     return n;
   }
 
-  function composer(pools, palier, estVille, enDernier, cumul) {
+  function composer(pools, palier, estVille, enDernier, cumul, pos) {
     var deja = cumul || 0;
     var typesPresents = {};
     for (var i = 0; i < etat.actives.length; i++) typesPresents[etat.actives[i].type] = true;
@@ -1396,10 +1630,22 @@ window.Commissions = (function () {
       }
       return v;
     }
+    // v0.2.35 : la Guilde préfère les POI à portée de pas. Chaque liste
+    // libre se trie par distance (le palier les a déjà triés, les listes
+    // fusionnées demandent un nouveau tri) et la fenêtre ne propose que
+    // les FENETRE_PROXIMITE plus proches : assez de variété pour ne pas
+    // retomber toujours au même endroit, assez de proximité pour denses.
+    function trierProche(liste) {
+      if (!pos || !liste || !liste.length) return liste;
+      return liste.slice().sort(function (a, b) {
+        return Core.distanceMetres(pos[1], pos[0], a.lat, a.lon) -
+               Core.distanceMetres(pos[1], pos[0], b.lat, b.lon);
+      });
+    }
     function prendre(liste) {
-      var dispo = libres(liste);
+      var dispo = trierProche(libres(liste));
       if (!dispo.length) return null;
-      var p = choisir(dispo);
+      var p = choisir(dispo.slice(0, FENETRE_PROXIMITE));
       pris[p.id] = true;
       return p;
     }
@@ -1421,8 +1667,9 @@ window.Commissions = (function () {
       var pCro = prendre((pools.pointDeVue || []).concat(pools.oeuvre || [], pools.fontaine || []));
       if (pCro) plans.push({ type: "croquis", poi: pCro });
     }
-    // grimoire, message chiffré, carte déchirée : chacune sa table
-    var tables = (pools.banc || []).concat(pools.oeuvre || []);
+    // grimoire, message chiffré, carte déchirée : chacune sa table (les
+    // tables de pique-nique et les panneaux font aussi de bons pupitres)
+    var tables = (pools.banc || []).concat(pools.oeuvre || [], pools.panneau || [], pools.arret || []);
     if (!typesPresents.grimoire) {
       var pGri = prendre(tables);
       if (pGri) plans.push({ type: "grimoire", poi: pGri });
@@ -1438,10 +1685,10 @@ window.Commissions = (function () {
     // itinéraire
     var nbEtapes = [2, 3, 3, 4][palier];
     if (!typesPresents.itineraire) {
-      var fond = libres((pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || []));
+      var fond = trierProche(libres((pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || [], pools.panneau || [], pools.memorial || [])));
       if (fond.length >= nbEtapes) {
         var etapes = [];
-        var base = choisir(fond);
+        var base = choisir(fond.slice(0, FENETRE_PROXIMITE));
         pris[base.id] = true;
         etapes.push(base);
         var reste = fond.filter(function (f) { return f.id !== base.id; });
@@ -1526,6 +1773,89 @@ window.Commissions = (function () {
     }
     // sinon : silence, la cascade continue de fouiller un rayon plus large
     return ajoutees;
+  }
+
+  // ------------------------------------------------------------------
+  // v0.2.35 : commissions fictives sur les voies piétonnes. Quand les POI
+  // réels du monde partagé ne remplissent pas les places à portée de pas,
+  // la Guilde plante un piquet le long d'un sentier : la position
+  // s'interpole dans la géométrie de la voie (pas seulement aux nœuds),
+  // la commission reste plafonnée (PLAFOND_FICTIVES) pour que les POI
+  // réels restent majoritaires, et fuit commissions en cours et piquets
+  // des marchands (ECART_PIQUET_M). Elle se joue comme un repérage :
+  // arrivée sur place, elle se rend d'elle-même.
+  // ------------------------------------------------------------------
+  function nbFictivesActives() {
+    var n = 0;
+    for (var i = 0; i < etat.actives.length; i++) {
+      if (etat.actives[i].fictive) n++;
+    }
+    return n;
+  }
+
+  function emplacementLibre(lat, lon) {
+    for (var i = 0; i < etat.actives.length; i++) {
+      var c = etat.actives[i];
+      var cibles = c.etapes || (c.poi ? [c.poi] : []);
+      for (var k = 0; k < cibles.length; k++) {
+        if (Core.distanceMetres(lat, lon, cibles[k].lat, cibles[k].lon) < ECART_PIQUET_M) return false;
+      }
+    }
+    var ech = echoppeProche(lat, lon);
+    if (ech && Core.distanceMetres(lat, lon, ech.lat, ech.lon) < ECART_PIQUET_M) return false;
+    var opt = optiqueProche(lat, lon);
+    if (opt && Core.distanceMetres(lat, lon, opt.lat, opt.lon) < ECART_PIQUET_M) return false;
+    var amb = marchandAmbulantProche(lat, lon);
+    if (amb && Core.distanceMetres(lat, lon, amb.lat, amb.lon) < ECART_PIQUET_M) return false;
+    return true;
+  }
+
+  function poserCommissionVoie(p, palier, rayon) {
+    return overpassVoies(p[1], p[0], rayon).then(function (data) {
+      var elements = (data && data.elements) || [];
+      var candidats = [];
+      for (var w = 0; w < elements.length; w++) {
+        var g = elements[w].geometry;
+        if (!g || g.length < 2) continue;
+        var si = Math.floor(Math.random() * (g.length - 1));
+        var t = Math.random();
+        var a = g[si], b = g[si + 1];
+        var lat = a.lat + (b.lat - a.lat) * t;
+        var lon = a.lon + (b.lon - a.lon) * t;
+        var d = Core.distanceMetres(p[1], p[0], lat, lon);
+        if (d < DIST_MIN_FICTIVE_M || d > rayon) continue;
+        if (!emplacementLibre(lat, lon)) continue;
+        candidats.push({ lat: lat, lon: lon, d: d, cle: "voie-" + elements[w].type + elements[w].id + "-" + si });
+        if (candidats.length >= 24) break;
+      }
+      if (!candidats.length) return 0;
+      candidats.sort(function (a, b) { return a.d - b.d; });
+      var vise = choisir(candidats.slice(0, FENETRE_PROXIMITE));
+      var params = parametresType("balisage", palier);
+      var meta = TITRES_TYPES.balisage;
+      var c = {
+        id: "c" + Date.now() + "-" + Math.floor(Math.random() * 100000),
+        type: "balisage",
+        palier: palier,
+        params: params,
+        poi: { id: vise.cle, lat: vise.lat, lon: vise.lon, nom: "bout de sentier" },
+        etapes: null,
+        etape: 0,
+        titre: titreCommission("balisage", params, palier),
+        lettre: meta.lettre,
+        pnj: meta.pnj,
+        xp: XP_PALIERS[palier],
+        florins: FL_PALIERS[palier],
+        surPlace: false,
+        fictive: true
+      };
+      etat.actives.push(c);
+      Core.sauver();
+      majMarqueurs();
+      if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+      Core.statut("La Guilde plante un piquet au bout d'un sentier : « " + c.titre + " » rejoint tes commissions.");
+      return 1;
+    }).catch(function () { return 0; });
   }
 
   // ------------------------------------------------------------------
@@ -1703,7 +2033,7 @@ window.Commissions = (function () {
       var c = etat.actives[i];
       if (etat.actives.indexOf(c) === -1) continue;
       if (c.type === "graffiti") continue; // pas de lieu : elle se joue ou tu trouves un graffiti
-      if (c.type === "reperage") {
+      if (c.type === "reperage" || c.type === "balisage") {
         var d = Core.distanceMetres(lat, lon, c.poi.lat, c.poi.lon);
         if (d <= RAYON_ACTIVATION_M) {
           terminerCommission(c);
@@ -1875,6 +2205,7 @@ window.Commissions = (function () {
       case "itineraire": return "Suis les étapes : l'arrivée sur place valide chacune.";
       case "reperage": return "Arrive sur place, le repère se confirme de lui-même.";
       case "graffiti": return "Débusque un graffiti (en ville, ils sont à chaque coin), photographie-le et reproduis-le au doigt.";
+      case "balisage": return "Arrive au bout du sentier : le piquet de la Guilde se plante de lui-même.";
       default: return "";
     }
   }
@@ -2803,7 +3134,11 @@ window.Commissions = (function () {
     // v0.2.33 : la rose des vents, ornement de navigation. Comme les
     // boussoles, elle se vend chez Barnabé : posée sur la carte, elle se
     // grave aux couleurs du style en usage.
-    { id: "rose", nom: "Rose des vents gravée", prix: 120, note: "une rose N-S-E-O se pose sur ta carte, gravée aux couleurs du style en usage" }
+    { id: "rose", nom: "Rose des vents gravée", prix: 120, note: "une rose N-S-E-O se pose sur ta carte, gravée aux couleurs du style en usage" },
+    // v0.2.37 : la pochette de marqueurs de l'arpenteur. Le tracé et la
+    // suppression vivent dans script.js (appui long sur la carte) ; la
+    // porte d'entrée du commerce reste ici, comme tout l'optique.
+    { id: "marqueurs", nom: "Pochette de marqueurs", prix: 90, note: "croix noire et maison de l'arpenteur : un appui long sur la carte pose un repère à toi, avec itinéraire au clic" }
   ];
 
   var BOUSSOLES_OPTIQUE = {
@@ -3883,7 +4218,8 @@ window.Commissions = (function () {
     croquis: "Croquis sur le vif : photo + tracé au doigt",
     carteDechiree: "Carte déchirée : puzzle à reconstituer",
     itineraire: "Itinéraire de l'arpenteur : étapes à suivre",
-    graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur"
+    graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur",
+    balisage: "Sentier à baliser : le piquet se plante en arrivant sur place"
   };
 
   function decrireMarqueur(p) {
@@ -3940,6 +4276,7 @@ window.Commissions = (function () {
     marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : un clic sur son marqueur $ ouvre sa besace, qui rachète ton sac et vend consommables et mystère"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; le halo de vision suit ton regard en vue subjective"));
+    marqueurs.appendChild(ligneLegendeTrouvaille("✕", "#2E2618", "Marqueurs personnels", "posés d'un appui long sur la carte (pochette vendue par Barnabé Rouquin) : un clic sur le repère l'efface ou trace l'itinéraire"));
     marqueurs.appendChild(ligneLegendeCouleur(couleurs.trace || "#1A1408", "Itinéraire de la Guilde", "petits tirets d'encre noire vers la destination tracée, visibles même sur le papier vierge"));
     marqueurs.appendChild(texteBloc("La boussole de guilde, en bas à gauche de la carte, montre le nord : la rose tourne avec la carte, et un appui remet le monde à l'endroit. Le bouton « 🧭 Regard » allume la vue subjective : la carte tourne dans le sens où tu regardes."));
     corps.appendChild(marqueurs);
@@ -3967,7 +4304,8 @@ window.Commissions = (function () {
     butin.appendChild(ligneLegendeTrouvaille("P", "#4A4A54", "Plume de corbeau", "curiosité, la Guilde la rachète 5 fl"));
     butin.appendChild(ligneLegendeTrouvaille("F", "#3A6A7A", "Bille d'argile", "curiosité, la Guilde la rachète 4 fl"));
     butin.appendChild(ligneLegendeTrouvaille("Q", "#8A2A3A", "Grenat brut", "curiosité, la Guilde la rachète 8 fl"));
-    butin.appendChild(texteBloc("Pièces et coffres versent leurs florins sur-le-champ (30 m à l'approche), les curiosités rejoignent le sac pour être revendues. Chaque exemplaire ramassé repousse dans sa cellule au bout d'un jour : les chemins se resement d'eux-mêmes, c'est le gagne-pain quotidien de la boutique de Capucine."));
+    butin.appendChild(ligneLegendeTrouvaille("✨", "#B89A2E", "Objets éphémères", "pièces, coffres et curiosités vivants : ils apparaissent près de toi au fil de tes pas et s'évaporent au bout d'un moment"));
+    butin.appendChild(texteBloc("Pièces et coffres versent leurs florins sur-le-champ (30 m à l'approche), les curiosités rejoignent le sac pour être revendues. Chaque exemplaire ramassé repousse dans sa cellule au bout d'un jour : les chemins se resement d'eux-mêmes, c'est le gagne-pain quotidien de la boutique de Capucine. Les objets éphémères, eux, ne repoussent jamais : ils naissent et s'évaporent au hasard de tes pas."));
     corps.appendChild(butin);
 
     // Enseignes achetées chez Capucine
@@ -4416,6 +4754,14 @@ window.Commissions = (function () {
           quand: (lu.butin.quand && typeof lu.butin.quand === "object") ? lu.butin.quand : {}
         };
       }
+      // v0.2.36 : les objets vivants traversent les sauvegardes ; les
+      // expirés de la dernière session partiront à la première passe.
+      if (lu.objetsVivants && Array.isArray(lu.objetsVivants.actifs)) {
+        etat.objetsVivants = {
+          actifs: lu.objetsVivants.actifs,
+          horizon: typeof lu.objetsVivants.horizon === "number" ? lu.objetsVivants.horizon : 0
+        };
+      }
       if (lu.fiches && Array.isArray(lu.fiches.trouvees)) {
         etat.fiches = { trouvees: lu.fiches.trouvees };
       }
@@ -4539,6 +4885,13 @@ window.Commissions = (function () {
       majColporteur: majColporteur,
       generer: generer,
       composer: composer,
+      chercherAutour: chercherAutour,
+      poserCommissionVoie: poserCommissionVoie,
+      nbFictivesActives: nbFictivesActives,
+      categoriesRecherche: function () { return CATEGORIES_RECHERCHE; },
+      majVivants: majVivants,
+      purgerVivants: purgerVivants,
+      accosterSansMemo: accosterSansMemo,
       tracerItineraire: tracerItineraire,
       effacerItineraire: effacerItineraire,
       trace: function () { return trace; },

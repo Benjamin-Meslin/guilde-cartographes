@@ -3,6 +3,8 @@
  * persistance, API Core partagée avec le moteur de commissions (commissions.js).
  * v0.2.5 : triangulation (visées au cap + altitude), import de sauvegarde,
  * habillage achetable (palettes, couleurs, courbes de niveau, ombrage).
+ * v0.2.37 : marqueurs personnels (croix noire, maison) posés d'un appui long
+ * sur la carte, effacés ou rejoints par itinéraire au clic, persistés.
  */
 "use strict";
 
@@ -307,12 +309,16 @@
   ];
 
   // ---------- État ----------
-  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] } };
+  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] } };
   var feuilles = new Set();
   var guilde = new Set();
   var carte = null;
   var marqueur = null;
   var dernierePosition = null;
+  // v0.2.37 : marqueurs personnels de l'arpenteur (croix, maison), et leurs
+  // homologues MapLibre posés sur la carte, pour les retirer proprement.
+  var marqueursPerso = [];
+  var marqueursDom = {};
   var dernierRang = 0;
   var moduleCommissionsInit = false;
   var visees = [];
@@ -498,6 +504,8 @@
     data.feuilles = Array.from(feuilles);
     data.guilde = Array.from(guilde);
     data.triangulation = { rayons: visees };
+    // v0.2.37 : les repères de l'arpenteur voyagent dans la sauvegarde
+    data.marqueurs = { liste: marqueursPerso };
     if (window.Commissions && typeof window.Commissions.etatPourSauvegarde === "function") {
       data.commissions = window.Commissions.etatPourSauvegarde();
     }
@@ -568,6 +576,7 @@
         if (typeof lu.florins === "number") data.florins = lu.florins;
         if (lu.commissions) data.commissions = lu.commissions;
         if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
+        if (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) marqueursPerso = lu.marqueurs.liste.slice();
         if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
         if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
       }
@@ -602,6 +611,7 @@
       guilde: data.guilde,
       commissions: data.commissions,
       triangulation: data.triangulation,
+      marqueurs: data.marqueurs,
       primeFeuilles: data.primeFeuilles === true,
       capteurCapInverse: data.capteurCapInverse === true
     };
@@ -985,6 +995,7 @@
     if (typeof lu.florins === "number") data.florins = lu.florins;
     data.commissions = lu.commissions || null;
     visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
+    marqueursPerso = (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) ? lu.marqueurs.liste.slice() : [];
     if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
     dernierRang = rangIndex();
     var primeImport = verserPrimeFeuilles(lu); // un parchemin d'avant la prime la touche aussi
@@ -992,6 +1003,7 @@
     majHud();
     majBrouillard();
     majTriangulation();
+    majMarqueursPerso();
     statut("Sauvegarde" + (lu.date ? " du " + new Date(lu.date).toLocaleDateString("fr-FR") : "") +
       " chargée : la carte reprend où l'encre s'était arrêtée.");
     if (primeImport) annoncerPrimeFeuilles(primeImport);
@@ -1567,10 +1579,179 @@
       surCap: surCap,
       inverserCapteur: inverserCapteur,
       capteurCapInverse: function () { return data.capteurCapInverse === true; },
-      capLisse: function () { return capLisse; }
+      capLisse: function () { return capLisse; },
+      // v0.2.37 : les marqueurs personnels, pour l'harnais
+      marqueursPerso: function () { return marqueursPerso; },
+      dataMarqueurs: function () { return data.marqueurs; },
+      poserChoixMarqueur: poserChoixMarqueur,
+      poserMarqueurPerso: poserMarqueurPerso,
+      supprimerMarqueurPerso: supprimerMarqueurPerso,
+      majMarqueursPerso: majMarqueursPerso,
+      brancherAppuiLongMarqueur: brancherAppuiLongMarqueur,
+      ouvrirPopupMarqueurPerso: ouvrirPopupMarqueurPerso,
+      svgMarqueurs: function () { return SVG_MARQUEURS_PERSO; }
     }
   };
   window.Core = Core;
+
+  // ---------- Marqueurs personnels (v0.2.37) : croix et maison de l'arpenteur ----------
+  // La Pochette de marqueurs se vend chez Barnabé Rouquin (commissions.js) ;
+  // ici vit le geste : un appui long sur la carte (ouvre le choix de l'icône),
+  // un clic sur le repère posé (offre l'effacement et l'itinéraire). Les
+  // pastilles sont des marqueurs DOM en SVG, dessinées à la main : rien dans
+  // les tuiles, rien à charger, l'encre de l'arpenteur reste à l'arpenteur.
+  var SVG_MARQUEURS_PERSO = {
+    croix: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5\" stroke=\"#2E2618\" stroke-width=\"3.2\" stroke-linecap=\"round\"/></svg>",
+    maison: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4.5 11.5 12 4.5l7.5 7\" fill=\"none\" stroke=\"#2E2618\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M6.8 10.6V19h10.4v-8.4\" fill=\"#F3EAD8\" stroke=\"#2E2618\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M10.2 19v-4.4h3.6V19\" fill=\"#2E2618\"/></svg>"
+  };
+
+  function elementMarqueurPerso(m) {
+    var el = document.createElement("div");
+    el.className = "marqueur-perso";
+    el.setAttribute("data-id", m.id);
+    el.innerHTML = SVG_MARQUEURS_PERSO[m.icone] || SVG_MARQUEURS_PERSO.croix;
+    el.title = "Marqueur personnel";
+    el.addEventListener("click", function (ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation(); // le clic nourrit le repère, pas la carte
+      ouvrirPopupMarqueurPerso(m);
+    });
+    return el;
+  }
+
+  function dessinerMarqueurPerso(m) {
+    if (!carte || typeof maplibregl === "undefined" || marqueursDom[m.id]) return;
+    marqueursDom[m.id] = new maplibregl.Marker({ element: elementMarqueurPerso(m) })
+      .setLngLat([m.lon, m.lat])
+      .addTo(carte);
+  }
+
+  function majMarqueursPerso() {
+    for (var id in marqueursDom) {
+      if (marqueursDom[id] && marqueursDom[id].remove) marqueursDom[id].remove();
+    }
+    marqueursDom = {};
+    for (var i = 0; i < marqueursPerso.length; i++) dessinerMarqueurPerso(marqueursPerso[i]);
+  }
+
+  function poserMarqueurPerso(lngLat, icone) {
+    if (!lngLat || typeof lngLat.lat !== "number" || typeof lngLat.lng !== "number") return null;
+    var m = {
+      id: "m" + Date.now() + "-" + Math.floor(Math.random() * 100000),
+      lat: lngLat.lat,
+      lon: lngLat.lng,
+      icone: icone === "maison" ? "maison" : "croix"
+    };
+    marqueursPerso.push(m);
+    dessinerMarqueurPerso(m);
+    sauver();
+    statut(icone === "maison"
+      ? "Marqueur maison posé : la carte garde ton repère."
+      : "Marqueur croix posé : la carte garde ton repère.");
+    return m;
+  }
+
+  function supprimerMarqueurPerso(id) {
+    var retire = false;
+    for (var i = 0; i < marqueursPerso.length; i++) {
+      if (marqueursPerso[i].id === id) { marqueursPerso.splice(i, 1); retire = true; break; }
+    }
+    if (marqueursDom[id]) {
+      if (marqueursDom[id].remove) marqueursDom[id].remove();
+      delete marqueursDom[id];
+    }
+    if (retire) {
+      sauver();
+      statut("Marqueur retiré de la carte.");
+    }
+    return retire;
+  }
+
+  function ouvrirPopupMarqueurPerso(m) {
+    if (!carte || typeof maplibregl === "undefined") return;
+    var html = "<strong>Marqueur personnel</strong>" +
+      "<p>Un repère de l'arpenteur : garde-le ou pars le voir.</p>" +
+      "<button type=\"button\" id=\"marqueur-perso-itineraire\">🧭 Tracer l'itinéraire</button>" +
+      "<button type=\"button\" id=\"marqueur-perso-supprimer\">✕ Supprimer</button>";
+    var pop = new maplibregl.Popup({ closeButton: false, closeOnClick: true, offset: 12, className: "popup-guilde" })
+      .setLngLat([m.lon, m.lat])
+      .setHTML(html)
+      .addTo(carte);
+    var bi = document.getElementById("marqueur-perso-itineraire");
+    var bs = document.getElementById("marqueur-perso-supprimer");
+    if (bi) bi.addEventListener("click", function () {
+      if (pop.remove) pop.remove();
+      if (window.Commissions && typeof window.Commissions.tracerItineraire === "function") {
+        window.Commissions.tracerItineraire("marqueur", { lat: m.lat, lon: m.lon, nom: "ton marqueur" });
+      }
+    });
+    if (bs) bs.addEventListener("click", function () {
+      if (pop.remove) pop.remove();
+      supprimerMarqueurPerso(m.id);
+    });
+  }
+
+  // L'appui long ouvre le choix de l'icône au point tenu : croix ou maison.
+  // Sans la Pochette achetée chez Barnabé, le geste reste celui du pan.
+  function poserChoixMarqueur(lngLat) {
+    if (!lngLat) return;
+    if (!window.Commissions || typeof window.Commissions.outilAchete !== "function" ||
+        !window.Commissions.outilAchete("marqueurs")) {
+      statut("Les marqueurs se méritent : Barnabé Rouquin, l'opticien de la Guilde, vend la Pochette de marqueurs.");
+      return;
+    }
+    if (!carte || typeof maplibregl === "undefined") return;
+    var html = "<strong>Poser un marqueur ?</strong>" +
+      "<p>Choisis l'icône de l'arpenteur :</p>" +
+      "<button type=\"button\" id=\"choix-marqueur-croix\">✕ Croix noire</button>" +
+      "<button type=\"button\" id=\"choix-marqueur-maison\">⌂ Maison</button>";
+    var pop = new maplibregl.Popup({ closeButton: false, closeOnClick: true, offset: 12, className: "popup-guilde" })
+      .setLngLat(lngLat)
+      .setHTML(html)
+      .addTo(carte);
+    var bc = document.getElementById("choix-marqueur-croix");
+    var bm = document.getElementById("choix-marqueur-maison");
+    if (bc) bc.addEventListener("click", function () {
+      if (pop.remove) pop.remove();
+      poserMarqueurPerso(lngLat, "croix");
+    });
+    if (bm) bm.addEventListener("click", function () {
+      if (pop.remove) pop.remove();
+      poserMarqueurPerso(lngLat, "maison");
+    });
+  }
+
+  function brancherAppuiLongMarqueur() {
+    if (!carte) return;
+    var appuiLong = null; // {x, y, lngLat, t} : le doigt qui se pose et ne glisse pas
+    carte.on("touchstart", function (e) {
+      if (!e.originalEvent || !e.originalEvent.touches || e.originalEvent.touches.length !== 1 || !e.point) {
+        appuiLong = null;
+        return;
+      }
+      appuiLong = { x: e.point.x, y: e.point.y, lngLat: e.lngLat, t: Date.now() };
+    });
+    // le doigt qui glisse fait glisser la carte : ce n'est plus un appui posé
+    carte.on("touchmove", function (e) {
+      if (appuiLong && e.point) {
+        var dx = e.point.x - appuiLong.x, dy = e.point.y - appuiLong.y;
+        if (dx * dx + dy * dy > 144) appuiLong = null; // 12 px de dérive tolérés
+      }
+    });
+    carte.on("touchcancel", function () { appuiLong = null; });
+    carte.on("touchend", function (e) {
+      var app = appuiLong;
+      appuiLong = null;
+      // un simple tap ne pose rien : il faut tenir une demi-seconde
+      if (!app || !e.originalEvent || Date.now() - app.t < 500) return;
+      poserChoixMarqueur(app.lngLat);
+    });
+    // souris : l'appui long du clavier-câblé, c'est le clic droit
+    carte.on("contextmenu", function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      poserChoixMarqueur(e && e.lngLat);
+    });
+  }
+
 
   // ---------- Infobulle de la Guilde (v0.2.21) ----------
   // Un clic sur un marqueur de la carte ouvre un carton parchemin qui
@@ -1709,6 +1890,7 @@
         window.Commissions.init(Core);
         moduleCommissionsInit = true;
       }
+      majMarqueursPerso(); // v0.2.37 : les repères de l'arpenteur reprennent leur place
       statut("Marche pour poser l'encre sur la carte");
       if (primeFeuillesEnAttente) {
         annoncerPrimeFeuilles(primeFeuillesEnAttente);
@@ -1727,6 +1909,10 @@
         if (carte.getCanvas) carte.getCanvas().style.cursor = "";
       });
     }
+
+    // v0.2.37 : l'appui long sur la carte pose un marqueur personnel
+    // (croix ou maison, au choix) ; le clic simple garde son infobulle.
+    brancherAppuiLongMarqueur();
 
     $("btn-loc").addEventListener("click", function () {
       if (dernierePosition) {

@@ -364,7 +364,11 @@ window.HISTOIRE = (function () {
     arbre: { filtre: '["natural"="tree"]', libelle: "arbre" },
     pointDeVue: { filtre: '["tourism"="viewpoint"]', libelle: "point de vue" },
     oeuvre: { filtre: '["tourism"="artwork"]', libelle: "œuvre d'art" },
-    mairie: { filtre: '["amenity"="townhall"]', libelle: "mairie" }
+    mairie: { filtre: '["amenity"="townhall"]', libelle: "mairie" },
+    // v0.2.35 : catégories élargies pour densifier les commissions proches
+    panneau: { filtre: '["tourism"="information"]', libelle: "panneau d'information" },
+    arret: { filtre: '["highway"="bus_stop"]', libelle: "arrêt de transport" },
+    memorial: { filtre: '["historic"~"^(memorial|monument)$"]', libelle: "mémorial" }
   };
 
   // Catégorie de repérage par palier (1 à 4)
