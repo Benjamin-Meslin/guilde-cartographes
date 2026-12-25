@@ -6,6 +6,8 @@
  * v0.2.42 : énigmes érudit (champ registre : la page du Grand Registre qui
  * éclaire, dépliée dans le mini-jeu) et énigmes de collection (champ fiche :
  * un cartographe, posées seulement si sa fiche est débloquée).
+ * v0.2.46 : Hortense la botaniste rejoint la Guilde (naturaliste de
+ * terrain, elle signe les commissions de l'Herbier du Cabinet).
  */
 "use strict";
 
@@ -70,6 +72,21 @@ window.HISTOIRE = (function () {
       felicitations: [
         "Joli ! Pour fêter ça, tout est à moitié prix. Deux fois plus cher, mais à moitié prix.",
         "Voilà qui mérite une lanterne de ma réserve. Ou juste mes félicitations : celles-là sont gratuites."
+      ]
+    },
+    hortense: {
+      nom: "Hortense la botaniste",
+      emoji: "🌿",
+      role: "Naturaliste de la Guilde",
+      salutations: [
+        "Une carte sans herbier n'est qu'un papier. Montre-moi ce que tu rapportes.",
+        "Les grands cartographes rapportaient des planches, pas seulement des contours.",
+        "Regarde autour de toi : chaque plante est une frontière qui ne demande qu'à être tracée."
+      ],
+      encouragement: "Raté ? La botanique pardonne : la plante reste là, tu reviendras.",
+      felicitations: [
+        "Belle planche ! Ton herbier commence à respirer.",
+        "Le Cabinet tiraillera ce spécimen pendant des semaines. Beau travail."
       ]
     },
     theodore: {

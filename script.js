@@ -7,6 +7,9 @@
  * sur la carte, effacés ou rejoints par itinéraire au clic, persistés.
  * v0.2.38 : les honneurs de la Guilde, promotions dotées en florins et dons
  * d'optique par rang, rétrocharge au boot, sceaux et privilèges de terrain.
+ * v0.2.46 : l'Herbier de la Guilde (naturaliste.js) persiste ses planches
+ * et la lettre de créance Pl@ntNet dans le champ naturaliste de la
+ * sauvegarde et des exports (champ additif, comme commissions).
  */
 "use strict";
 
@@ -704,6 +707,10 @@
     if (window.Commissions && typeof window.Commissions.etatPourSauvegarde === "function") {
       data.commissions = window.Commissions.etatPourSauvegarde();
     }
+    // v0.2.46 : l'herbier du Cabinet du naturaliste voyage dans la sauvegarde
+    if (window.NATURALISTE && typeof window.NATURALISTE.etatPourSauvegarde === "function") {
+      data.naturaliste = window.NATURALISTE.etatPourSauvegarde();
+    }
     try {
       localStorage.setItem(CLE_SAUVEGARDE, JSON.stringify(data));
     } catch (err) {
@@ -770,6 +777,7 @@
         if (typeof lu.xp === "number") data.xp = lu.xp;
         if (typeof lu.florins === "number") data.florins = lu.florins;
         if (lu.commissions) data.commissions = lu.commissions;
+        if (lu.naturaliste) data.naturaliste = lu.naturaliste; // v0.2.46 : herbier et lettre de créance
         if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
         if (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) marqueursPerso = lu.marqueurs.liste.slice();
         if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
@@ -806,6 +814,7 @@
       feuilles: data.feuilles,
       guilde: data.guilde,
       commissions: data.commissions,
+      naturaliste: data.naturaliste || null, // v0.2.46 : herbier du Cabinet
       triangulation: data.triangulation,
       marqueurs: data.marqueurs,
       primeFeuilles: data.primeFeuilles === true,
@@ -1191,6 +1200,7 @@
     if (typeof lu.xp === "number") data.xp = lu.xp;
     if (typeof lu.florins === "number") data.florins = lu.florins;
     data.commissions = lu.commissions || null;
+    data.naturaliste = lu.naturaliste || null; // v0.2.46 : l'herbier suit l'import
     visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
     marqueursPerso = (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) ? lu.marqueurs.liste.slice() : [];
     if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
@@ -2096,6 +2106,7 @@
         window.Commissions.init(Core);
         moduleCommissionsInit = true;
       }
+      if (window.NATURALISTE) window.NATURALISTE.init(Core); // v0.2.46 : le Cabinet ouvre ses planches
       majMarqueursPerso(); // v0.2.37 : les repères de l'arpenteur reprennent leur place
       statut("Marche pour poser l'encre sur la carte");
       if (primeFeuillesEnAttente) {

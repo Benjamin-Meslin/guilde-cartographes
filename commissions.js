@@ -46,6 +46,11 @@
  * l'instrument (l'encre révélatrice, qui dévoile le terrain sans
  * marcher, est la plus chère) ; l'élément mystère reste la petite
  * loterie de la besace, entre 5 et 20 florins.
+ * v0.2.46 : l'Herbier de la Guilde. La commission du Cabinet du
+ * naturaliste (sans marqueur : la plante se cueille où elle pousse)
+ * se rend par une photographie nommée par Pl@ntNet, ou pressée sur
+ * parole sans lettre de créance : seule une espèce NOUVELLE de
+ * l'herbier compte (le Cabinet vit dans naturaliste.js).
  */
 "use strict";
 
@@ -53,6 +58,7 @@ window.Commissions = (function () {
   var Core = null;
   var H = null;
   var MJ = null;
+  var NAT = null; // v0.2.46 : le Cabinet du naturaliste (naturaliste.js)
 
   var RAYON_ACTIVATION_M = 60;
   var NB_MAX_ACTIVES = 3;
@@ -521,7 +527,11 @@ window.Commissions = (function () {
     itineraire: { lettre: "I", pnj: "ysolt" },
     graffiti: { lettre: "A", pnj: "ysolt" },
     // v0.2.35 : commission fictive des sentiers, sans POI du monde partagé
-    balisage: { lettre: "K", pnj: "ysolt" }
+    balisage: { lettre: "K", pnj: "ysolt" },
+    // v0.2.46 : commission du Cabinet du naturaliste, sans marqueur (la
+    // plante ne figure pas dans OSM) ; la pastille N ne se confond pas
+    // avec le H des rendez-vous de l'histoire
+    herbier: { lettre: "N", pnj: "hortense" }
   };
 
   // Trophées glissés dans le sac à la fin d'une commission (la Guilde les rachète).
@@ -533,7 +543,8 @@ window.Commissions = (function () {
     carteDechiree: { nom: "Fragment de carte", emoji: "🗺️", valeur: 20 },
     itineraire: { nom: "Boussole ébréchée", emoji: "🧭", valeur: 18 },
     graffiti: { nom: "Pochoir d'artiste", emoji: "🎨", valeur: 15 },
-    balisage: { nom: "Piquet de frêne", emoji: "🪧", valeur: 8 }
+    balisage: { nom: "Piquet de frêne", emoji: "🪧", valeur: 8 },
+    herbier: { nom: "Presse-fleurs de route", emoji: "🌸", valeur: 12 }
   };
 
   // ------------------------------------------------------------------
@@ -1614,6 +1625,7 @@ window.Commissions = (function () {
       case "itineraire": return "Itinéraire de l'arpenteur (" + params.etapes + " étapes)";
       case "graffiti": return "Fresque urbaine (" + params.seuil + " %)";
       case "balisage": return "Baliser un sentier";
+      case "herbier": return "Herbier de la Guilde";
       default: return "Commission";
     }
   }
@@ -1789,6 +1801,13 @@ window.Commissions = (function () {
     // elle se joue là où tu trouves un graffiti. Privilégiée en ville.
     var planGraffiti = null;
     if (estVille && !typesPresents.graffiti) planGraffiti = { type: "graffiti" };
+    // v0.2.46 : l'herbier de la Guilde non plus ne porte pas de lieu (les
+    // plantes ne sont pas dans OSM) : la commission se joue où pousse la
+    // plante, une seule à la fois comme la fresque. Elle ne se propose que
+    // si le Cabinet du naturaliste est chargé (naturaliste.js) : sans lui,
+    // rien ne saurait nommer la plante.
+    var planHerbier = null;
+    if (NAT && !typesPresents.herbier) planHerbier = { type: "herbier" };
 
     var plans = [];
     // repérage
@@ -1843,6 +1862,7 @@ window.Commissions = (function () {
     }
 
     // melanger puis remplir jusqu'a 3 (la fresque urbaine reste en tete : privilegiee en ville)
+    if (planHerbier) plans.push(planHerbier); // l'herbier participe au mélange, sans lieu à trouver
     for (var m = plans.length - 1; m > 0; m--) {
       var j = Math.floor(Math.random() * (m + 1));
       var t = plans[m]; plans[m] = plans[j]; plans[j] = t;
@@ -2176,6 +2196,7 @@ window.Commissions = (function () {
       var c = etat.actives[i];
       if (etat.actives.indexOf(c) === -1) continue;
       if (c.type === "graffiti") continue; // pas de lieu : elle se joue ou tu trouves un graffiti
+      if (c.type === "herbier") continue; // v0.2.46 : pas de lieu non plus : la plante se cueille où elle pousse
       if (c.type === "reperage" || c.type === "balisage") {
         var d = Core.distanceMetres(lat, lon, c.poi.lat, c.poi.lon);
         if (d <= RAYON_ACTIVATION_M) {
@@ -2348,6 +2369,7 @@ window.Commissions = (function () {
       case "itineraire": return "Suis les étapes : l'arrivée sur place valide chacune.";
       case "reperage": return "Arrive sur place, le repère se confirme de lui-même.";
       case "graffiti": return "Débusque un graffiti (en ville, ils sont à chaque coin), photographie-le et reproduis-le au doigt.";
+      case "herbier": return "Photographie une plante que ton herbier ne connaît pas encore : le Cabinet du naturaliste la nomme (Pl@ntNet, ou sur parole sans lettre de créance), la planche se presse, la commission se rend.";
       case "balisage": return "Arrive au bout du sentier : le piquet de la Guilde se plante de lui-même.";
       default: return "";
     }
@@ -2401,6 +2423,12 @@ window.Commissions = (function () {
         break;
       case "graffiti":
         MJ.graffiti(ecran, c.params.seuil, fin);
+        break;
+      case "herbier":
+        // v0.2.46 : le Cabinet du naturaliste vit sa vie (naturaliste.js),
+        // ici la commission lui confie l'écran et le verdict
+        if (NAT && typeof NAT.herbiere === "function") NAT.herbiere(ecran, fin);
+        else fin(false, 0);
         break;
       default:
         fin(false, 0);
@@ -4252,6 +4280,34 @@ window.Commissions = (function () {
           com.appendChild(itemG);
           return;
         }
+        if (cc.type === "herbier") {
+          var itemH = document.createElement("div");
+          itemH.className = "quete";
+          var pastilleH = document.createElement("span");
+          pastilleH.className = "leg-pastille";
+          pastilleH.textContent = cc.lettre;
+          var ligneH = document.createElement("p");
+          ligneH.className = "quete-titre";
+          ligneH.textContent = cc.titre + " — plante à cueillir (pas de marqueur : elle pousse où elle pousse)";
+          ligneH.insertBefore(pastilleH, ligneH.firstChild);
+          itemH.appendChild(ligneH);
+          var detailH = document.createElement("p");
+          detailH.className = "quete-detail";
+          detailH.textContent = consigneType(cc) + " Récompense : " + cc.xp + " XP, " + cc.florins + " florins.";
+          itemH.appendChild(detailH);
+          var actionsH = document.createElement("div");
+          actionsH.className = "mini-jeu-actions";
+          actionsH.appendChild(boutonBloc("🌿 Photographier la plante", "btn-principal", function () {
+            lancerMiniJeu(cc, null);
+          }));
+          actionsH.appendChild(boutonBloc("Abandonner", "btn-secondaire", function () {
+            abandonnerCommission(cc);
+            majJournal();
+          }));
+          itemH.appendChild(actionsH);
+          com.appendChild(itemH);
+          return;
+        }
         var item = document.createElement("div");
         item.className = "quete";
         var cible = cibleCommission(cc);
@@ -4457,7 +4513,8 @@ window.Commissions = (function () {
     carteDechiree: "Carte déchirée : puzzle à reconstituer",
     itineraire: "Itinéraire de l'arpenteur : étapes à suivre",
     graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur",
-    balisage: "Sentier à baliser : le piquet se plante en arrivant sur place"
+    balisage: "Sentier à baliser : le piquet se plante en arrivant sur place",
+    herbier: "Herbier de la Guilde : plante à photographier, espèce nouvelle à presser dans l'herbier (Cabinet du naturaliste)"
   };
 
   function decrireMarqueur(p) {
@@ -4981,6 +5038,7 @@ window.Commissions = (function () {
     Core = core;
     H = window.HISTOIRE;
     MJ = window.MiniJeux;
+    NAT = window.NATURALISTE;
     if (Core.data.commissions) {
       var lu = Core.data.commissions;
       etat.actives = lu.actives || [];
