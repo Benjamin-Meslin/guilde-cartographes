@@ -8,8 +8,8 @@
    500 identifications par jour, jamais embarquée dans le code public,
    elle reste dans la sauvegarde du navigateur) ; sans lettre de créance,
    la planche se presse « sur parole ». L'ornithologie (BirdNet, chant
-   d'oiseau identifié dans le navigateur même hors ligne) viendra en
-   v0.2.49 : la volière attend ses hôtes.
+   d'oiseau identifié dans le navigateur même hors ligne) suivra le
+   livre 2 : la volière attend ses hôtes.
    v0.2.47 : le volet et le mini-jeu renvoient l'arpenteur vers
    my.plantnet.org par un lien cliquable (création de compte et clé
    API gratuites) ; les liens du Cabinet prennent la livrée d'encre
@@ -17,7 +17,14 @@
    v0.2.48 : la compétence naturaliste attend le livre 2 de la Guilde
    (LIVRE_DEBLOCAGE) : jusqu'au deuxième livre, le Cabinet reste
    fermé, la commission d'herbier n'est pas proposée au journal et le
-   bouton 🌿 reste caché. */
+   bouton 🌿 reste caché.
+   v0.2.49 : la carte de la végétation. Chaque plante nommée par le
+   Cabinet se référence là où elle pousse : nouvelle espèce = 5 florins,
+   nouvelle station à 10 m ou plus de toute station connue de la même
+   espèce = 1 florin (la Guilde dresse ainsi la carte mondiale de la
+   végétation, station par station). Sans lettre de créance, la planche
+   se presse sur parole mais la station ne se référence pas. Le volet
+   🌿 offre aussi la photographie libre, sans commission. */
 (function () {
   "use strict";
 
@@ -33,13 +40,22 @@
   function $(id) { return document.getElementById(id); }
 
   var Core = null;
-  var etat = { herbier: [], clePlantnet: "" };
+  var etat = { herbier: [], clePlantnet: "", referencements: [] };
 
   // ---------- Pl@ntNet : la lettre de créance du Cabinet ----------
 
   var PLANETNET_URL = "https://my-api.plantnet.org/v2/identify/all";
   var SEUIL_SCORE = 0.25; // en dessous, le Cabinet avoue son ignorance
   var TAILLE_PHOTO_PX = 800; // l'API n'a pas besoin de plus, le réseau non plus
+
+  // v0.2.49 : la carte de la végétation. La Guilde prime le référencement :
+  // nouvelle espèce, puis chaque nouvelle station assez éloignée des
+  // stations déjà connues de la même espèce (cartographie de la végétation,
+  // pas de la même touffe d'herbe dix fois).
+  var PRIME_NOUVELLE_ESPECE = 5;
+  var PRIME_STATION = 1;
+  var DISTANCE_STATION_M = 10;
+  var MAX_AFFICHAGE_STATIONS = 300; // plafond des pastilles ✿ : les plus récentes
 
   var ORGANES = [
     { id: "flower", nom: "🌸 Fleur" },
@@ -76,6 +92,65 @@
     etat.herbier.push(planche);
     if (Core && typeof Core.sauver === "function") Core.sauver();
     return planche;
+  }
+
+  // ---------- v0.2.49 : la carte de la végétation ----------
+
+  // Distance à vol d'oiseau entre deux stations (formule de l'haversine,
+  // rayon terrestre moyen) : le Cabinet n'a pas besoin de mieux.
+  function distanceStationsM(lat1, lon1, lat2, lon2) {
+    var R = 6371000;
+    var rad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * rad;
+    var dLon = (lon2 - lon1) * rad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  // La station la plus proche de la même espèce (null si l'espèce est
+  // encore inconnue de la carte) et sa distance en mètres.
+  function plusProcheStation(cle, lat, lon) {
+    var station = null;
+    var dMin = Infinity;
+    for (var i = 0; i < etat.referencements.length; i++) {
+      var r = etat.referencements[i];
+      if (r.cle !== cle) continue;
+      var d = distanceStationsM(lat, lon, r.lat, r.lon);
+      if (d < dMin) { dMin = d; station = r; }
+    }
+    return { station: station, distance: dMin };
+  }
+
+  // Référence une plante nommée là où elle pousse et verse la prime de
+  // la Guilde : 5 florins si l'espèce est nouvelle sur la carte, 1 florin
+  // si la station se dresse à DISTANCE_STATION_M ou plus de toute station
+  // déjà connue de la même espèce, rien (et pas de station) en dessous.
+  function referencer(espece, lat, lon) {
+    var cle = espece && espece.cle ? cleEspece(espece.cle) : cleEspece(espece && espece.sci);
+    if (!cle || typeof lat !== "number" || typeof lon !== "number") return null;
+    var proche = plusProcheStation(cle, lat, lon);
+    if (proche.station && proche.distance < DISTANCE_STATION_M) {
+      return { prime: 0, distanceMin: proche.distance, station: null };
+    }
+    var prime = proche.station ? PRIME_STATION : PRIME_NOUVELLE_ESPECE;
+    var ref = {
+      cle: cle,
+      nom: (espece.nom || espece.sci || "plante sans nom"),
+      lat: lat,
+      lon: lon,
+      quand: Date.now()
+    };
+    etat.referencements.push(ref);
+    if (Core && typeof Core.sauver === "function") Core.sauver();
+    if (prime > 0 && Core && typeof Core.ajouterFlorins === "function") Core.ajouterFlorins(prime);
+    // la pastille ✿ se dresse tout de suite sur la carte
+    if (typeof window !== "undefined" && window.Commissions &&
+        typeof window.Commissions.majMarqueurs === "function") {
+      window.Commissions.majMarqueurs();
+    }
+    return { prime: prime, distanceMin: proche.distance, station: ref };
   }
 
   // Lit la réponse Pl@ntNet : la première espèce au-dessus du seuil.
@@ -158,7 +233,9 @@
 
     var consigne = document.createElement("p");
     consigne.className = "journal-info";
-    consigne.textContent = "Photographie une plante (fleur, feuille, fruit ou écorce au choix) : si le Cabinet la nomme et qu'elle est nouvelle de ton herbier, la planche se presse et la commission est rendue.";
+    consigne.textContent = fin
+      ? "Photographie une plante (fleur, feuille, fruit ou écorce au choix) : si le Cabinet la nomme et qu'elle est nouvelle de ton herbier, la planche se presse et la commission est rendue."
+      : "Photographie une plante (fleur, feuille, fruit ou écorce au choix) : le Cabinet la nomme et la référence là où elle pousse. Nouvelle espèce sur la carte : 5 florins ; nouvelle station à 10 m ou plus d'une station connue de la même espèce : 1 florin. L'herbier, lui, ne presse que les espèces nouvelles.";
     ecran.appendChild(consigne);
 
     var barreOrganes = document.createElement("div");
@@ -201,7 +278,10 @@
         message.textContent = "« " + n + " » presse déjà dans ton herbier : nomme-en une autre.";
         return;
       }
-      fin(true, undefined);
+      // Sur parole, rien n'est vérifié : la planche se presse, mais la
+      // Guilde ne référence ni ne prime la station (v0.2.49).
+      message.textContent = "Planche pressée sur parole : « " + n + " ». Sans lettre de créance, la Guilde ne référence pas la station : pas de pastille ✿, pas de florins.";
+      if (fin) fin(true, undefined);
     }
 
     var actions = document.createElement("div");
@@ -261,12 +341,34 @@
             return;
           }
           var cle = cleEspece(espece.sci);
+          var nomAffiche = espece.nom || espece.sci;
+          // v0.2.49 : la plante se référence sur la carte de la végétation
+          // (station ✿ + prime de la Guilde) avant même de consulter
+          // l'herbier : espèce nouvelle ou déjà pressée, la station compte.
+          var prime = null;
+          var pos = (Core && typeof Core.position === "function") ? Core.position() : null;
+          if (pos && typeof pos[0] === "number" && typeof pos[1] === "number") {
+            prime = referencer({ cle: cle, sci: espece.sci, nom: espece.nom }, pos[1], pos[0]);
+          }
+          var textePrime = "";
+          if (prime && prime.prime === PRIME_NOUVELLE_ESPECE) {
+            textePrime = " Première station de l'espèce sur la carte : la Guilde verse " + PRIME_NOUVELLE_ESPECE + " florins.";
+          } else if (prime && prime.prime === PRIME_STATION) {
+            textePrime = " Nouvelle station à " + Math.round(prime.distanceMin) + " m de la plus proche : la Guilde verse " + PRIME_STATION + " florin.";
+          } else if (prime) {
+            textePrime = " Une station de la même espèce se dresse à moins de " + DISTANCE_STATION_M + " m : la Guilde ne prime pas deux fois la même touffe.";
+          }
+          if (prime && prime.prime > 0 && Core && typeof Core.statut === "function") {
+            Core.statut("Prime de référencement : +" + prime.prime + " florin(s).");
+          }
           if (plancheDe(cle)) {
-            message.textContent = "« " + (espece.nom || espece.sci) + " » (" + espece.sci + ") presse déjà dans ton herbier : cherche une plante que ton herbier ignore.";
+            message.textContent = "« " + nomAffiche + " » (" + espece.sci + ") presse déjà dans ton herbier : " +
+              (fin ? "cherche une plante que ton herbier ignore." : "la planche reste la même, la station ✿ est sur la carte.") + textePrime;
             return;
           }
           ajouterPlanche({ sci: espece.sci, nom: espece.nom, score: espece.score });
-          fin(true, undefined);
+          message.textContent = "Planche pressée : « " + nomAffiche + " » (" + espece.sci + ")." + textePrime;
+          if (fin) fin(true, undefined);
         })
         .catch(function () {
           enCours = false;
@@ -335,7 +437,7 @@
       "Le Cabinet du naturaliste : la Guilde n'employa jamais que des arpenteurs à jambes ; ses cartographes étaient aussi des explorateurs-naturalistes, et l'herbier se presse en marchant. Chaque planche est une espèce que tu as fait nommer sur le terrain."
     ));
     corps.appendChild(paragraphe(
-      etat.herbier.length + " planche(s) pressée(s) sur " + etat.herbier.length + " espèce(s) rencontrée(s). Une même espèce ne se presse jamais deux fois : cherche ce que ton herbier ignore encore."
+      etat.herbier.length + " planche(s) pressée(s) sur " + etat.herbier.length + " espèce(s) rencontrée(s), " + etat.referencements.length + " station(s) sur la carte de la végétation. Une même espèce ne se presse jamais deux fois : cherche ce que ton herbier ignore encore."
     ));
 
     var creance = document.createElement("div");
@@ -372,6 +474,33 @@
       creance.appendChild(ligne);
     }
     corps.appendChild(creance);
+
+    // v0.2.49 : la photographie libre. Sans commission, l'arpenteur
+    // cartographie la végétation à sa guise : le mini-jeu se joue dans le
+    // volet même, ne referme jamais, et chaque plante nommée dresse sa
+    // station sur la carte (primes de référencement de la Guilde).
+    var libre = document.createElement("div");
+    libre.className = "quete";
+    libre.appendChild(paragraphe(
+      "Cartographier la végétation : chaque plante nommée par le Cabinet se plante là où elle pousse. La Guilde verse " + PRIME_NOUVELLE_ESPECE + " florins par nouvelle espèce référencée, " + PRIME_STATION + " florin par nouvelle station à " + DISTANCE_STATION_M + " m ou plus de toute station connue de la même espèce (sur parole : planche pressée, mais ni station ni florins)."
+    ));
+    var ligneLibre = document.createElement("div");
+    ligneLibre.className = "mini-jeu-actions";
+    var btnLibre = document.createElement("button");
+    btnLibre.type = "button";
+    btnLibre.className = "btn-principal";
+    btnLibre.textContent = "📸 Cartographier une plante";
+    var zoneLibre = null;
+    btnLibre.addEventListener("click", function () {
+      if (!zoneLibre) {
+        zoneLibre = document.createElement("div");
+        libre.appendChild(zoneLibre);
+      }
+      herbiere(zoneLibre, null);
+    });
+    ligneLibre.appendChild(btnLibre);
+    libre.appendChild(ligneLibre);
+    corps.appendChild(libre);
 
     var liste = document.createElement("div");
     liste.className = "sac-liste";
@@ -414,11 +543,12 @@
     if (lu && typeof lu === "object") {
       if (Array.isArray(lu.herbier)) etat.herbier = lu.herbier;
       if (typeof lu.clePlantnet === "string") etat.clePlantnet = lu.clePlantnet;
+      if (Array.isArray(lu.referencements)) etat.referencements = lu.referencements;
     }
   }
 
   function etatPourSauvegarde() {
-    return { herbier: etat.herbier, clePlantnet: etat.clePlantnet };
+    return { herbier: etat.herbier, clePlantnet: etat.clePlantnet, referencements: etat.referencements };
   }
 
   function demarrer() {
@@ -437,21 +567,30 @@
     disponible: function () { return debloque(); },
     etatPourSauvegarde: etatPourSauvegarde,
     herbiere: herbiere,
+    referencements: function () { return etat.referencements; },
+    MAX_AFFICHAGE_STATIONS: MAX_AFFICHAGE_STATIONS,
     _test: {
       forcerLivre: function (n) { LIVRE_ACTUEL = n; },
       debloque: debloque,
       PLANETNET_URL: PLANETNET_URL,
       SEUIL_SCORE: SEUIL_SCORE,
       ORGANES: ORGANES,
+      PRIME_NOUVELLE_ESPECE: PRIME_NOUVELLE_ESPECE,
+      PRIME_STATION: PRIME_STATION,
+      DISTANCE_STATION_M: DISTANCE_STATION_M,
+      MAX_AFFICHAGE_STATIONS: MAX_AFFICHAGE_STATIONS,
       cleEspece: cleEspece,
       plancheDe: plancheDe,
       ajouterPlanche: ajouterPlanche,
+      distanceStationsM: distanceStationsM,
+      plusProcheStation: plusProcheStation,
+      referencer: referencer,
       lireReponsePlantnet: lireReponsePlantnet,
       nommerParPlantnet: nommerParPlantnet,
       herbiere: herbiere,
       etat: function () { return etat; },
       reinitialiser: function () {
-        etat = { herbier: [], clePlantnet: "" };
+        etat = { herbier: [], clePlantnet: "", referencements: [] };
       },
       fixerCore: function (c) { Core = c; }
     }

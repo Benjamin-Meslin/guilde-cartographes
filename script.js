@@ -13,6 +13,10 @@
  * v0.2.48 : le Cabinet du naturaliste attend le livre 2 : tant qu'il ne
  * se dit pas disponible, le bouton 🌿 Herbier reste caché (la sauvegarde
  * de l'herbier continue de voyager, rien ne se perd).
+ * v0.2.49 : la carte de la végétation. Les stations ✿ référencées par le
+ * Cabinet (role « plante ») se peignent en vert sur la carte, cercle et
+ * lettre à l'encre, dans le style initial comme après chaque changement
+ * de palette.
  */
 "use strict";
 
@@ -269,10 +273,10 @@
       // ---------- Marqueurs de la Guilde (au-dessus du papier vierge) ----------
       { id: "marqueurs-commission", type: "circle", source: "commissions",
         paint: {
-          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", "ambulant", "#7A5A9A", ENC.accent],
+          "circle-color": ["match", ["get", "role"], "histoire", ENC.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", "ambulant", "#7A5A9A", "plante", "#4A7A3A", ENC.accent],
           "circle-stroke-color": ENC.encre,
           "circle-stroke-width": 2,
-          "circle-radius": ["match", ["get", "role"], "histoire", 11, "capucine", 9, "barnabe", 9, "ambulant", 9, 7]
+          "circle-radius": ["match", ["get", "role"], "histoire", 11, "capucine", 9, "barnabe", 9, "ambulant", 9, "plante", 6, 7]
         } },
       { id: "marqueurs-commission-texte", type: "symbol", source: "commissions",
         layout: {
@@ -281,7 +285,7 @@
           "text-size": ["match", ["get", "role"], "histoire", 12, "capucine", 11, "barnabe", 11, "ambulant", 11, 10]
         },
         paint: {
-          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, "capucine", ENC.encre, "barnabe", ENC.papier, "ambulant", ENC.papier, ENC.papier]
+          "text-color": ["match", ["get", "role"], "histoire", ENC.accent, "capucine", ENC.encre, "barnabe", ENC.papier, "ambulant", ENC.papier, "plante", ENC.encre, ENC.papier]
         } }
     ]
   };
@@ -1728,9 +1732,9 @@
       }
     }
     if (carte.getLayer("marqueurs-commission")) {
-      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", "ambulant", "#7A5A9A", pal.accent]);
+      carte.setPaintProperty("marqueurs-commission", "circle-color", ["match", ["get", "role"], "histoire", pal.papier, "capucine", "#C09A2E", "barnabe", "#3A5A8C", "ambulant", "#7A5A9A", "plante", "#4A7A3A", pal.accent]);
       carte.setPaintProperty("marqueurs-commission", "circle-stroke-color", pal.encre);
-      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, "barnabe", pal.papier, "ambulant", pal.papier, pal.papier]);
+      carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, "barnabe", pal.papier, "ambulant", pal.papier, "plante", pal.encre, pal.papier]);
     }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));

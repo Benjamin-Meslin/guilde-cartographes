@@ -56,6 +56,10 @@
  * ◆ Boussoles laisse changer de rose sans retourner chez l'opticien ;
  * le journal de l'histoire offre de regénérer le lieu de la quête en
  * cours (rendez-vous ou jalons replantés autour de l'arpenteur).
+ * v0.2.49 : la carte de la végétation. Les stations référencées par
+ * le Cabinet (naturaliste.js) se dressent en pastilles ✿ sur la carte
+ * (role « plante », plafonnées aux 300 plus récentes), un clic ouvre
+ * leur carton, et la légende les nomme.
  */
 "use strict";
 
@@ -2080,6 +2084,27 @@ window.Commissions = (function () {
           type: "Feature",
           geometry: { type: "Point", coordinates: [amb.lon, amb.lat] },
           properties: { role: "ambulant", lettre: "$", titre: amb.nom }
+        });
+      }
+    }
+    // v0.2.49 : la carte de la végétation. Les stations référencées par
+    // le Cabinet se dressent en pastilles ✿, plafonnées aux
+    // MAX_AFFICHAGE_STATIONS plus récentes (le papier n'est pas un
+    // herbier de conservation, et la carte reste lisible).
+    if (NAT && NAT.disponible && NAT.disponible() &&
+        typeof NAT.referencements === "function") {
+      var stations = NAT.referencements();
+      var plafond = (typeof NAT.MAX_AFFICHAGE_STATIONS === "number")
+        ? NAT.MAX_AFFICHAGE_STATIONS : 300;
+      if (stations.length > plafond) {
+        stations = stations.slice(stations.length - plafond);
+      }
+      for (var s = 0; s < stations.length; s++) {
+        var st = stations[s];
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [st.lon, st.lat] },
+          properties: { role: "plante", lettre: "✿", titre: "Station botanique : " + st.nom }
         });
       }
     }
@@ -4588,6 +4613,8 @@ window.Commissions = (function () {
     if (role === "capucine") return { titre: "Échoppe de Capucine Rey", texte: "fournitures de cartographie : entre quand tu es à portée" };
     if (role === "barnabe") return { titre: "Optique de Barnabé Rouquin", texte: "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée" };
     if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : un clic sur son marqueur $ ouvre sa besace (vente, consommables, mystère)" };
+    // v0.2.49 : une station de la carte de la végétation.
+    if (role === "plante") return { titre: p.titre || "Station botanique", texte: "plante référencée par le Cabinet du naturaliste : elle pousse là, la Guilde l'a portée sur la carte de la végétation" };
     // Trouvailles, butin et fiches partagent la source « trouvailles » : pas
     // de role, mais un titre que l'on confronte aux catalogues de la Guilde.
     var nom = p.titre || "";
@@ -4621,6 +4648,12 @@ window.Commissions = (function () {
       marqueurs.appendChild(ligneLegendePastille(TITRES_TYPES[type].lettre, "", titreCommission(type, parametresType(type, 0), 0).replace(/ \(.*\)$/, ""), DESCRIPTIONS_COMMISSIONS[type]));
     }
     marqueurs.appendChild(ligneLegendePastille("H", "histoire", "Rendez-vous de l'histoire principale", "lettre, dialogue ou mission du chapitre en cours"));
+    // v0.2.49 : la carte de la végétation, seulement quand le Cabinet
+    // s'est déclaré disponible (livre 2).
+    if (NAT && NAT.disponible && NAT.disponible() &&
+        typeof NAT.referencements === "function") {
+      marqueurs.appendChild(ligneLegendeTrouvaille("✿", "#4A7A3A", "Station botanique", "plante référencée par l'Herbier sur la carte de la végétation : elle reste là où elle pousse"));
+    }
     marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : un clic sur son marqueur $ ouvre sa besace, qui rachète ton sac et vend consommables et mystère"));
