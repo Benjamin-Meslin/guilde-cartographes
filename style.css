@@ -528,6 +528,59 @@ html, body {
   color: var(--encre-claire);
 }
 
+/* ---------- Almanach de la Guilde (v0.2.43) ---------- */
+/* Bloc autonome : l'Almanach reprend l'habillage dépliant du Registre sans
+   le partager sélecteur par sélecteur, pour tenir en une seule insertion. */
+#corps-almanach details {
+  border: 1px solid var(--encre-claire);
+  border-radius: 6px;
+  margin: 8px 0;
+  padding: 0 10px;
+  background: rgba(248, 242, 226, 0.6);
+}
+
+#corps-almanach summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 14px;
+  color: var(--accent);
+  list-style: none;
+}
+
+#corps-almanach summary::-webkit-details-marker { display: none; }
+
+#corps-almanach summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  transition: transform 0.15s ease;
+}
+
+#corps-almanach details[open] summary::before {
+  transform: rotate(90deg);
+}
+
+#corps-almanach ul {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+
+#corps-almanach li {
+  margin: 5px 0;
+  font-size: 14px;
+}
+
+.almanach-rang {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
 .leg-ligne {
   display: flex;
   align-items: center;

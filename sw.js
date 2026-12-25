@@ -1,7 +1,7 @@
 /* Service worker de La Guilde des Cartographes : coquille en cache, tuiles en direct. */
 "use strict";
 
-var CACHE = "guilde-cartographes-v0-2-42";
+var CACHE = "guilde-cartographes-v0-2-43";
 var ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ var ASSETS = [
   "./histoire.js",
   "./mini-jeux.js",
   "./registre.js",
+  "./almanach.js",
   "./commissions.js",
   "./manifest.webmanifest",
   "./icon.svg",

@@ -41,6 +41,7 @@
     <button id="btn-legende" type="button" title="Signification des symboles et des terrains">🗺 Légende</button>
     <button id="btn-composer" type="button" title="Composer sa carte : choisir son style et déplier ses éléments cartographiques achetés, sans retourner chez Capucine">🎨 Composer</button>
     <button id="btn-registre" type="button" title="Registre de la cartographie : pages d'histoire et savoirs de la Guilde, d'Ératosthène à OpenStreetMap">📖 Registre</button>
+    <button id="btn-almanach" type="button" title="Almanach de la Guilde : le mode d'emploi de l'arpenteur : consommables, rangs et honneurs, marchands, savoirs du terrain">📚 Almanach</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-cap" type="button" title="Vue subjective : la carte tourne dans le sens où tu regardes (boussole du téléphone, ou direction de marche en secours)" aria-pressed="false">🧭 Regard</button>
     <button id="btn-visee" type="button" title="Triangulation : l'instrument se vend chez Barnabé Rouquin, l'opticien de la Guilde ; puis photographie le paysage dans le sens de ton regard, la visée se trace au cap de ta photo, et trois visées dessinent un triangle dont le cœur rejoint la carte (la portée augmente avec l'altitude ; les jumelles et la longue-vue l'étendent)">🔭 Visée</button>
@@ -109,6 +110,12 @@
     <div id="corps-registre"></div>
   </section>
 
+  <section id="volet-almanach" class="volet volet-large cache" aria-label="Almanach de la Guilde">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>📚 Almanach de la Guilde</h2>
+    <div id="corps-almanach"></div>
+  </section>
+
   <section id="volet-lettre" class="volet cache" aria-label="Lettre de la guilde">
     <button type="button" class="fermer" data-fermer>✕</button>
     <div id="corps-lettre"></div>
@@ -141,6 +148,7 @@
   <script defer src="histoire.js"></script>
   <script defer src="mini-jeux.js"></script>
   <script defer src="registre.js"></script>
+  <script defer src="almanach.js"></script>
   <script defer src="commissions.js"></script>
   <script defer src="script.js"></script>
 </body>
