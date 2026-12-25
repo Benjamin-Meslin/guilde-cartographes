@@ -5,6 +5,8 @@
  * habillage achetable (palettes, couleurs, courbes de niveau, ombrage).
  * v0.2.37 : marqueurs personnels (croix noire, maison) posés d'un appui long
  * sur la carte, effacés ou rejoints par itinéraire au clic, persistés.
+ * v0.2.38 : les honneurs de la Guilde, promotions dotées en florins et dons
+ * d'optique par rang, rétrocharge au boot, sceaux et privilèges de terrain.
  */
 "use strict";
 
@@ -308,8 +310,26 @@
     { titre: "Grand Maître", xp: 3000 }
   ];
 
+  // v0.2.38 : les honneurs de la Guilde. Chaque rang franchi verse sa
+  // dotation en florins ET un don (optique de Barnabé, atlas pour le
+  // dernier rang) ; l'article déjà possédé se rembourse à son prix, et
+  // l'exclusif du Grand Maître ne s'achète nulle part. Tout se verse UNE
+  // SEULE FOIS : les drapeaux voyagent dans la sauvegarde et les exports
+  // (data.honneurs), et la rétrocharge au boot rattrape les rangs gagnés
+  // avant la mise à jour (patron de la prime des feuilles, v0.2.27).
+  var HONNEURS_RANGS = [null,
+    { cle: "compagnon", dotation: 30, dons: [{ type: "optique", id: "marqueurs", nom: "Pochette de marqueurs", prix: 90 }] },
+    { cle: "arpenteur", dotation: 60, dons: [{ type: "optique", id: "rose", nom: "Rose des vents gravée", prix: 120 }] },
+    { cle: "cartographe", dotation: 120, dons: [{ type: "optique", id: "jumelles", nom: "Jumelles de marine", prix: 180 }] },
+    { cle: "maitre", dotation: 200, dons: [{ type: "optique", id: "longuevue", nom: "Longue-vue de belvédère", prix: 450 }] },
+    { cle: "grandmaitre", dotation: 300, dons: [
+      { type: "optique", id: "lunette", nom: "Lunette d'approche", prix: 0, exclusif: true },
+      { type: "style", id: "grandmaitre", nom: "Atlas du Grand Maître", prix: 0, exclusif: true }
+    ] }
+  ];
+
   // ---------- État ----------
-  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] } };
+  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, honneurs: { verses: {}, dons: {} } };
   var feuilles = new Set();
   var guilde = new Set();
   var carte = null;
@@ -325,6 +345,7 @@
   var dernierCap = null;
   var derniereAltitude = null;
   var primeFeuillesEnAttente = null;
+  var honneursEnAttente = null; // v0.2.38 : le carton des honneurs attend la carte prête
 
   // ---------- Utilitaires ----------
   function $(id) { return document.getElementById(id); }
@@ -455,12 +476,184 @@
     $("cases").textContent = feuilles.size;
   }
 
+  // ---------- Honneurs de la Guilde (v0.2.38) ----------
+  // En jeu, franchir un rang déclenche la cérémonie : carton de promotion,
+  // dotation en florins et don de la Guilde (l'article déjà possédé se
+  // rembourse). Les drapeaux data.honneurs.verses garantissent qu'aucun
+  // rang ne paie deux fois, quel que soit le chemin (jeu, boot, import).
+  function honneursData() {
+    if (!data.honneurs || typeof data.honneurs !== "object") data.honneurs = { verses: {}, dons: {} };
+    if (!data.honneurs.verses) data.honneurs.verses = {};
+    if (!data.honneurs.dons) data.honneurs.dons = {};
+    return data.honneurs;
+  }
+
+  function franchirHonneurs() {
+    var franchis = [];
+    while (dernierRang < rangIndex()) {
+      dernierRang++;
+      var h = HONNEURS_RANGS[dernierRang] || null;
+      var total = h ? h.dotation : 0;
+      var phrase = "";
+      if (h) {
+        for (var j = 0; j < h.dons.length; j++) {
+          var don = h.dons[j];
+          var offert = null;
+          if (window.Commissions && typeof window.Commissions.appliquerDonHonneur === "function") {
+            offert = window.Commissions.appliquerDonHonneur(don);
+          }
+          if (offert === true) {
+            honneursData().dons[don.id] = true;
+            phrase += (phrase ? " ; " : "") + "la Guilde t'offre " + don.nom;
+          } else if (offert === false && don.prix > 0) {
+            total += don.prix;
+            phrase += (phrase ? " ; " : "") + don.nom + " déjà en ta possession : " + don.prix + " fl remboursés";
+          }
+        }
+        honneursData().verses[h.cle] = true;
+      }
+      data.florins += total;
+      franchis.push({ rang: dernierRang, titre: TITRES[dernierRang].titre, dotation: h ? h.dotation : 0, verse: total, phrase: phrase });
+    }
+    if (!franchis.length) return null;
+    if (franchis.length === 1) {
+      var f = franchis[0];
+      celebrer("Promotion de la Guilde",
+        "La Guilde te nomme " + f.titre + " ! Dotation de " + f.dotation + " fl" +
+        (f.phrase ? ", et " + f.phrase : "") + ".");
+    } else {
+      var titresF = [];
+      var sommeF = 0;
+      for (var iF = 0; iF < franchis.length; iF++) { titresF.push(franchis[iF].titre); sommeF += franchis[iF].verse; }
+      celebrer("Honneurs de la Guilde",
+        "La Guilde te nomme " + titresF.join(", puis ") + " ! " + sommeF + " fl versés en dotations" +
+        (franchis[franchis.length - 1].phrase ? ", et " + franchis[franchis.length - 1].phrase : "") + ".");
+    }
+    statut("La Guilde te nomme " + TITRES[dernierRang].titre + " !");
+    majHud();
+    return franchis;
+  }
+
+  // Rétrocharge : au chargement d'une sauvegarde (ou à l'import), les rangs
+  // déjà atteints qu'aucun drapeau ne couvre se versent d'un coup. Les dons
+  // se patchent dans la sauvegarde persistée (les commissions ne sont pas
+  // encore initialisées), le versement s'écrit AUSSITÔT, le carton attend
+  // la carte prête (patron de la prime des feuilles).
+  function donDejaPossede(lu, don) {
+    var c = (lu && lu.commissions) || data.commissions;
+    if (!c || typeof c !== "object") return false;
+    if (don.type === "style") {
+      return !!(c.boutique && Array.isArray(c.boutique.achats) && c.boutique.achats.indexOf(don.id) !== -1);
+    }
+    return !!(c.optique && Array.isArray(c.optique.achats) && c.optique.achats.indexOf(don.id) !== -1);
+  }
+
+  function appliquerDonSurSauvegarde(lu, don) {
+    if (!lu) return;
+    if (!lu.commissions || typeof lu.commissions !== "object") lu.commissions = {};
+    var c = lu.commissions;
+    if (don.type === "style") {
+      if (!c.boutique || !Array.isArray(c.boutique.achats)) {
+        c.boutique = { style: "parchemin", achats: [], couleurs: [] };
+      }
+      if (c.boutique.achats.indexOf(don.id) === -1) {
+        c.boutique.achats.push(don.id);
+        c.boutique.style = don.id; // l'atlas d'honneur s'applique en arrivant
+      }
+    } else {
+      if (!c.optique || !Array.isArray(c.optique.achats)) {
+        c.optique = { achats: [] };
+      }
+      if (c.optique.achats.indexOf(don.id) === -1) {
+        c.optique.achats.push(don.id);
+        if (don.id === "rose") c.optique.rosePosee = true;
+      }
+    }
+    data.commissions = c;
+  }
+
+  function verserHonneurs(lu, immediat) {
+    var hon = honneursData();
+    var verses = {};
+    var cle;
+    if (lu && lu.honneurs && lu.honneurs.verses && typeof lu.honneurs.verses === "object") {
+      for (cle in lu.honneurs.verses) verses[cle] = true;
+    }
+    for (cle in hon.verses) verses[cle] = true;
+    var donsMarques = {};
+    var d0;
+    for (d0 in hon.dons) donsMarques[d0] = true;
+    var rangMax = rangIndex();
+    var total = 0;
+    var promotions = [];
+    var donsOfferts = [];
+    var remboursements = [];
+    for (var i = 1; i <= rangMax; i++) {
+      var h = HONNEURS_RANGS[i];
+      if (!h || verses[h.cle] === true) continue;
+      total += h.dotation;
+      promotions.push({ rang: i, titre: TITRES[i].titre, dotation: h.dotation });
+      for (var j = 0; j < h.dons.length; j++) {
+        var don = h.dons[j];
+        if (donDejaPossede(lu, don)) {
+          if (don.prix > 0) { total += don.prix; remboursements.push(don); }
+        } else {
+          appliquerDonSurSauvegarde(lu, don);
+          donsOfferts.push(don);
+          donsMarques[don.id] = true;
+        }
+      }
+      verses[h.cle] = true;
+    }
+    hon.verses = verses;
+    hon.dons = donsMarques;
+    if (!promotions.length) return null;
+    data.florins += total;
+    var bilan = { promotions: promotions, florins: total, dons: donsOfferts, remboursements: remboursements };
+    // Le versement s'écrit AUSSITÔT dans la sauvegarde persistée : fermer le
+    // jeu avant le premier mouvement ne perd rien, recharger ne re-paie pas.
+    // (Relecture du brut courant : la prime des feuilles a pu écrire avant.)
+    if (immediat) {
+      try {
+        var brutH = localStorage.getItem(CLE_SAUVEGARDE);
+        if (brutH) {
+          var luH = JSON.parse(brutH);
+          luH.florins = (typeof luH.florins === "number" ? luH.florins : 0) + total;
+          luH.honneurs = { verses: verses, dons: donsMarques };
+          if (lu && lu.commissions && typeof lu.commissions === "object") {
+            luH.commissions = lu.commissions; // les dons (et l'atlas) y sont patchés
+          }
+          localStorage.setItem(CLE_SAUVEGARDE, JSON.stringify(luH));
+        }
+      } catch (err) {}
+    }
+    return bilan;
+  }
+
+  function annoncerHonneurs(bilan) {
+    if (!bilan) return;
+    var titres = [];
+    for (var i = 0; i < bilan.promotions.length; i++) titres.push(bilan.promotions[i].titre);
+    var phrase = "L'Atlas reconnaît le chemin déjà parcouru : " + titres.join(", ") + ". " +
+      bilan.florins + " fl versés en dotations";
+    if (bilan.dons.length) {
+      var nomsDons = [];
+      for (var j = 0; j < bilan.dons.length; j++) nomsDons.push(bilan.dons[j].nom);
+      phrase += ", et la Guilde t'offre " + nomsDons.join(", ");
+    }
+    if (bilan.remboursements.length) {
+      var nomsR = [];
+      for (var k = 0; k < bilan.remboursements.length; k++) nomsR.push(bilan.remboursements[k].nom);
+      phrase += " (" + nomsR.join(", ") + " déjà en ta possession : prix remboursé)";
+    }
+    phrase += ".";
+    celebrer("Honneurs de la Guilde", phrase);
+    statut("Honneurs de la Guilde : " + bilan.florins + " fl versés pour tes rangs gagnés avant cette mise à jour.");
+  }
+
   function ajouterXp(n) {
     data.xp += n;
-    if (rangIndex() > dernierRang) {
-      dernierRang = rangIndex();
-      statut("La Guilde te nomme " + TITRES[dernierRang].titre + " !");
-    }
+    franchirHonneurs(); // v0.2.38 : chaque rang franchi verse dotation et don
     majHud();
     sauver();
   }
@@ -585,6 +778,7 @@
     }
     dernierRang = rangIndex();
     primeFeuillesEnAttente = verserPrimeFeuilles(lu); // le carton s'ouvre une fois la carte prête
+    honneursEnAttente = verserHonneurs(lu, true); // v0.2.38 : les rangs d'avant la mise à jour se paient aussi
   }
 
   function exporter() {
@@ -613,6 +807,7 @@
       triangulation: data.triangulation,
       marqueurs: data.marqueurs,
       primeFeuilles: data.primeFeuilles === true,
+      honneurs: data.honneurs || { verses: {}, dons: {} },
       capteurCapInverse: data.capteurCapInverse === true
     };
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
@@ -999,6 +1194,7 @@
     if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
     dernierRang = rangIndex();
     var primeImport = verserPrimeFeuilles(lu); // un parchemin d'avant la prime la touche aussi
+    var honneursImport = verserHonneurs(lu, false); // v0.2.38 : les rangs gagnés ailleurs paient aussi ici
     sauver();
     majHud();
     majBrouillard();
@@ -1007,6 +1203,7 @@
     statut("Sauvegarde" + (lu.date ? " du " + new Date(lu.date).toLocaleDateString("fr-FR") : "") +
       " chargée : la carte reprend où l'encre s'était arrêtée.");
     if (primeImport) annoncerPrimeFeuilles(primeImport);
+    if (honneursImport) annoncerHonneurs(honneursImport);
     return true;
   }
 
@@ -1552,6 +1749,7 @@
     rangTitre: rangTitre,
     palier: palier,
     TITRES: function () { return TITRES; },
+    HONNEURS: function () { return HONNEURS_RANGS; }, // v0.2.38 : dotations et dons par rang
     // v0.2.31 : la légende lit la palette du style en usage, pas la base
     couleurs: function () { return dernierePalette; },
     enseignes: function () { return ENSEIGNES_POI; },
@@ -1589,7 +1787,13 @@
       majMarqueursPerso: majMarqueursPerso,
       brancherAppuiLongMarqueur: brancherAppuiLongMarqueur,
       ouvrirPopupMarqueurPerso: ouvrirPopupMarqueurPerso,
-      svgMarqueurs: function () { return SVG_MARQUEURS_PERSO; }
+      svgMarqueurs: function () { return SVG_MARQUEURS_PERSO; },
+      // v0.2.38 : les honneurs de la Guilde, pour l'harnais
+      franchirHonneurs: franchirHonneurs,
+      verserHonneurs: verserHonneurs,
+      annoncerHonneurs: annoncerHonneurs,
+      honneursEnAttente: function () { return honneursEnAttente; },
+      honneursData: function () { return honneursData(); }
     }
   };
   window.Core = Core;
@@ -1895,6 +2099,10 @@
       if (primeFeuillesEnAttente) {
         annoncerPrimeFeuilles(primeFeuillesEnAttente);
         primeFeuillesEnAttente = null;
+      }
+      if (honneursEnAttente) {
+        annoncerHonneurs(honneursEnAttente);
+        honneursEnAttente = null;
       }
     });
 

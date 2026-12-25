@@ -24,6 +24,11 @@
  * Barnabé Rouquin : l'arpenteur pose ses croix et maisons d'un appui long
  * sur la carte (le tracé, l'effacement et l'itinéraire vivent dans script.js),
  * et la légende présente les pastilles de l'arpenteur.
+ * v0.2.38 : les honneurs de la Guilde. Dons d'optique par rang (appliqués
+ * ici sur l'état du commerce, possédé = remboursé côté script.js), achats
+ * réservés par rang (dragon de compagnie pour les Cartographes), Atlas du
+ * Grand Maître doré jamais en vente, sceaux dans la légende, privilèges
+ * passifs : places de commissions, cadence et plafond des vivants, cirage.
  */
 "use strict";
 
@@ -64,6 +69,53 @@ window.Commissions = (function () {
   var VIVANTS_PLAFOND = 6;                    // la carte n'en noircit pas
   var XP_PALIERS = [10, 25, 50, 100];
   var FL_PALIERS = [10, 20, 35, 60];
+
+  // v0.2.38 : les honneurs de la Guilde. Le rang acquis donne des privilèges
+  // de terrain passifs, sans rien à activer : l'Arpenteur voit les objets
+  // vivants naître plus vite et plus nombreux, le Cartographe porte une
+  // commission de plus, le Maître cartographe cire ses bottes une heure,
+  // le Grand Maître en porte une cinquième et le monde respire encore.
+  function rangArpenteur() {
+    return (Core && typeof Core.rangIndex === "function") ? Core.rangIndex() : 0;
+  }
+
+  function nbPlacesCommissions() {
+    var r = rangArpenteur();
+    if (r >= 5) return NB_MAX_ACTIVES + 2; // Grand Maître : la cinquième place
+    if (r >= 3) return NB_MAX_ACTIVES + 1; // Cartographe puis Maître : la quatrième
+    return NB_MAX_ACTIVES;
+  }
+
+  var MOTS_PLACES = ["trois", "quatre", "cinq"];
+
+  function motPlaces(n) {
+    return MOTS_PLACES[n - NB_MAX_ACTIVES] || String(n);
+  }
+
+  function cadenceVivants() {
+    var r = rangArpenteur();
+    if (r >= 5) return [20000, 180000]; // Grand Maître : le monde fourmille
+    if (r >= 2) return [30000, 240000]; // Arpenteur : l'œil s'aiguise
+    return VIVANTS_CADENCE_MS;
+  }
+
+  function plafondVivants() {
+    var r = rangArpenteur();
+    if (r >= 5) return 10;
+    if (r >= 2) return 8;
+    return VIVANTS_PLAFOND;
+  }
+
+  function minutesCirage() {
+    return rangArpenteur() >= 4 ? 60 : 30; // Maître cartographe : cirage une heure
+  }
+
+  // Le titre d'un rang (affichages et messages), sans jamais planter sur un
+  // Core de test qui ne connaît pas tous les rangs.
+  function titreDeRang(idx) {
+    var t = (Core && typeof Core.TITRES === "function") ? Core.TITRES() : [];
+    return (t[idx] && t[idx].titre) || ("rang " + idx);
+  }
 
   // Le sac de l'arpenteur : une place par TYPE d'objet (le ×N regroupé n'en
   // prend qu'une). Huit places au départ, quatre de plus par agrafe de
@@ -830,11 +882,11 @@ window.Commissions = (function () {
     var maintenant = Date.now();
     var changement = purgerVivants(maintenant);
     if (typeof etat.objetsVivants.horizon !== "number" || etat.objetsVivants.horizon <= 0) {
-      etat.objetsVivants.horizon = maintenant + tirageVivant(VIVANTS_CADENCE_MS);
+      etat.objetsVivants.horizon = maintenant + tirageVivant(cadenceVivants());
     }
     if (maintenant < etat.objetsVivants.horizon) return changement;
-    if (etat.objetsVivants.actifs.length >= VIVANTS_PLAFOND) {
-      etat.objetsVivants.horizon = maintenant + tirageVivant(VIVANTS_CADENCE_MS);
+    if (etat.objetsVivants.actifs.length >= plafondVivants()) {
+      etat.objetsVivants.horizon = maintenant + tirageVivant(cadenceVivants());
       return changement;
     }
     var cap = Math.random() * 2 * Math.PI;
@@ -863,7 +915,7 @@ window.Commissions = (function () {
       }
     }
     // né, recalé ou raté : l'horizon se retire, la cadence reste aléatoire
-    etat.objetsVivants.horizon = maintenant + tirageVivant(VIVANTS_CADENCE_MS);
+    etat.objetsVivants.horizon = maintenant + tirageVivant(cadenceVivants());
     return changement;
   }
 
@@ -1226,9 +1278,9 @@ window.Commissions = (function () {
       return false;
     }
     if (idC === "sifflet") {
-      if (etat.actives.length >= NB_MAX_ACTIVES) {
+      if (etat.actives.length >= nbPlacesCommissions()) {
         var gSifflet = nbGraffitiActives();
-        Core.statut("Ton sifflet reste à ta ceinture : trois commissions courent déjà"
+        Core.statut("Ton sifflet reste à ta ceinture : " + motPlaces(nbPlacesCommissions()) + " commissions courent déjà"
           + (gSifflet > 0 ? " (dont " + gSifflet + " fresque(s) urbaine(s) sans marqueur sur la carte : à toi de la dénicher, le journal la rappelle)" : "")
           + ", rends-en une d'abord.");
         return false;
@@ -1261,10 +1313,11 @@ window.Commissions = (function () {
     }
     if (idC === "cirage") {
       consommer(idC);
+      var minutesC = minutesCirage(); // v0.2.38 : le Maître cartographe cire une heure
       var base = Math.max(Date.now(), etat.cirageJusqua || 0);
-      etat.cirageJusqua = base + 30 * 60 * 1000;
+      etat.cirageJusqua = base + minutesC * 60 * 1000;
       Core.sauver();
-      Core.statut("👢 Les bottes reluisent de cirage : la cueillette porte à 60 m pendant 30 minutes.");
+      Core.statut("👢 Les bottes reluisent de cirage : la cueillette porte à 60 m pendant " + minutesC + " minutes" + (minutesC === 60 ? " (privilège de Maître cartographe)" : "") + ".");
       return true;
     }
     return false;
@@ -1536,12 +1589,12 @@ window.Commissions = (function () {
         var enDernier = tour + 1 >= RAYONS_RECHERCHE.length;
         var ajoutees = composer(pois, palier, estVille, enDernier, deja, p);
         var apresFictive = Promise.resolve(0);
-        if (etat.actives.length < NB_MAX_ACTIVES && nbFictivesActives() < PLAFOND_FICTIVES &&
+        if (etat.actives.length < nbPlacesCommissions() && nbFictivesActives() < PLAFOND_FICTIVES &&
             RAYONS_RECHERCHE[tour] <= RAYON_FICTIF_M) {
           apresFictive = poserCommissionVoie(p, palier, RAYONS_RECHERCHE[tour]);
         }
         return apresFictive.then(function (fictives) {
-          if (etat.actives.length < NB_MAX_ACTIVES && !enDernier) {
+          if (etat.actives.length < nbPlacesCommissions() && !enDernier) {
             messageGeneration = "La Guilde élargit ses registres : elle fouille à " + (RAYONS_RECHERCHE[tour + 1] / 1000) + " km autour de toi...";
             Core.statut(messageGeneration);
             return chercherAutour(p, palier, estVille, tour + 1, deja + ajoutees + fictives);
@@ -1558,7 +1611,7 @@ window.Commissions = (function () {
       Core.statut(messageGeneration);
       return Promise.resolve();
     }
-    if (etat.actives.length >= NB_MAX_ACTIVES && !force) return Promise.resolve();
+    if (etat.actives.length >= nbPlacesCommissions() && !force) return Promise.resolve();
     if (!force && Date.now() - derniereGeneration < 60000) return Promise.resolve();
     if (generationEnCours) {
       messageGeneration = "La Guilde fouille déjà ses registres, un instant...";
@@ -1585,7 +1638,7 @@ window.Commissions = (function () {
         if (!relancePanne) {
           relancePanne = setTimeout(function () {
             relancePanne = null;
-            if (etat.actives.length < NB_MAX_ACTIVES) generer(true);
+            if (etat.actives.length < nbPlacesCommissions()) generer(true);
           }, 15000);
         }
       });
@@ -1713,7 +1766,7 @@ window.Commissions = (function () {
     }
     if (planGraffiti) plans.unshift(planGraffiti);
     var ajoutees = 0;
-    for (var k = 0; k < plans.length && etat.actives.length < NB_MAX_ACTIVES; k++) {
+    for (var k = 0; k < plans.length && etat.actives.length < nbPlacesCommissions(); k++) {
       var plan = plans[k];
       var params = parametresType(plan.type, palier);
       var meta = TITRES_TYPES[plan.type];
@@ -1739,7 +1792,7 @@ window.Commissions = (function () {
     // les trois places pleines. Sinon, silence : un rayon plus large suit et
     // remplira les places encore vides (v0.2.27).
     var bilan = deja + ajoutees;
-    var final = enDernier || etat.actives.length >= NB_MAX_ACTIVES;
+    var final = enDernier || etat.actives.length >= nbPlacesCommissions();
     if (ajoutees > 0) {
       Core.sauver();
       majMarqueurs();
@@ -1753,9 +1806,9 @@ window.Commissions = (function () {
       }
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
-    } else if (final && bilan === 0 && etat.actives.length >= NB_MAX_ACTIVES) {
+    } else if (final && bilan === 0 && etat.actives.length >= nbPlacesCommissions()) {
       var gPleines = nbGraffitiActives();
-      messageGeneration = "Tu portes déjà " + NB_MAX_ACTIVES + " commissions"
+      messageGeneration = "Tu portes déjà " + nbPlacesCommissions() + " commissions"
         + (gPleines > 0 ? " (dont " + gPleines + " fresque(s) urbaine(s) sans marqueur sur la carte : à toi de la dénicher, le journal la rappelle)" : "")
         + " : rends-en une pour en chercher d'autres.";
       Core.statut(messageGeneration);
@@ -2149,7 +2202,7 @@ window.Commissions = (function () {
     var p = Core.position();
     if (!p) return;
     majTrouvailles(); // les trouvailles suivent la fenêtre de la carte
-    if (etat.actives.length >= NB_MAX_ACTIVES) return;
+    if (etat.actives.length >= nbPlacesCommissions()) return;
     if (dernierePosGeneration) {
       var d = Core.distanceMetres(p[1], p[0], dernierePosGeneration[1], dernierePosGeneration[0]);
       if (d < 500) return;
@@ -2324,7 +2377,7 @@ window.Commissions = (function () {
         Core.statut("Capucine Rey murmure : « Des florins qui dorment ? Passe me voir... quand ma boutique ouvrira. »");
       }, 6000);
     }
-    if (etat.actives.length < NB_MAX_ACTIVES) generer(false);
+    if (etat.actives.length < nbPlacesCommissions()) generer(false);
   }
 
   // Abandonner une commission (v0.2.25) : la quête retourne au registre
@@ -2342,7 +2395,7 @@ window.Commissions = (function () {
     Core.sauver();
     majMarqueurs();
     var attente = null;
-    if (etat.actives.length < NB_MAX_ACTIVES) attente = generer(true);
+    if (etat.actives.length < nbPlacesCommissions()) attente = generer(true);
     Core.statut("Commission abandonnée : « " + c.titre + " » retourne au registre. La Guilde t'en cherche une autre.");
     majJournal();
     return attente;
@@ -2787,6 +2840,28 @@ window.Commissions = (function () {
         eau: "#3A8A8A", route: "#9A8A50", chemin: "#8A7A44", routeMajeure: "#7A6634", autoroute: "#5A4A24",
         rail: "#7A7A5A", batiment: "#C8D4B0", accent: "#2A7A4A", trace: "#12240E" },
       icones: true
+    },
+    // v0.2.38 : l'Atlas du Grand Maître, rendu doré, offert au dernier rang
+    // (jamais en vente, jamais au pool mystère : l'or ne l'achète pas, seul
+    // le rang l'offre, et il s'applique en arrivant).
+    grandmaitre: {
+      nom: "Atlas du Grand Maître", prix: 0, exclusif: true,
+      rendu: {
+        "chemins": { "line-dasharray": [1, 0] },
+        "rails": { "line-dasharray": [3, 1.5] },
+        "frontieres": { "line-dasharray": [4, 1.5] },
+        "noms-lieux": { "text-letter-spacing": 0.06, "text-halo-width": 1.4, "text-transform": "none", "text-size": 12 },
+        "foret": { "fill-opacity": 0.55 },
+        "eau": { "fill-outline-color": "#8A6A1E" },
+        "ombrage": { "hillshade-shadow-color": "#6A5220", "hillshade-highlight-color": "#FBF3DC", "hillshade-accent-color": "#B08A2E" },
+        "contour-lines": { "line-color": "rgba(138,106,30,0.5)" },
+        "grille": { "line-color": "rgba(138,106,30,0.35)" }
+      },
+      palette: { papier: "#F6EBC8", papierVierge: "#EFE2BC", viergeTrait: "#D8C48E", encre: "#3A2E10",
+        foret: "#6E7A3A", herbe: "#B8B060", parc: "#A8A050", ferme: "#E8D088", residentiel: "#EADFC0",
+        eau: "#8FA8C9", route: "#B08A2E", chemin: "#A08A50", routeMajeure: "#8A6A1E", autoroute: "#6A5212",
+        rail: "#9A8248", batiment: "#E8D8A8", accent: "#8A6A1E", trace: "#241C08" },
+      icones: true
     }
   };
 
@@ -3016,6 +3091,16 @@ window.Commissions = (function () {
       }
     }
     if (!article || possedeArticle(idArticle)) return false;
+    // v0.2.38 : certains articles se méritent : rang requis, ou exclusivité
+    // d'honneur que même l'or n'achète pas
+    if (article.rangMinimum && rangArpenteur() < article.rangMinimum) {
+      Core.statut("Capucine Rey garde " + article.nom + " sous le comptoir : réservé au rang de " + titreDeRang(article.rangMinimum) + ", arpenteur.");
+      return false;
+    }
+    if (article.exclusif) {
+      Core.statut("Capucine Rey : « " + article.nom + " ne se vend pas : la Guilde l'offre à ses Grand Maîtres. »");
+      return false;
+    }
     if (Core.data.florins < article.prix) {
       Core.statut("Capucine soupire : « " + article.nom + " coûte " + article.prix + " fl, arpenteur. Les coffres des chemins t'attendent. »");
       return false;
@@ -3152,11 +3237,14 @@ window.Commissions = (function () {
     return idArticle === "guilde" || etat.optique.achats.indexOf(idArticle) !== -1;
   }
 
-  // Le bonus de portée des visées : jumelles et longue-vue se cumulent
+  // Le bonus de portée des visées : jumelles et longue-vue se cumulent ;
+  // la Lunette d'approche (v0.2.38, don du rang de Grand Maître, jamais en
+  // vente) s'y ajoute de la même façon.
   function bonusPorteeVisee() {
     var bonus = 0;
     if (possedeOptique("jumelles")) bonus += 400;
     if (possedeOptique("longuevue")) bonus += 1000;
+    if (possedeOptique("lunette")) bonus += 600;
     return bonus;
   }
 
@@ -3169,6 +3257,42 @@ window.Commissions = (function () {
     if (possedeOptique("jumelles")) facteur *= 1.5;
     if (possedeOptique("longuevue")) facteur *= 2;
     return facteur;
+  }
+
+  // ------------------------------------------------------------------
+  // v0.2.38 : les dons des honneurs. La Guilde offre un instrument (ou un
+  // atlas) à chaque rang franchi ; script.js verse les dotations et tient
+  // les drapeaux (data.honneurs), ici vit l'application sur l'état du
+  // commerce. L'article déjà possédé ne se donne pas deux fois : script.js
+  // le rembourse alors à son prix.
+  // ------------------------------------------------------------------
+  function donOffert(idArticle) {
+    var d = (Core && Core.data && Core.data.honneurs && Core.data.honneurs.dons) || null;
+    return !!(d && d[idArticle] === true);
+  }
+
+  function appliquerDonHonneur(don) {
+    if (!don || !don.id) return null;
+    if (don.type === "style") {
+      if (!STYLES_CARTO[don.id]) return null;
+      if (possedeArticle(don.id)) return false;
+      etat.boutique.achats.push(don.id);
+      if (STYLES_CARTO[don.id].icones) etat.boutique.icones = true;
+      etat.boutique.style = don.id; // l'atlas d'honneur s'applique en arrivant
+      Core.sauver();
+      appliquerBoutiqueCarte();
+      if ($("volet-boutique") && !$("volet-boutique").classList.contains("cache")) majBoutique();
+      return true;
+    }
+    if (possedeOptique(don.id)) return false;
+    etat.optique.achats.push(don.id);
+    if (don.id === "rose") {
+      etat.optique.rosePosee = true;
+      appliquerRoseCarte();
+    }
+    Core.sauver();
+    if ($("volet-optique") && !$("volet-optique").classList.contains("cache")) majOptique();
+    return true;
   }
 
   function acheterOptique(idArticle) {
@@ -3188,6 +3312,15 @@ window.Commissions = (function () {
     }
     if (!article && BOUSSOLES_OPTIQUE[idArticle]) { article = BOUSSOLES_OPTIQUE[idArticle]; famille = "boussole"; }
     if (!article || possedeOptique(idArticle)) return false;
+    // v0.2.38 : certains instruments ne se vendent qu'à un rang acquis
+    if (article.rangMinimum && rangArpenteur() < article.rangMinimum) {
+      Core.statut("Barnabé Rouquin garde " + article.nom + " sous le comptoir : réservé au rang de " + titreDeRang(article.rangMinimum) + ", arpenteur.");
+      return false;
+    }
+    if (article.exclusif) {
+      Core.statut("Barnabé Rouquin : « " + article.nom + " ne se vend pas : la Guilde l'offre à ses Grand Maîtres. »");
+      return false;
+    }
     if (Core.data.florins < article.prix) {
       Core.statut("Barnabé Rouquin hausse le sourcil : « " + article.nom + " coûte " + article.prix + " fl, arpenteur. Les coffres des chemins t'attendent. »");
       return false;
@@ -3300,11 +3433,19 @@ window.Commissions = (function () {
         } else {
           var usage = document.createElement("span");
           usage.className = "sac-valeur";
-          usage.textContent = "possédé";
+          usage.textContent = donOffert(art.id) ? "offert par la Guilde" : "possédé"; // v0.2.38 : les dons d'honneur se lisent à la vitrine
           boutons.push(usage);
         }
         instruments.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note + (art.id === "rose" && etat.optique.rosePosee ? " · posée" : "") : " · " + art.note + " · " + art.prix + " fl"), boutons));
       })(OUTILS_OPTIQUE[o]);
+    }
+    // v0.2.38 : la Lunette d'approche, don du rang de Grand Maître, ne se
+    // vend pas : elle n'apparaît chez Barnabé qu'une fois offerte.
+    if (possedeOptique("lunette")) {
+      var offerte = document.createElement("span");
+      offerte.className = "sac-valeur";
+      offerte.textContent = "offerte par la Guilde";
+      instruments.appendChild(ligneBoutique("Lunette d'approche · chaque visée porte 600 m plus loin", [offerte]));
     }
     instruments.appendChild(texteBloc("L'Instrument de triangulation éveille le bouton 🔭 Visée : trois photos du paysage, prises dans trois directions, dessinent un triangle dont le cœur rejoint la carte. Les jumelles et la longue-vue allongent chaque visée, et depuis une hauteur leur optique amplifie le gain d'altitude."));
     corps.appendChild(instruments);
@@ -3385,10 +3526,27 @@ window.Commissions = (function () {
         var st = STYLES_CARTO[idStyle];
         var possede = possedeArticle(idStyle);
         var enUsage = etat.boutique.style === idStyle;
-        var texte = st.nom + (possede ? "" : " · " + st.prix + " fl");
+        // v0.2.38 : l'exclusif d'honneur ne s'affiche jamais avec un prix,
+        // l'article à rang requis ne montre le sien qu'au rang atteint
+        var texte = st.nom + (possede ? "" :
+          (st.exclusif ? " · jamais en vente : la Guilde l'offre au rang de Grand Maître" :
+          (st.rangMinimum && rangArpenteur() < st.rangMinimum ? " · réservé au rang de " + titreDeRang(st.rangMinimum) :
+          " · " + st.prix + " fl")));
         var boutons = [];
         if (!possede) {
-          boutons.push(boutonBoutique("Acheter (" + st.prix + " fl)", function () { acheterArticle(idStyle); }));
+          if (st.exclusif) {
+            var jamais = document.createElement("span");
+            jamais.className = "sac-valeur";
+            jamais.textContent = "l'or ne l'achète pas";
+            boutons.push(jamais);
+          } else if (st.rangMinimum && rangArpenteur() < st.rangMinimum) {
+            var rangVitrine = document.createElement("span");
+            rangVitrine.className = "sac-valeur";
+            rangVitrine.textContent = "rang requis";
+            boutons.push(rangVitrine);
+          } else {
+            boutons.push(boutonBoutique("Acheter (" + st.prix + " fl)", function () { acheterArticle(idStyle); }));
+          }
         } else if (!enUsage) {
           boutons.push(boutonBoutique("Utiliser", function () { basculerStyle(idStyle); }));
         } else {
@@ -3980,7 +4138,7 @@ window.Commissions = (function () {
     corps.appendChild(hist);
 
     // ----- Commissions suivies -----
-    var com = blocDeplie("🎯 Commissions suivies (" + etat.actives.length + "/" + NB_MAX_ACTIVES + ")", true, "quetes-suivies");
+    var com = blocDeplie("🎯 Commissions suivies (" + etat.actives.length + "/" + nbPlacesCommissions() + ")", true, "quetes-suivies");
     if (!etat.actives.length) {
       com.appendChild(texteBloc("Aucune commission en cours. Appuie sur « Chercher des commissions »."));
     }
@@ -4357,10 +4515,12 @@ window.Commissions = (function () {
     // Rangs
     var rangs = blocDeplie("◆ Rangs de la Guilde", false, "leg-rangs");
     var titres = Core.TITRES();
+    // v0.2.38 : chaque rang porte son sceau, gravé dans la légende
+    var SCEAUX_RANGS = ["de l'Apprenti", "du Compagnon", "de l'Arpenteur", "du Cartographe", "du Maître cartographe", "du Grand Maître"];
     for (var r = 0; r < titres.length; r++) {
-      rangs.appendChild(ligneLegendePastille(String(r), "", titres[r].titre, "à partir de " + titres[r].xp + " XP"));
+      rangs.appendChild(ligneLegendePastille(String(r), "", titres[r].titre, "à partir de " + titres[r].xp + " XP · Sceau " + (SCEAUX_RANGS[r] || ("de " + titres[r].titre))));
     }
-    rangs.appendChild(texteBloc("Ton rang fixe la difficulté des commissions : palier 1 pour Apprenti, jusqu'au palier 4 pour Cartographe et au-delà. L'itinéraire paie double."));
+    rangs.appendChild(texteBloc("Ton rang fixe la difficulté des commissions : palier 1 pour Apprenti, jusqu'au palier 4 pour Cartographe et au-delà. L'itinéraire paie double. Chaque rang franchi verse en outre sa dotation en florins et son don de la Guilde (marqueurs, rose des vents, jumelles, longue-vue, puis la Lunette d'approche et l'Atlas du Grand Maître doré) ; le Grand Maître porte une cinquième commission et voit naître plus d'objets vivants, le Cartographe une quatrième, le Maître cartographe cire ses bottes une heure."));
     corps.appendChild(rangs);
 
     afficherVolet("volet-legende");
@@ -4502,6 +4662,11 @@ window.Commissions = (function () {
       dragonVal.textContent = "il porte chaque vente, où que tu sois, sans péage";
       corps.appendChild(dragonLigne);
       corps.appendChild(texteBloc("Ton dragon de compagnie s'envole vers la Guilde à chaque vente sans marchand : aucun péage, aucune distance à parcourir."));
+    } else if (rangArpenteur() < 3) {
+      // v0.2.38 : réservé aux Cartographes, la vitrine le dit sans prix
+      dragonVal.textContent = "réservé au rang de " + titreDeRang(3);
+      corps.appendChild(dragonLigne);
+      corps.appendChild(texteBloc("🐉 Sans marchand à portée de voix, la vente part par dragon voyageur loué : le péage du dragon garde 20 % du prix. Un dragon de compagnie (" + PRIX_DRAGON_COMPAGNIE + " fl.) t'en affranchit pour toujours : la dragonnière ne s'en sépare qu'à partir du rang de " + titreDeRang(3) + "."));
     } else {
       dragonVal.textContent = "vend de loin sans péage, pour toujours";
       dragonLigne.appendChild(boutonBloc("Adopter (" + PRIX_DRAGON_COMPAGNIE + " fl.)", "btn-secondaire", function () {
@@ -4610,6 +4775,11 @@ window.Commissions = (function () {
 
   function acheterDragonCompagnie() {
     if (etat.dragon && etat.dragon.compagnie) return false;
+    // v0.2.38 : la dragonnière ne se fie qu'aux Cartographes confirmés
+    if (rangArpenteur() < 3) {
+      Core.statut("La dragonnière de la Guilde borne le chant du dragon : reviens avec le rang de " + titreDeRang(3) + ", arpenteur.");
+      return false;
+    }
     if (Core.data.florins < PRIX_DRAGON_COMPAGNIE) {
       Core.statut("La dragonnière de la Guilde attend " + PRIX_DRAGON_COMPAGNIE + " fl : ta bourse est trop légère, arpenteur.");
       return false;
@@ -4823,7 +4993,7 @@ window.Commissions = (function () {
     if (!etat.lettreLue && etat.chapitre === 1) {
       Core.statut("Une missive de la Guilde t'attend : ouvre le Journal (📜).");
     }
-    if (etat.actives.length < NB_MAX_ACTIVES) generer(false);
+    if (etat.actives.length < nbPlacesCommissions()) generer(false);
   }
 
   return {
@@ -4857,6 +5027,7 @@ window.Commissions = (function () {
     ouvrirPopMarqueur: ouvrirPopMarqueur,
     ouvrirComposer: ouvrirComposer,
     outilAchete: possedeOptique,
+    appliquerDonHonneur: appliquerDonHonneur, // v0.2.38 : les dons des honneurs vivent côté commerce
     bonusPorteeVisee: bonusPorteeVisee,
     facteurAltitudeVisee: facteurAltitudeVisee,
     majInventaire: majInventaire,
@@ -4958,7 +5129,15 @@ window.Commissions = (function () {
       ouvrirComposer: ouvrirComposer,
       stylesCarto: function () { return STYLES_CARTO; },
       couleursCarto: function () { return COULEURS_CARTO; },
-      messagePanne: messagePanne
+      messagePanne: messagePanne,
+      // v0.2.38 : les honneurs de la Guilde, pour l'harnais
+      rangArpenteur: rangArpenteur,
+      nbPlacesCommissions: nbPlacesCommissions,
+      cadenceVivants: cadenceVivants,
+      plafondVivants: plafondVivants,
+      minutesCirage: minutesCirage,
+      appliquerDonHonneur: appliquerDonHonneur,
+      donOffert: donOffert
     }
   };
 })();
