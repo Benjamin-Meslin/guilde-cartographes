@@ -1,0 +1,15 @@
+Cartes d'archive pour le mini-jeu « Carte déchirée ».
+
+Dépose ici des PNG de cartes anciennes ou historiques, nommées :
+
+  carte-01.png, carte-02.png, carte-03.png...
+
+Règles :
+- numérotation continue à partir de 01 : le premier numéro
+  manquant arrête la découverte (carte-03 absente = les cartes
+  04 et suivantes sont ignorées) ;
+- jusqu'à 50 cartes (carte-50.png) ;
+- tout format d'image convient : la carte tirée est recadrée
+  en carré, centrée, avant d'être déchirée en fragments ;
+- sans aucune carte ici, le jeu garde sa carte dessinée par
+  l'Atlas (secours automatique).

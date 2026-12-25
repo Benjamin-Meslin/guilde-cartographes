@@ -3,6 +3,8 @@
  * Grimoire de chiffres (sudoku généré), Carte déchirée (puzzle),
  * Message chiffré (énigme), Croquis sur le vif (photo + tracé + score de ressemblance),
  * Fresque urbaine (photo d'un graffiti + tracé, même moteur que le croquis).
+ * v0.2.39 : la Carte déchirée tire ses cartes dans le dossier cartes/ du
+ * site (PNG de cartes anciennes, découverte par sondes, recadrage carré).
  */
 "use strict";
 
@@ -187,6 +189,51 @@ window.MiniJeux = (function () {
   // ==================================================================
   // CARTE DÉCHIRÉE (puzzle : reconstituer la carte en morceaux)
   // ==================================================================
+  // v0.2.39 : les cartes à recomposer sortent des archives de l'arpenteur.
+  // Les PNG déposés dans le dossier cartes/ du site (carte-01.png,
+  // carte-02.png..., numérotation continue à partir de 01, jusqu'à 50)
+  // sont découverts par sondes : le premier numéro manquant arrête la
+  // recherche (un site statique ne peut pas lister un dossier). Chaque
+  // partie tire une carte au sort et la recadre en carré centré ; sans
+  // aucune carte, la carte dessinée par l'Atlas reste le secours.
+  var CARTES_DIR = "cartes/";
+  var CARTES_MAX = 50;
+  var cartesArchives = null; // découverte gardée pour la session
+
+  function sonderCarte(url) {
+    return new Promise(function (resoudre) {
+      var im = document.createElement("img");
+      im.onload = function () { resoudre(im); };
+      im.onerror = function () { resoudre(null); };
+      im.src = url;
+    });
+  }
+
+  function chargerCartesArchives() {
+    if (cartesArchives) return Promise.resolve(cartesArchives);
+    cartesArchives = [];
+    function sonderSuivante(i) {
+      if (i > CARTES_MAX) return Promise.resolve(cartesArchives);
+      var nom = CARTES_DIR + "carte-" + (i < 10 ? "0" : "") + i + ".png";
+      return sonderCarte(nom).then(function (im) {
+        if (!im) return Promise.resolve(cartesArchives);
+        cartesArchives.push(im);
+        return sonderSuivante(i + 1);
+      });
+    }
+    return sonderSuivante(1);
+  }
+
+  // Le recadrage carré, centré : la carte ancienne garde ses proportions
+  // (elle couvre le cadre, le dépassement tombe hors champ).
+  function peindreCarteArchive(c, img) {
+    var x = c.getContext("2d");
+    var echelle = Math.max(c.width / img.width, c.height / img.height);
+    var dw = img.width * echelle;
+    var dh = img.height * echelle;
+    x.drawImage(img, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+  }
+
   function dessinerCarteProcedurale(c) {
     var x = c.getContext("2d");
     x.fillStyle = "#F3EAD8";
@@ -262,13 +309,20 @@ window.MiniJeux = (function () {
 
   function carteDechiree(conteneur, taille, fin) {
     conteneur.textContent = "";
+    sousTitre(conteneur, "L'archiviste déplie une carte des archives...");
+    chargerCartesArchives().then(function (cartes) {
+    conteneur.textContent = "";
     var n = taille === 4 ? 4 : 3;
     sousTitre(conteneur, "Touche un fragment puis un autre pour les échanger. La vignette te sert de modèle.");
     var T = 480;
     var plein = document.createElement("canvas");
     plein.width = T;
     plein.height = T;
-    dessinerCarteProcedurale(plein);
+    if (cartes && cartes.length) {
+      peindreCarteArchive(plein, cartes[Math.floor(Math.random() * cartes.length)]);
+    } else {
+      dessinerCarteProcedurale(plein); // secours : la carte dessinée par l'Atlas
+    }
     var url = plein.toDataURL();
 
     // vignette modele
@@ -342,6 +396,7 @@ window.MiniJeux = (function () {
       })(pos);
     }
     conteneur.appendChild(grille);
+    });
   }
 
   // ==================================================================
@@ -632,6 +687,10 @@ window.MiniJeux = (function () {
     });
   }
 
+  function resetArchives() {
+    cartesArchives = null; // harnais : chaque scénario redécouvre le dossier
+  }
+
   return {
     grimoire: grimoire,
     carteDechiree: carteDechiree,
@@ -640,6 +699,12 @@ window.MiniJeux = (function () {
     graffiti: graffiti,
     normaliser: normaliser,
     _genererSudoku: genererSudoku,
-    _compterSolutions: compterSolutions
+    _compterSolutions: compterSolutions,
+    // v0.2.39 : les cartes d'archive, pour l'harnais
+    _resetArchives: resetArchives,
+    _chargerCartesArchives: chargerCartesArchives,
+    _sonderCarte: sonderCarte,
+    _peindreCarteArchive: peindreCarteArchive,
+    _nbCartesArchives: function () { return cartesArchives ? cartesArchives.length : -1; }
   };
 })();

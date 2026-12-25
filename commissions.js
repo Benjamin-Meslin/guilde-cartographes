@@ -29,6 +29,8 @@
  * réservés par rang (dragon de compagnie pour les Cartographes), Atlas du
  * Grand Maître doré jamais en vente, sceaux dans la légende, privilèges
  * passifs : places de commissions, cadence et plafond des vivants, cirage.
+ * v0.2.39 : le mystère de la besace ne se tente qu'une fois par colporteur
+ * rencontré (drapeau par cellule de marchand, mystereTente dans l'état).
  */
 "use strict";
 
@@ -152,7 +154,10 @@ window.Commissions = (function () {
     cirageJusqua: 0,
     // PNJ déjà salués à l'approche (v0.2.27) : un pop par marchand et par
     // passage à portée de voix, réarmé dès qu'aucun PNJ n'est plus à portée.
-    pnjSalue: {}
+    pnjSalue: {},
+    // v0.2.39 : le mystère de la besace se tente UNE FOIS par colporteur
+    // rencontré (clé "A:i|j" : même cellule, même marchand, pour toujours).
+    mystereTente: {}
   };
 
   var derniereGeneration = 0;
@@ -1371,6 +1376,11 @@ window.Commissions = (function () {
       Core.statut("La besace est close : approche-toi du colporteur pour tenter le mystère.");
       return false;
     }
+    // v0.2.39 : le mystère ne se tente qu'UNE FOIS par colporteur rencontré.
+    if (etat.mystereTente && etat.mystereTente[amb.cle] === true) {
+      Core.statut(amb.nom + " garde sa besace close : « Le mystère ne se tente qu'une fois par arpenteur, et tu l'as déjà tenté ici. Un autre colporteur, un autre tirage. »");
+      return false;
+    }
     var pool = poolMystereColporteur();
     if (!pool.length) {
       Core.statut(amb.nom + " : « Ma besace est vide, arpenteur : tu possèdes déjà tout ce que je porte. »");
@@ -1382,6 +1392,8 @@ window.Commissions = (function () {
     }
     var tire = pool[Math.floor(Math.random() * pool.length)];
     Core.ajouterFlorins(-prix);
+    if (!etat.mystereTente) etat.mystereTente = {};
+    etat.mystereTente[amb.cle] = true; // v0.2.39 : ce colporteur ne tirera plus pour toi
     etat.boutique.achats.push(tire.id);
     if (COULEURS_CARTO.indexOf(tire) !== -1) etat.boutique.couleurs.push(tire.id);
     else if (ENSEIGNES_BOUTIQUE.indexOf(tire) !== -1) etat.boutique.enseignes.push(tire.id);
@@ -1427,7 +1439,14 @@ window.Commissions = (function () {
 
     var mystere = blocDeplie("◆ Élément cartographique mystère", true, "colporteur-mystere");
     var pool = poolMystereColporteur();
-    if (pool.length) {
+    var dejaTente = !!(amb && etat.mystereTente && etat.mystereTente[amb.cle] === true);
+    if (dejaTente) {
+      // v0.2.39 : déjà tenté chez CE colporteur : la besace ne se rouvre pas
+      var closeB = document.createElement("span");
+      closeB.className = "sac-valeur";
+      closeB.textContent = "besace close pour toi";
+      mystere.appendChild(ligneBoutique("Élément cartographique mystère · déjà tenté chez " + (amb ? amb.nom : "ce colporteur") + " : un seul tirage par colporteur rencontré", [closeB]));
+    } else if (pool.length) {
       var prixE = prixColporteur();
       var boutonsM = [];
       boutonsM.push(boutonBoutique("Tenter (" + prixE + " fl)", function () { acheterMystereColporteur(prixE); }));
@@ -1438,7 +1457,7 @@ window.Commissions = (function () {
       videB.textContent = "besace vide : tu possèdes déjà tout ce qu'il porte";
       mystere.appendChild(ligneBoutique("Élément cartographique mystère · jamais un style complet, jamais un article de plus de 100 fl", [videB]));
     }
-    mystere.appendChild(texteBloc("Le mystère ne sort ni style complet, ni rien de plus de 100 florins : des couleurs, des enseignes, des toponymes et des polices, comme chez Capucine."));
+    mystere.appendChild(texteBloc("Le mystère ne sort ni style complet, ni rien de plus de 100 florins : des couleurs, des enseignes, des toponymes et des polices, comme chez Capucine. Et il ne se tente qu'une fois par colporteur rencontré."));
     corps.appendChild(mystere);
 
     corps.appendChild(texteBloc("Le colporteur rachète aussi ton sac : ouvre l'inventaire (🎒) pour lui vendre tes trophées et curiosités, ici à portée de voix."));
@@ -4968,6 +4987,9 @@ window.Commissions = (function () {
       }
       if (lu.dragon && lu.dragon.compagnie) {
         etat.dragon = { compagnie: true };
+      }
+      if (lu.mystereTente && typeof lu.mystereTente === "object") {
+        etat.mystereTente = lu.mystereTente; // v0.2.39 : un tirage par colporteur, jamais deux
       }
       etat.bonusXp = lu.bonusXp || 0;
       etat.cirageJusqua = lu.cirageJusqua || 0;
