@@ -10,7 +10,10 @@
    en libérer une. Les pages voyagent dans la sauvegarde (et l'export),
    avec les dessins en JPEG raisonnable : le carnet reste dans le
    navigateur. Les cinq encres du mini-jeu (noire, sanguine, indigo,
-   vert feuille, ocre) datent de la même version. */
+   vert feuille, ocre) datent de la même version.
+   v0.2.54 : l'onglet Botaniste attend le livre 2. Tant que le Cabinet du
+   naturaliste n'a pas déclaré la Guilde ouverte à son second livre,
+   l'onglet ne se montre pas et aucune planche ne s'y sauvegarde. */
 (function () {
   "use strict";
 
@@ -41,12 +44,30 @@
     return false;
   }
 
+  // v0.2.54 : le Cabinet du naturaliste (naturaliste.js) déclare la Guilde
+  // ouverte à son second livre ; tant que non, l'onglet Botaniste reste
+  // sous clef : il ne s'affiche pas et n'accueille aucune page.
+  function cabinetDisponible() {
+    var NAT = window.NATURALISTE;
+    return !!(NAT && typeof NAT.disponible === "function" && NAT.disponible());
+  }
+
+  function ongletsVisibles() {
+    var visibles = [];
+    for (var i = 0; i < ONGLETS.length; i++) {
+      if (ONGLETS[i].id === "botaniste" && !cabinetDisponible()) continue;
+      visibles.push(ONGLETS[i]);
+    }
+    return visibles;
+  }
+
   // Une page se colle après un croquis ou une fresque RÉUSSI : l'image
   // (photo sous le tracé, JPEG du mini-jeu), le titre de la mission, le
   // score de fidélité. Retourne { colle, raison } : "plein" quand
   // l'onglet porte déjà ses huit pages.
   function ajouterDessin(onglet, image, titre, score) {
     if (!ongletValide(onglet)) return { colle: false, raison: "onglet inconnu" };
+    if (onglet === "botaniste" && !cabinetDisponible()) return { colle: false, raison: "livre 2" }; // v0.2.54 : la planche attend le second livre
     if (typeof image !== "string" || !image) return { colle: false, raison: "sans image" };
     var pages = pagesDe(onglet);
     if (pages.length >= MAX_PAR_ONGLET) return { colle: false, raison: "plein" };
@@ -79,14 +100,21 @@
     if (!corps) return;
     corps.textContent = "";
 
+    var visibles = ongletsVisibles(); // v0.2.54 : le Botaniste attend le livre 2
+    var actifVisible = false;
+    for (var v = 0; v < visibles.length; v++) {
+      if (visibles[v].id === etat.ongletActif) actifVisible = true;
+    }
+    if (!actifVisible) etat.ongletActif = "paysagiste";
+
     var intro = document.createElement("p");
     intro.className = "journal-info";
-    intro.textContent = "Le Carnet de croquis : chaque croquis ou fresque réussi s'y colle, la photo sous le tracé, tel que tu l'as rendu. Trois onglets, " + MAX_PAR_ONGLET + " pages chacun : déchire une page (deux clics, la Guilde n'aime pas les regrets) pour en libérer une.";
+    intro.textContent = "Le Carnet de croquis : chaque croquis ou fresque réussi s'y colle, la photo sous le tracé, tel que tu l'as rendu. " + visibles.length + " onglet" + (visibles.length > 1 ? "s" : "") + ", " + MAX_PAR_ONGLET + " pages chacun : déchire une page (deux clics, la Guilde n'aime pas les regrets) pour en libérer une." + (visibles.length < ONGLETS.length ? " L'onglet Botaniste ouvrira avec le second livre de la Guilde." : "");
     corps.appendChild(intro);
 
     var barreOnglets = document.createElement("div");
     barreOnglets.className = "mini-jeu-actions";
-    for (var i = 0; i < ONGLETS.length; i++) {
+    for (var i = 0; i < visibles.length; i++) {
       (function (onglet, rang) {
         var b = document.createElement("button");
         b.type = "button";
@@ -98,7 +126,7 @@
           remplir();
         });
         barreOnglets.appendChild(b);
-      })(ONGLETS[i], i);
+      })(visibles[i], i);
     }
     corps.appendChild(barreOnglets);
 
@@ -218,6 +246,8 @@
     _test: {
       ONGLETS: ONGLETS,
       ongletValide: ongletValide,
+      cabinetDisponible: cabinetDisponible, // v0.2.54 : le Botaniste attend le livre 2 (harnais)
+      ongletsVisibles: ongletsVisibles,
       pagesDe: pagesDe,
       ajouterDessin: ajouterDessin,
       dechirerPage: dechirerPage,
