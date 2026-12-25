@@ -10,6 +10,9 @@
  * v0.2.46 : l'Herbier de la Guilde (naturaliste.js) persiste ses planches
  * et la lettre de créance Pl@ntNet dans le champ naturaliste de la
  * sauvegarde et des exports (champ additif, comme commissions).
+ * v0.2.48 : le Cabinet du naturaliste attend le livre 2 : tant qu'il ne
+ * se dit pas disponible, le bouton 🌿 Herbier reste caché (la sauvegarde
+ * de l'herbier continue de voyager, rien ne se perd).
  */
 "use strict";
 
@@ -2106,7 +2109,13 @@
         window.Commissions.init(Core);
         moduleCommissionsInit = true;
       }
-      if (window.NATURALISTE) window.NATURALISTE.init(Core); // v0.2.46 : le Cabinet ouvre ses planches
+      if (window.NATURALISTE) {
+        window.NATURALISTE.init(Core); // v0.2.46 : le Cabinet ouvre ses planches
+        // v0.2.48 : la compétence naturaliste se débloque au livre 2 : tant
+        // que le Cabinet ne se dit pas disponible, le volet reste fermé.
+        var btnHerbier = document.getElementById("btn-herbier");
+        if (btnHerbier && !window.NATURALISTE.disponible()) btnHerbier.style.display = "none";
+      }
       majMarqueursPerso(); // v0.2.37 : les repères de l'arpenteur reprennent leur place
       statut("Marche pour poser l'encre sur la carte");
       if (primeFeuillesEnAttente) {

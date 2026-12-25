@@ -51,6 +51,11 @@
  * se rend par une photographie nommée par Pl@ntNet, ou pressée sur
  * parole sans lettre de créance : seule une espèce NOUVELLE de
  * l'herbier compte (le Cabinet vit dans naturaliste.js).
+ * v0.2.48 : le Cabinet attend le livre 2 (la commission d'herbier ne
+ * se propose que si le Cabinet s'est déclaré disponible) ; le menu
+ * ◆ Boussoles laisse changer de rose sans retourner chez l'opticien ;
+ * le journal de l'histoire offre de regénérer le lieu de la quête en
+ * cours (rendez-vous ou jalons replantés autour de l'arpenteur).
  */
 "use strict";
 
@@ -1807,7 +1812,9 @@ window.Commissions = (function () {
     // si le Cabinet du naturaliste est chargé (naturaliste.js) : sans lui,
     // rien ne saurait nommer la plante.
     var planHerbier = null;
-    if (NAT && !typesPresents.herbier) planHerbier = { type: "herbier" };
+    // v0.2.48 : la commission d'herbier n'est proposée que si le Cabinet
+    // s'est déclaré disponible (livre 2 de la Guilde).
+    if (NAT && NAT.disponible && NAT.disponible() && !typesPresents.herbier) planHerbier = { type: "herbier" };
 
     var plans = [];
     // repérage
@@ -3470,7 +3477,49 @@ window.Commissions = (function () {
     Core.sauver();
     appliquerBoussoleCarte();
     majOptique();
+    majBoussoles();
     Core.statut("Boussole en usage : " + BOUSSOLES_OPTIQUE[idBoussole].nom + ".");
+  }
+
+  // v0.2.48 : le menu ◆ Boussoles, sans retourner à l'optique. La Guilde
+  // tient ses roses à portée de main : seules les acquisitions se
+  // négocient encore chez Barnabé Rouquin (prix rappelé sur place).
+  function majBoussoles() {
+    var corps = $("corps-boussoles");
+    if (!corps) return;
+    corps.textContent = "";
+    var intro = document.createElement("div");
+    intro.className = "journal-info";
+    intro.innerHTML = "La rose de la boussole de la carte change d'un appui, où que tu sois. Les instruments non possédés se négocient chez <strong>Barnabé Rouquin</strong> (" + Core.data.florins + " fl en bourse).";
+    corps.appendChild(intro);
+    for (var bid in BOUSSOLES_OPTIQUE) {
+      (function (idB) {
+        var b = BOUSSOLES_OPTIQUE[idB];
+        var possede = possedeOptique(idB);
+        var enUsage = etat.optique.boussole === idB;
+        var boutons = [];
+        if (!possede) {
+          var chez = document.createElement("span");
+          chez.className = "sac-valeur";
+          chez.textContent = "chez Barnabé · " + b.prix + " fl";
+          boutons.push(chez);
+        } else if (!enUsage) {
+          boutons.push(boutonBoutique("Utiliser", function () { basculerBoussole(idB); }));
+        } else {
+          var usage = document.createElement("span");
+          usage.className = "sac-valeur";
+          usage.textContent = "en usage";
+          boutons.push(usage);
+        }
+        corps.appendChild(ligneBoutique(b.nom, boutons));
+      })(bid);
+    }
+    corps.appendChild(texteBloc("Un appui sur la rose de la carte remet le nord ; la rose reste tournée comme la carte quand tu tournes."));
+  }
+
+  function ouvrirBoussoles() {
+    afficherVolet("volet-boussoles");
+    majBoussoles();
   }
 
   // La rose de la boussole de guilde se change au moyeu d'une classe CSS :
@@ -4186,6 +4235,8 @@ window.Commissions = (function () {
             majJournal();
             attente.then(function () { majJournal(); });
           }));
+          // v0.2.48 : les jalons inaccessibles se replantent autour de l'arpenteur.
+          quete.appendChild(boutonBloc("📍 Replanter les jalons", "btn-secondaire", function () { organiserMission(chapitreCourant()); }));
         } else if (etat.chapitreSurPlace) {
           quete.appendChild(texteBloc("Tu es sur place : le dialogue t'attend."));
           quete.appendChild(boutonBloc("Ouvrir le dialogue", "btn-principal", function () { ouvrirDialogueHistoire(); }));
@@ -4197,6 +4248,9 @@ window.Commissions = (function () {
             majJournal();
             attente.then(function () { majJournal(); });
           }));
+          // v0.2.48 : un rendez-vous trop loin ou inaccessible se régénère
+          // autour de la position actuelle de l'arpenteur.
+          quete.appendChild(boutonBloc("📍 Changer de lieu", "btn-secondaire", function () { organiserMission(chapitreCourant()); }));
         } else {
           quete.appendChild(texteBloc(ch.consigne));
           quete.appendChild(boutonBloc("Relire la lettre", "btn-secondaire", function () { lireLettre(); }));
@@ -5131,6 +5185,7 @@ window.Commissions = (function () {
     $("btn-inventaire").addEventListener("click", ouvrirInventaire);
     $("btn-legende").addEventListener("click", ouvrirLegende);
     $("btn-composer").addEventListener("click", ouvrirComposer); // v0.2.31 : composer sa carte, hors échoppe
+    $("btn-boussoles").addEventListener("click", ouvrirBoussoles); // v0.2.48 : changer de rose sans retourner chez l'opticien
     $("voile").addEventListener("click", fermerVolets);
     var fermers = document.querySelectorAll("[data-fermer]");
     for (var i = 0; i < fermers.length; i++) {
@@ -5247,6 +5302,8 @@ window.Commissions = (function () {
       optiqueProche: optiqueProche,
       acheterOptique: acheterOptique,
       basculerBoussole: basculerBoussole,
+      majBoussoles: majBoussoles,
+      ouvrirBoussoles: ouvrirBoussoles,
       possedeOptique: possedeOptique,
       bonusPorteeVisee: bonusPorteeVisee,
       facteurAltitudeVisee: facteurAltitudeVisee,

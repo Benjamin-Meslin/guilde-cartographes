@@ -9,13 +9,26 @@
    elle reste dans la sauvegarde du navigateur) ; sans lettre de créance,
    la planche se presse « sur parole ». L'ornithologie (BirdNet, chant
    d'oiseau identifié dans le navigateur même hors ligne) viendra en
-   v0.2.48 : la volière attend ses hôtes.
+   v0.2.49 : la volière attend ses hôtes.
    v0.2.47 : le volet et le mini-jeu renvoient l'arpenteur vers
    my.plantnet.org par un lien cliquable (création de compte et clé
    API gratuites) ; les liens du Cabinet prennent la livrée d'encre
-   de la Guilde (style.css). */
+   de la Guilde (style.css).
+   v0.2.48 : la compétence naturaliste attend le livre 2 de la Guilde
+   (LIVRE_DEBLOCAGE) : jusqu'au deuxième livre, le Cabinet reste
+   fermé, la commission d'herbier n'est pas proposée au journal et le
+   bouton 🌿 reste caché. */
 (function () {
   "use strict";
+
+  // Le livre où la compétence naturaliste se débloque : le Cabinet
+  // n'ouvre qu'au livre 2 de la Guilde. Tant que le premier livre
+  // tient l'affiche, LIVRE_ACTUEL reste à 1 ; le passer à 2 le jour
+  // où le deuxième livre paraît rouvre le Cabinet à tous.
+  var LIVRE_DEBLOCAGE = 2;
+  var LIVRE_ACTUEL = 1;
+
+  function debloque() { return LIVRE_ACTUEL >= LIVRE_DEBLOCAGE; }
 
   function $(id) { return document.getElementById(id); }
 
@@ -381,6 +394,12 @@
   }
 
   function ouvrir() {
+    if (!debloque()) {
+      if (Core && typeof Core.statut === "function") {
+        Core.statut("Le Cabinet du naturaliste attend le deuxième livre de la Guilde.");
+      }
+      return;
+    }
     var volets = document.querySelectorAll(".volet");
     for (var i = 0; i < volets.length; i++) volets[i].classList.add("cache");
     if ($("volet-herbier")) $("volet-herbier").classList.remove("cache");
@@ -415,9 +434,12 @@
   window.NATURALISTE = {
     init: init,
     ouvrir: ouvrir,
+    disponible: function () { return debloque(); },
     etatPourSauvegarde: etatPourSauvegarde,
     herbiere: herbiere,
     _test: {
+      forcerLivre: function (n) { LIVRE_ACTUEL = n; },
+      debloque: debloque,
       PLANETNET_URL: PLANETNET_URL,
       SEUIL_SCORE: SEUIL_SCORE,
       ORGANES: ORGANES,
