@@ -566,7 +566,9 @@
       }
       if (c.optique.achats.indexOf(don.id) === -1) {
         c.optique.achats.push(don.id);
-        if (don.id === "rose") c.optique.rosePosee = true;
+        // v0.2.44 : la rose des vents, don du rang d'Arpenteur, devient la
+        // boussole en usage (elle remplace le compas, plus d'ornement posé).
+        if (don.id === "rose") c.optique.boussole = "rose";
       }
     }
     data.commissions = c;

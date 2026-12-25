@@ -6,7 +6,12 @@
    v0.2.43 : demandé par Benjamin : « un onglet infos (trouver un nom plus
    joli) qui explique quelques éléments de l'appli (par exemples les
    fonctions de chaques consommable, les éléments débloqués par niveaux
-   etc.) ». */
+   etc.) ».
+   v0.2.44 : la Rose des vents gravée devient une boussole (don de l'Arpenteur,
+   elle remplace le compas : textes du marchand et du rang mis à jour).
+   v0.2.45 : les consommables deviennent des bonus d'exception (prix du
+   jour entre 80 et 140 florins, l'encre la plus chère) ; le mystère
+   reste la petite loterie entre 5 et 20 florins. */
 (function () {
   "use strict";
 
@@ -40,7 +45,8 @@
     { titre: "Compagnon", seuil: "100 XP", dotation: "30 florins", don: "la Pochette de marqueurs",
       lignes: ["Le don du rang ouvre les marqueurs personnels (croix noire et maison), posés d'un appui long sur la carte."] },
     { titre: "Arpenteur", seuil: "300 XP", dotation: "60 florins", don: "la Rose des vents gravée",
-      lignes: ["Les objets éphémères se montrent plus vite et plus nombreux (plafond de 8)."] },
+      lignes: ["Les objets éphémères se montrent plus vite et plus nombreux (plafond de 8).",
+               "La Rose des vents gravée, don du rang, remplace le compas de la carte."] },
     { titre: "Cartographe", seuil: "700 XP", dotation: "120 florins", don: "les Jumelles de marine",
       lignes: [
         "Une quatrième place de commission.",
@@ -60,9 +66,9 @@
     { emoji: "🎨", nom: "Capucine Rey, l'échoppe de la Guilde",
       texte: "les atlas et les éléments cartographiques : couleurs, typographies, terrain, ornements. L'atlas complet débloque ses sous-éléments, et tout se déplie ensuite dans 🎨 Composer, sans retourner à l'échoppe." },
     { emoji: "🔭", nom: "Barnabé Rouquin, l'opticien",
-      texte: "les instruments du terrain : visée de triangulation, pochette de marqueurs, rose des vents, jumelles, longue-vue." },
+      texte: "les instruments du terrain : visée de triangulation, pochette de marqueurs, jumelles, longue-vue, et les boussoles de collection, dont la Rose des vents gravée qui remplace le compas." },
     { emoji: "👝", nom: "Le colporteur des chemins",
-      texte: "il rachète tes trophées, sa besace vend les consommables entre 5 et 20 florins, et son élément cartographique mystère ne se tente qu'une fois par colporteur rencontré." },
+      texte: "il rachète tes trophées, sa besace vend les consommables à prix d'exception (entre 80 et 140 florins selon l'instrument), et son élément cartographique mystère, la petite loterie entre 5 et 20 florins, ne se tente qu'une fois par colporteur rencontré." },
     { emoji: "🐉", nom: "La dragonnière",
       texte: "le dragon de compagnie (1000 florins, dès le rang de Cartographe) vend pour toi à distance et à plein tarif, pour toujours. Le dragon loué, lui, prend 20 % de commission." }
   ];
@@ -80,7 +86,7 @@
 
   var SECTIONS = [
     { titre: "Les consommables de la besace",
-      intro: "Le colporteur des chemins en vend quatre, à un prix qui se joue entre 5 et 20 florins à chaque rencontre. Chacun s'utilise depuis le Sac de l'arpenteur, et n'y tient qu'une place par type, empilée ×N.",
+      intro: "Le colporteur des chemins en vend quatre, bonus d'exception dont le prix du jour se joue entre 80 et 140 florins à chaque rencontre, l'encre révélatrice la plus chère. Chacun s'utilise depuis le Sac de l'arpenteur, et n'y tient qu'une place par type, empilée ×N.",
       listes: CONSOMMABLES },
     { titre: "Les rangs de la Guilde",
       intro: "Chaque mission rendue et chaque page d'histoire écrite rapporte de l'expérience. Les titres montent à 100, 300, 700, 1500 puis 3000 XP. Chaque franchissement verse sa dotation et son don, une seule fois : les rangs gagnés avant les honneurs sont rattrapés au chargement de la sauvegarde, et l'article du don déjà possédé se rembourse à son prix.",

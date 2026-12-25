@@ -711,6 +711,10 @@ html, body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10.4' fill='%23F3EAD8' stroke='%235A5E38' stroke-width='1.4'/%3E%3Cpath d='M12 3v18M3 12h18' stroke='%235A5E38' stroke-width='0.8' opacity='0.55'/%3E%3Cpath d='M12 2.8 13.6 12 12 21.2 10.4 12Z' fill='%235A5E38'/%3E%3Cpath d='M3.2 12 12 10.4 20.8 12 12 13.6Z' fill='%238A9A5B'/%3E%3Ccircle cx='12' cy='12' r='1.6' fill='%232E2618'/%3E%3C/svg%3E");
 }
 
+.maplibregl-ctrl-compass.boussole-rose .maplibregl-ctrl-compass-arrow {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10.4' fill='%23F3EAD8' stroke='%238A6A1E' stroke-width='1.4'/%3E%3Cpath d='M6.5 6.5 12 12 17.5 17.5M17.5 6.5 12 12 6.5 17.5' stroke='%23B08A2E' stroke-width='1.1' fill='none' opacity='0.75'/%3E%3Cpath d='M12 2.8 13.8 12 12 21.2 10.2 12Z' fill='%23A03027'/%3E%3Cpath d='M3.2 12 12 10.2 20.8 12 12 13.8Z' fill='%238A6A1E'/%3E%3Ccircle cx='12' cy='12' r='1.6' fill='%232E2618'/%3E%3C/svg%3E");
+}
+
 /* ---------- Sources de la carte : pastille d'info sous tout le bloc de la Guilde ---------- */
 #hud .maplibregl-ctrl-attrib {
   position: relative;

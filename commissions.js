@@ -38,6 +38,14 @@
  * trio papier-encre-eau des styles, échantillon des polices.
  * v0.2.42 : les tirages d'énigmes (commissions M et chapitres de l'histoire)
  * ne posent l'énigme d'un cartographe que si sa fiche est débloquée.
+ * v0.2.44 : la Rose des vents gravée devient une boussole : elle rejoint la
+ * collection et remplace le compas de la carte au lieu d'un ornement posé
+ * (les poses d'avant migrent en boussole en usage au chargement).
+ * v0.2.45 : les consommables du colporteur deviennent des bonus
+ * d'exception : leur prix du jour se joue entre 80 et 140 florins selon
+ * l'instrument (l'encre révélatrice, qui dévoile le terrain sans
+ * marcher, est la plus chère) ; l'élément mystère reste la petite
+ * loterie de la besace, entre 5 et 20 florins.
  */
 "use strict";
 
@@ -153,7 +161,7 @@ window.Commissions = (function () {
     fiches: { trouvees: [] },
     ajustements: {},
     boutique: { style: "parchemin", achats: [], couleurs: [], topo: false, ombrage: false, grille: false, enseignes: [], toponymes: [], police: "regular" },
-    optique: { achats: [], boussole: "guilde", rosePosee: false },
+    optique: { achats: [], boussole: "guilde" },
     dragon: { compagnie: false },
     // La galette de route double les XP de la prochaine mission rendue (une fois).
     bonusXp: 0,
@@ -1217,9 +1225,12 @@ window.Commissions = (function () {
   // ------------------------------------------------------------------
   // La besace du colporteur (v0.2.26) : le marchand ambulant ne rachète
   // pas seulement le sac, il ouvre aussi sa besace. Quatre consommables
-  // de l'arpenteur et un élément cartographique mystère, à prix tiré au
-  // sort entre 5 et 20 florins à chaque ouverture du panneau. Le mystère
-  // ne sort jamais un style complet ni un article de plus de 100 fl.
+  // de l'arpenteur, bonus d'exception depuis la v0.2.45 : leur prix du
+  // jour se tire entre 80 et 140 florins selon l'instrument (l'encre
+  // révélatrice, qui dévoile le terrain sans marcher, est la plus chère).
+  // L'élément cartographique mystère reste la petite loterie de la
+  // besace, entre 5 et 20 florins, et ne sort jamais un style complet
+  // ni un article de plus de 100 fl.
   // ------------------------------------------------------------------
   var CONSOMMABLES = [
     { id: "sifflet", nom: "Sifflet d'appel", emoji: "🎺", effet: "la Guilde remplace aussitôt une commission par une autre" },
@@ -1242,7 +1253,24 @@ window.Commissions = (function () {
     return false;
   }
 
-  // Le prix de la besace varie d'une ouverture à l'autre : toujours entre 5 et 20 florins.
+  // v0.2.45 : les consommables valent cher, bonus d'exception et non
+  // menues dépenses : l'encre révélatrice qui dévoile le terrain sans
+  // marcher ne se brade plus. Chaque instrument garde sa fourchette.
+  var PRIX_BESACE = {
+    sifflet: [80, 100],
+    encre: [110, 140],
+    galette: [90, 120],
+    cirage: [80, 100]
+  };
+
+  function prixBesace(idConsommable) {
+    var f = PRIX_BESACE[idConsommable];
+    if (!f) return 100;
+    return f[0] + Math.floor(Math.random() * (f[1] - f[0] + 1));
+  }
+
+  // Le prix de la loterie mystère varie d'une ouverture à l'autre :
+  // toujours entre 5 et 20 florins, la petite tentation de la besace.
   function prixColporteur() {
     return 5 + Math.floor(Math.random() * 16);
   }
@@ -1442,13 +1470,13 @@ window.Commissions = (function () {
     var conso = blocDeplie("◆ Consommables de l'arpenteur", true, "colporteur-consommables");
     for (var i = 0; i < CONSOMMABLES.length; i++) {
       (function (art) {
-        var prix = prixColporteur();
+        var prix = prixBesace(art.id);
         var boutons = [];
         boutons.push(boutonBoutique("Acheter (" + prix + " fl)", function () { acheterConsommable(art.id, prix); }));
         conso.appendChild(ligneBoutique(art.emoji + " " + art.nom + " · " + art.effet, boutons));
       })(CONSOMMABLES[i]);
     }
-    conso.appendChild(texteBloc("Un consommable rejoint ton sac et s'utilise depuis là, autant de fois que tu en portes. Le prix de la besace varie entre 5 et 20 florins, d'une ouverture à l'autre."));
+    conso.appendChild(texteBloc("Un consommable rejoint ton sac et s'utilise depuis là, autant de fois que tu en portes. Le prix du jour se joue entre 80 et 140 florins selon l'instrument, d'une ouverture à l'autre : des bonus d'exception, l'encre révélatrice la plus chère."));
     corps.appendChild(conso);
 
     var mystere = blocDeplie("◆ Élément cartographique mystère", true, "colporteur-mystere");
@@ -3082,8 +3110,6 @@ window.Commissions = (function () {
     if (Core && typeof Core.appliquerHabillage === "function") {
       Core.appliquerHabillage(descripteurBoutique());
     }
-    // v0.2.33 : la rose gravée, si posée, se re-teinte au style en usage
-    appliquerRoseCarte();
   }
 
   function acheterArticle(idArticle) {
@@ -3290,10 +3316,6 @@ window.Commissions = (function () {
     { id: "triangulation", nom: "Instrument de triangulation", prix: 250, note: "l'art des trois visées rejoint ta panoplie : le bouton 🔭 Visée s'éveille" },
     { id: "jumelles", nom: "Jumelles de marine", prix: 180, note: "chaque visée porte 400 m plus loin ; depuis une hauteur, l'altitude pèse une fois et demie" },
     { id: "longuevue", nom: "Longue-vue de belvédère", prix: 450, note: "chaque visée porte 1 000 m plus loin ; depuis une hauteur, l'altitude pèse double" },
-    // v0.2.33 : la rose des vents, ornement de navigation. Comme les
-    // boussoles, elle se vend chez Barnabé : posée sur la carte, elle se
-    // grave aux couleurs du style en usage.
-    { id: "rose", nom: "Rose des vents gravée", prix: 120, note: "une rose N-S-E-O se pose sur ta carte, gravée aux couleurs du style en usage" },
     // v0.2.37 : la pochette de marqueurs de l'arpenteur. Le tracé et la
     // suppression vivent dans script.js (appui long sur la carte) ; la
     // porte d'entrée du commerce reste ici, comme tout l'optique.
@@ -3304,7 +3326,10 @@ window.Commissions = (function () {
     guilde: { nom: "Rose de la Guilde", prix: 0 },
     marine: { nom: "Boussole de marine", prix: 60 },
     celeste: { nom: "Boussole céleste", prix: 90 },
-    campagne: { nom: "Boussole de campagne", prix: 120 }
+    campagne: { nom: "Boussole de campagne", prix: 120 },
+    // v0.2.44 : la rose des vents gravée, don du rang d'Arpenteur, devient
+    // une boussole : elle remplace le compas, plus d'ornement sur la carte.
+    rose: { nom: "Rose des vents gravée", prix: 120 }
   };
 
   function possedeOptique(idArticle) {
@@ -3360,9 +3385,11 @@ window.Commissions = (function () {
     }
     if (possedeOptique(don.id)) return false;
     etat.optique.achats.push(don.id);
+    // v0.2.44 : la rose des vents, don du rang d'Arpenteur, devient la
+    // boussole en usage en arrivant (elle remplace le compas).
     if (don.id === "rose") {
-      etat.optique.rosePosee = true;
-      appliquerRoseCarte();
+      etat.optique.boussole = "rose";
+      appliquerBoussoleCarte();
     }
     Core.sauver();
     if ($("volet-optique") && !$("volet-optique").classList.contains("cache")) majOptique();
@@ -3402,11 +3429,8 @@ window.Commissions = (function () {
     Core.ajouterFlorins(-article.prix);
     etat.optique.achats.push(idArticle);
     if (famille === "boussole") etat.optique.boussole = idArticle;
-    // v0.2.33 : la rose des vents, achetée, se pose d'elle-même
-    if (idArticle === "rose") etat.optique.rosePosee = true;
     Core.sauver();
     if (famille === "boussole") appliquerBoussoleCarte();
-    if (idArticle === "rose") appliquerRoseCarte();
     majOptique();
     Core.statut("Barnabé Rouquin : « " + article.nom + ", emballé ! Fais-en bon usage, arpenteur. » −" + article.prix + " fl.");
     return true;
@@ -3421,67 +3445,13 @@ window.Commissions = (function () {
     Core.statut("Boussole en usage : " + BOUSSOLES_OPTIQUE[idBoussole].nom + ".");
   }
 
-  // v0.2.33 : la rose des vents gravée se pose et se range à volonté ; posée,
-  // elle se grave à l'accent du style en usage, parchemin compris.
-  function basculerRose() {
-    if (!possedeOptique("rose")) return false;
-    etat.optique.rosePosee = !etat.optique.rosePosee;
-    Core.sauver();
-    appliquerRoseCarte();
-    majOptique();
-    Core.statut(etat.optique.rosePosee ? "Rose des vents posée sur la carte." : "Rose des vents rangée dans la besace.");
-    return true;
-  }
-
-  function appliquerRoseCarte() {
-    var conteneur = document.getElementById("map");
-    if (!conteneur) return;
-    var rose = null;
-    for (var ri = 0; ri < (conteneur.children || []).length; ri++) {
-      if (conteneur.children[ri] && conteneur.children[ri].id === "rose-vents") { rose = conteneur.children[ri]; break; }
-    }
-    if (!possedeOptique("rose") || !etat.optique.rosePosee) {
-      if (rose && typeof conteneur.removeChild === "function") conteneur.removeChild(rose);
-      return;
-    }
-    var pal = (Core && typeof Core.couleurs === "function") ? Core.couleurs() : {};
-    var teinte = pal.accent || "#A03027";
-    var papier = pal.papier || "#F3EAD8";
-    if (!rose) {
-      rose = document.createElement("div");
-      rose.id = "rose-vents";
-      rose.className = "rose-vents";
-      rose.style.position = "absolute";
-      rose.style.top = "10px";
-      rose.style.right = "10px";
-      rose.style.width = "86px";
-      rose.style.height = "86px";
-      rose.style.pointerEvents = "none";
-      rose.style.zIndex = "5";
-      conteneur.appendChild(rose);
-    }
-    rose.innerHTML =
-      '<svg viewBox="0 0 100 100" width="86" height="86" xmlns="http://www.w3.org/2000/svg">' +
-      '<circle cx="50" cy="50" r="46" fill="' + papier + '" fill-opacity="0.88" stroke="' + teinte + '" stroke-width="2.5"/>' +
-      '<circle cx="50" cy="50" r="5.5" fill="' + teinte + '"/>' +
-      '<path d="M50 6 L56 44 L50 50 L44 44 Z" fill="' + teinte + '"/>' +
-      '<path d="M50 94 L56 56 L50 50 L44 56 Z" fill="' + teinte + '" fill-opacity="0.55"/>' +
-      '<path d="M6 50 L44 44 L50 50 L44 56 Z" fill="' + teinte + '" fill-opacity="0.55"/>' +
-      '<path d="M94 50 L56 44 L50 50 L56 56 Z" fill="' + teinte + '" fill-opacity="0.55"/>' +
-      '<path d="M22 22 L45 45 M78 22 L55 45 M22 78 L45 55 M78 78 L55 55" stroke="' + teinte + '" stroke-width="1.4" fill="none" stroke-opacity="0.6"/>' +
-      '<text x="50" y="18" text-anchor="middle" font-size="12" font-family="Noto Sans, serif" font-weight="bold" fill="' + teinte + '">N</text>' +
-      '<text x="50" y="90" text-anchor="middle" font-size="9" font-family="Noto Sans, serif" fill="' + teinte + '">S</text>' +
-      '<text x="14" y="54" text-anchor="middle" font-size="9" font-family="Noto Sans, serif" fill="' + teinte + '">O</text>' +
-      '<text x="86" y="54" text-anchor="middle" font-size="9" font-family="Noto Sans, serif" fill="' + teinte + '">E</text>' +
-      '</svg>';
-  }
-
   // La rose de la boussole de guilde se change au moyeu d'une classe CSS :
-  // le contrôle MapLibre garde son moyeu, la rose devient celle de la collection.
+  // le contrôle MapLibre garde son moyeu, la rose devient celle de la
+  // collection, la Rose des vents gravée comprise (v0.2.44).
   function appliquerBoussoleCarte() {
     var boutons = document.querySelectorAll(".maplibregl-ctrl-compass");
     for (var i = 0; i < boutons.length; i++) {
-      boutons[i].classList.remove("boussole-marine", "boussole-celeste", "boussole-campagne");
+      boutons[i].classList.remove("boussole-marine", "boussole-celeste", "boussole-campagne", "boussole-rose");
       if (etat.optique.boussole !== "guilde") boutons[i].classList.add("boussole-" + etat.optique.boussole);
     }
   }
@@ -3502,15 +3472,13 @@ window.Commissions = (function () {
         var boutons = [];
         if (!possede) {
           boutons.push(boutonBoutique("Acheter (" + art.prix + " fl)", function () { acheterOptique(art.id); }));
-        } else if (art.id === "rose") {
-          boutons.push(boutonBoutique(etat.optique.rosePosee ? "Ranger" : "Poser", function () { basculerRose(); }));
         } else {
           var usage = document.createElement("span");
           usage.className = "sac-valeur";
           usage.textContent = donOffert(art.id) ? "offert par la Guilde" : "possédé"; // v0.2.38 : les dons d'honneur se lisent à la vitrine
           boutons.push(usage);
         }
-        instruments.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note + (art.id === "rose" && etat.optique.rosePosee ? " · posée" : "") : " · " + art.note + " · " + art.prix + " fl"), boutons));
+        instruments.appendChild(ligneBoutique(art.nom + (possede ? " · " + art.note : " · " + art.note + " · " + art.prix + " fl"), boutons));
       })(OUTILS_OPTIQUE[o]);
     }
     // v0.2.38 : la Lunette d'approche, don du rang de Grand Maître, ne se
@@ -5074,9 +5042,15 @@ window.Commissions = (function () {
       if (lu.optique && Array.isArray(lu.optique.achats)) {
         etat.optique = {
           achats: lu.optique.achats,
-          boussole: BOUSSOLES_OPTIQUE[lu.optique.boussole] ? lu.optique.boussole : "guilde",
-          rosePosee: lu.optique.rosePosee === true
+          boussole: BOUSSOLES_OPTIQUE[lu.optique.boussole] ? lu.optique.boussole : "guilde"
         };
+        // v0.2.44 : les poses de l'ancienne rose-ornement migrent : la rose
+        // possédée et posée devient la boussole en usage (sauf si une
+        // boussole de collection, choisie explicitement, l'occupe déjà).
+        if (lu.optique.rosePosee === true && lu.optique.achats.indexOf("rose") !== -1 &&
+            etat.optique.boussole === "guilde") {
+          etat.optique.boussole = "rose";
+        }
       }
       if (lu.dragon && lu.dragon.compagnie) {
         etat.dragon = { compagnie: true };
@@ -5165,6 +5139,8 @@ window.Commissions = (function () {
       repliquesPnj: function () { return REPLIQUES_PNJ; },
       CONSOMMABLES: function () { return CONSOMMABLES; },
       prixColporteur: prixColporteur,
+      prixBesace: prixBesace,
+      prixBesaceTableau: function () { return PRIX_BESACE; },
       acheterConsommable: acheterConsommable,
       utiliserConsommable: utiliserConsommable,
       consommableDansSac: consommableDansSac,
@@ -5238,9 +5214,7 @@ window.Commissions = (function () {
       basculerToponyme: basculerToponyme,
       basculerPolice: basculerPolice,
       basculerIcones: basculerIcones,
-      basculerRose: basculerRose,
       terrainBoutique: function () { return TERRAIN_BOUTIQUE; },
-      appliquerRoseCarte: appliquerRoseCarte,
       toponymesBoutique: function () { return TOPONYMES_BOUTIQUE; },
       policesBoutique: function () { return POLICES_BOUTIQUE; },
       ouvrirBoutique: ouvrirBoutique,
