@@ -13,6 +13,9 @@
  * l'onglet 🌱 Botaniste du carnet de croquis.
  * v0.2.53 : Agaléon le jeune, érudit de la Guilde : banque de faits de
  * cartographie (AGALEON_FAITS, un par rencontre) et énigmes de savoir.
+ * v0.2.55 : Agaléon raconte aussi le lien entre la carte et la plante :
+ * huit faits de géographie botanique rejoignent sa banque (Humboldt,
+ * Wallace, Merian, les herbiers géolocalisés... trente au total).
  */
 "use strict";
 
@@ -144,7 +147,15 @@ window.HISTOIRE = (function () {
     "Humboldt a tracé les premières isothermes en 1817 : des lignes de même température, l'ancêtre de toutes les cartes météo du monde.",
     "Sur une carte au 1:25 000, un centimètre de papier porte 250 mètres de terrain : la carte est un monde rétréci qui garde toutes ses distances.",
     "Les cartes en relief anciennes taillaient des montagnes en pâte de papier : le doigt du stratège suivait les vallées avant même de marcher.",
-    "Le mot « atlas » pour un recueil de cartes vient de Mercator : il a dédié son œuvre au titan grec qui porte le ciel sur ses épaules."
+    "Le mot « atlas » pour un recueil de cartes vient de Mercator : il a dédié son œuvre au titan grec qui porte le ciel sur ses épaules.",
+    "En 1805, Humboldt a dressé le Chimborazo comme une carte à la verticale : à chaque étage d'altitude ses plantes, des palmiers de la vallée au lichen des neiges. La géographie des plantes venait de naître.",
+    "Les botanistes voyageurs lisaient l'altitude dans les fleurs avant le baromètre : chaque bande de végétation est une courbe de niveau vivante, une borne que personne ne déplace.",
+    "Wallace a tracé une ligne invisible entre Bornéo et les Célèbes : à l'ouest des tapirs, à l'est des oiseaux de paradis ; deux mondes vivants que seule une carte sait séparer.",
+    "Les grandes expéditions embarquaient un botaniste à côté du cartographe : Cook mesurait les côtes pendant que Banks pressait des fleurs ; la carte et l'herbier avançaient du même pas.",
+    "Maria Sibylla Merian a traversé l'Atlantique en 1699 pour peindre les plantes du Surinam et leurs papillons : quand les cartes n'osaient quitter la côte, elle dessinait l'intérieur des terres.",
+    "Les arpenteurs du roi cartographiaient les forêts comme des réserves de marine : chaque chêne était compté sur la carte, destiné à devenir la quille d'un navire.",
+    "Le cocotier de mer voyage sur les flots sans boussole : les naturalistes ont longtemps suivi ses noix à la dérive pour deviner les courants de l'océan Indien.",
+    "Chaque plante d'un herbier moderne porte sa latitude et sa longitude : pressée dans le papier, elle reste un point sur la carte, et des siècles d'herbiers dessinent la répartition du vivant."
   ];
 
   // ---------- Titres des chapitres (1 à 7) ----------
