@@ -1016,3 +1016,18 @@ html, body {
 .quete a:hover {
   text-decoration-color: #A03027;
 }
+
+/* Pages du Carnet de croquis (v0.2.50, carnet.js) */
+.carnet-page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.carnet-image {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid rgba(46, 38, 24, 0.5);
+  border-radius: 4px;
+  background: #F3EAD8;
+}

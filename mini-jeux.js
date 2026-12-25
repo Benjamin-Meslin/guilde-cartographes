@@ -7,6 +7,10 @@
  * site (PNG de cartes anciennes, découverte par sondes, recadrage carré).
  * v0.2.42 : le Message chiffré déplie la page du Grand Registre qui éclaire
  * son énigme (énigmes érudit) et signale les énigmes de collection (fiche).
+ * v0.2.50 : le carnet de croquis. Cinq encres habillent le tracé (la fidélité
+ * se mesure désormais en luminance, l'encre en couleur compte), et le croquis
+ * réussi se capture (photo sous le tracé, JPEG raisonnable) pour le Carnet
+ * de la Guilde (carnet.js) : fin(reussi, score, capture).
  */
 "use strict";
 
@@ -541,7 +545,12 @@ window.MiniJeux = (function () {
     var trait = new Uint8Array(W * H);
     var nbTrait = 0;
     for (i = 0; i < W * H; i++) {
-      if (td[i * 4] < 110) { trait[i] = 1; nbTrait++; }
+      // v0.2.50 : les encres en couleur comptent aussi. On mesure la
+      // luminance du tracé sur le papier blanc, pas seulement le canal
+      // rouge de l'encre noire : sanguine, indigo, vert et ocre marquent
+      // le papier, un coup de craie pâle ne marque pas.
+      var lt = 0.299 * td[i * 4] + 0.587 * td[i * 4 + 1] + 0.114 * td[i * 4 + 2];
+      if (lt < 140) { trait[i] = 1; nbTrait++; }
     }
     if (nbTrait < 8 || nbMasque === 0) return 0;
     var traitD = dilater(dilater(trait, W, H), W, H);
@@ -555,6 +564,26 @@ window.MiniJeux = (function () {
     var rappel = couverts / nbMasque;
     if (precision + rappel === 0) return 0;
     return Math.round((2 * precision * rappel / (precision + rappel)) * 100);
+  }
+
+  // v0.2.50 : le croquis réussi se capture pour le carnet. La photo et le
+  // tracé s'assemblent sur une page de papier (JPEG raisonnable : le
+  // carnet voyage dans la sauvegarde du navigateur, huit pages par onglet).
+  function capturerCroquis(photo, trace) {
+    try {
+      var c = document.createElement("canvas");
+      c.width = photo.width;
+      c.height = photo.height;
+      var x = c.getContext("2d");
+      x.fillStyle = "#F3EAD8";
+      x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(photo, 0, 0);
+      x.drawImage(trace, 0, 0);
+      if (typeof c.toDataURL !== "function") return null;
+      return c.toDataURL("image/jpeg", 0.65);
+    } catch (e) {
+      return null;
+    }
   }
 
   function moteurCroquis(conteneur, seuil, fin, textes) {
@@ -607,6 +636,35 @@ window.MiniJeux = (function () {
     }
     conteneur.appendChild(barreOutils);
 
+    // v0.2.50 : les encres du carnet. La Guilde fournit cinq encres : la
+    // noire fait la fidélité, les quatre autres habillent le dessin. La
+    // Boîte de couleurs fines du vendeur de botanique étendra la palette
+    // quand le livre 2 ouvrira sa boutique.
+    var ENCRES_CROQUIS = [
+      { nom: "🖤 Encre noire", couleur: "#1A1408" },
+      { nom: "🩸 Sanguine", couleur: "#8B3A2E" },
+      { nom: "🫐 Indigo", couleur: "#2E4A6E" },
+      { nom: "🍃 Vert feuille", couleur: "#3E5A2E" },
+      { nom: "🌾 Ocre", couleur: "#9A6A2E" }
+    ];
+    var encreChoisie = ENCRES_CROQUIS[0].couleur;
+    var barreEncres = document.createElement("div");
+    barreEncres.className = "mini-jeu-actions";
+    var boutonsEncres = [];
+    for (var ei = 0; ei < ENCRES_CROQUIS.length; ei++) {
+      (function (encreObjet, rangE) {
+        var b = bouton(encreObjet.nom, rangE === 0 ? "btn-principal" : "btn-secondaire", function () {
+          encreChoisie = encreObjet.couleur;
+          for (var r2 = 0; r2 < boutonsEncres.length; r2++) {
+            boutonsEncres[r2].className = r2 === rangE ? "btn-principal" : "btn-secondaire";
+          }
+        });
+        boutonsEncres.push(b);
+        barreEncres.appendChild(b);
+      })(ENCRES_CROQUIS[ei], ei);
+    }
+    conteneur.appendChild(barreEncres);
+
     var photoChargee = false;
     var input = document.createElement("input");
     input.type = "file";
@@ -646,7 +704,7 @@ window.MiniJeux = (function () {
       return { x: (e.clientX - r.left) * (L / r.width), y: (e.clientY - r.top) * (Ht / r.height) };
     }
     function tracer(de, a) {
-      tctx.strokeStyle = "#1A1408";
+      tctx.strokeStyle = encreChoisie; // v0.2.50 : l'encre choisie
       tctx.lineWidth = epaisseur;
       tctx.lineCap = "round";
       tctx.lineJoin = "round";
@@ -690,7 +748,9 @@ window.MiniJeux = (function () {
     actions.appendChild(bouton(textes.libRendre, "btn-principal", function () {
       if (!photoChargee) { retour.textContent = textes.sansPhoto; return; }
       var score = scoreCroquis(photo, trace);
-      if (score >= seuil) fin(true, score);
+      // v0.2.50 : la page réussie se capture pour le Carnet de la Guilde
+      // (le verdict emporte un troisième argument : fin(reussi, score, capture)).
+      if (score >= seuil) fin(true, score, capturerCroquis(photo, trace));
       else retour.textContent = textes.tropBas + score + textes.retente;
     }));
     conteneur.appendChild(actions);

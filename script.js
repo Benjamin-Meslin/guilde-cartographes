@@ -17,6 +17,9 @@
  * Cabinet (role « plante ») se peignent en vert sur la carte, cercle et
  * lettre à l'encre, dans le style initial comme après chaque changement
  * de palette.
+ * v0.2.50 : le Carnet de croquis (carnet.js) persiste ses pages (photo
+ * et tracé des croquis réussis) dans le champ carnet de la sauvegarde
+ * et des exports (champ additif, comme naturaliste).
  */
 "use strict";
 
@@ -718,6 +721,10 @@
     if (window.NATURALISTE && typeof window.NATURALISTE.etatPourSauvegarde === "function") {
       data.naturaliste = window.NATURALISTE.etatPourSauvegarde();
     }
+    // v0.2.50 : les pages du Carnet de croquis voyagent dans la sauvegarde
+    if (window.CARNET && typeof window.CARNET.etatPourSauvegarde === "function") {
+      data.carnet = window.CARNET.etatPourSauvegarde();
+    }
     try {
       localStorage.setItem(CLE_SAUVEGARDE, JSON.stringify(data));
     } catch (err) {
@@ -785,6 +792,7 @@
         if (typeof lu.florins === "number") data.florins = lu.florins;
         if (lu.commissions) data.commissions = lu.commissions;
         if (lu.naturaliste) data.naturaliste = lu.naturaliste; // v0.2.46 : herbier et lettre de créance
+        if (lu.carnet) data.carnet = lu.carnet; // v0.2.50 : pages du Carnet de croquis
         if (lu.triangulation && Array.isArray(lu.triangulation.rayons)) visees = lu.triangulation.rayons.slice();
         if (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) marqueursPerso = lu.marqueurs.liste.slice();
         if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
@@ -822,6 +830,7 @@
       guilde: data.guilde,
       commissions: data.commissions,
       naturaliste: data.naturaliste || null, // v0.2.46 : herbier du Cabinet
+      carnet: data.carnet || null, // v0.2.50 : pages du Carnet de croquis
       triangulation: data.triangulation,
       marqueurs: data.marqueurs,
       primeFeuilles: data.primeFeuilles === true,
@@ -1208,6 +1217,7 @@
     if (typeof lu.florins === "number") data.florins = lu.florins;
     data.commissions = lu.commissions || null;
     data.naturaliste = lu.naturaliste || null; // v0.2.46 : l'herbier suit l'import
+    data.carnet = lu.carnet || null; // v0.2.50 : le carnet suit l'import
     visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
     marqueursPerso = (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) ? lu.marqueurs.liste.slice() : [];
     if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
@@ -2119,6 +2129,9 @@
         // que le Cabinet ne se dit pas disponible, le volet reste fermé.
         var btnHerbier = document.getElementById("btn-herbier");
         if (btnHerbier && !window.NATURALISTE.disponible()) btnHerbier.style.display = "none";
+      }
+      if (window.CARNET) {
+        window.CARNET.init(Core); // v0.2.50 : le Carnet de croquis rouvre ses pages
       }
       majMarqueursPerso(); // v0.2.37 : les repères de l'arpenteur reprennent leur place
       statut("Marche pour poser l'encre sur la carte");

@@ -60,6 +60,9 @@
  * le Cabinet (naturaliste.js) se dressent en pastilles ✿ sur la carte
  * (role « plante », plafonnées aux 300 plus récentes), un clic ouvre
  * leur carton, et la légende les nomme.
+ * v0.2.50 : le carnet de croquis. Le verdict du mini-jeu emporte la
+ * page réussie (fin(reussi, score, capture)) : les croquis se collent
+ * dans l'onglet Paysagiste, les fresques dans Street-artiste (carnet.js).
  */
 "use strict";
 
@@ -68,6 +71,7 @@ window.Commissions = (function () {
   var H = null;
   var MJ = null;
   var NAT = null; // v0.2.46 : le Cabinet du naturaliste (naturaliste.js)
+  var CARN = null; // v0.2.50 : le Carnet de croquis (carnet.js)
 
   var RAYON_ACTIVATION_M = 60;
   var NB_MAX_ACTIVES = 3;
@@ -2407,6 +2411,21 @@ window.Commissions = (function () {
     }
   }
 
+  // v0.2.50 : la page réussie se colle dans le Carnet de croquis
+  // (carnet.js). Les croquis vont à l'onglet Paysagiste, les fresques à
+  // Street-artiste ; l'onglet Botaniste attend la commission d'Hortense
+  // (livre 2). Carnet plein : la Guilde le dit, l'arpenteur déchire.
+  function collerAuCarnet(c, capture, score) {
+    if (!capture) return;
+    if (!c || (c.type !== "croquis" && c.type !== "graffiti")) return;
+    if (!CARN || typeof CARN.ajouterDessin !== "function") return;
+    var onglet = (c.type === "graffiti") ? "streetArtiste" : "paysagiste";
+    var res = CARN.ajouterDessin(onglet, capture, c.titre, score);
+    if (!res.colle && res.raison === "plein" && Core && typeof Core.statut === "function") {
+      Core.statut("Le carnet de croquis (" + (c.type === "graffiti" ? "Street-artiste" : "Paysagiste") + ") est plein : déchire une page pour en libérer une.");
+    }
+  }
+
   function lancerMiniJeu(c, messageEchec) {
     var conteneur = $("mini-jeu-conteneur");
     var retour = $("mini-jeu-titre");
@@ -2421,8 +2440,9 @@ window.Commissions = (function () {
       conteneur.appendChild(note);
     }
     afficherVolet("volet-mini-jeu");
-    var fin = function (reussi, score) {
+    var fin = function (reussi, score, capture) {
       if (reussi) {
+        collerAuCarnet(c, capture, score); // v0.2.50 : la page réussie rejoint le carnet
         terminerCommission(c, score);
       } else {
         // Verdict manqué en carton (v0.2.20) : la mission n'est pas
@@ -2787,8 +2807,9 @@ window.Commissions = (function () {
     var ecran = document.createElement("div");
     conteneur.appendChild(ecran);
     afficherVolet("volet-mini-jeu");
-    var fin = function (reussi, score) {
+    var fin = function (reussi, score, capture) {
       if (reussi) {
+        collerAuCarnet(ch, capture, score); // v0.2.50 : le croquis du chapitre se colle aussi
         terminerChapitre(ch, score);
       } else {
         var pnj = H.PNJ[ch.pnj];
@@ -5126,6 +5147,7 @@ window.Commissions = (function () {
     H = window.HISTOIRE;
     MJ = window.MiniJeux;
     NAT = window.NATURALISTE;
+    CARN = window.CARNET; // v0.2.50 : le carnet de croquis
     if (Core.data.commissions) {
       var lu = Core.data.commissions;
       etat.actives = lu.actives || [];
@@ -5273,6 +5295,7 @@ window.Commissions = (function () {
     effacerItineraire: effacerItineraire,
     _test: {
       lireLettre: lireLettre,
+      lancerMiniJeu: lancerMiniJeu, // v0.2.50 : le carnet reçoit les pages réussies (harnais)
       organiserMission: organiserMission,
       ouvrirDialogueHistoire: ouvrirDialogueHistoire,
       lancerMissionHistoire: lancerMissionHistoire,

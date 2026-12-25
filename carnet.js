@@ -1,0 +1,234 @@
+/* Le Carnet de croquis de la Guilde.
+   La Guilde n'achète pas que des cartes : ses arpenteurs dessinent ce
+   qu'ils voient. Chaque croquis ou fresque RÉUSSI se colle ici, sur une
+   page de papier : la photo sous le tracé, telle qu'elle fut rendue.
+   v0.2.50 : le carnet ouvre. Trois onglets tiennent la plume :
+   🌱 Botaniste (croquis de plante : la commission d'Hortense attend le
+   livre 2), 🏞️ Paysagiste (croquis de paysage rendus à la Guilde) et
+   🎨 Street-artiste (fresques urbaines rendues à la Guilde). Huit pages
+   par onglet : le carnet n'est pas une poubelle, déchire une page pour
+   en libérer une. Les pages voyagent dans la sauvegarde (et l'export),
+   avec les dessins en JPEG raisonnable : le carnet reste dans le
+   navigateur. Les cinq encres du mini-jeu (noire, sanguine, indigo,
+   vert feuille, ocre) datent de la même version. */
+(function () {
+  "use strict";
+
+  var Core = null;
+
+  // Les onglets du carnet : chacun reçoit ses pages d'une source.
+  var ONGLETS = [
+    { id: "botaniste", nom: "🌱 Botaniste", note: "croquis de plante : la commission d'Hortense la Botaniste en chef attend le livre 2" },
+    { id: "paysagiste", nom: "🏞️ Paysagiste", note: "croquis de paysage rendus à la Guilde (commissions et histoire principale)" },
+    { id: "streetArtiste", nom: "🎨 Street-artiste", note: "fresques urbaines rendues à la Guilde (photographie un graffiti, repasse-le au doigt)" }
+  ];
+  var MAX_PAR_ONGLET = 8;
+
+  var etat = { ongletActif: "paysagiste", pages: { botaniste: [], paysagiste: [], streetArtiste: [] } };
+  var demandeDechirure = null; // clé "{onglet}|{index}" d'une déchirure à confirmer
+
+  function $(id) { return document.getElementById(id); }
+
+  function pagesDe(onglet) {
+    if (!Array.isArray(etat.pages[onglet])) etat.pages[onglet] = [];
+    return etat.pages[onglet];
+  }
+
+  function ongletValide(onglet) {
+    for (var i = 0; i < ONGLETS.length; i++) {
+      if (ONGLETS[i].id === onglet) return true;
+    }
+    return false;
+  }
+
+  // Une page se colle après un croquis ou une fresque RÉUSSI : l'image
+  // (photo sous le tracé, JPEG du mini-jeu), le titre de la mission, le
+  // score de fidélité. Retourne { colle, raison } : "plein" quand
+  // l'onglet porte déjà ses huit pages.
+  function ajouterDessin(onglet, image, titre, score) {
+    if (!ongletValide(onglet)) return { colle: false, raison: "onglet inconnu" };
+    if (typeof image !== "string" || !image) return { colle: false, raison: "sans image" };
+    var pages = pagesDe(onglet);
+    if (pages.length >= MAX_PAR_ONGLET) return { colle: false, raison: "plein" };
+    var page = {
+      image: image,
+      titre: String(titre || "Croquis sans titre").replace(/\s+/g, " ").trim().slice(0, 80),
+      score: (typeof score === "number") ? score : null,
+      quand: Date.now()
+    };
+    pages.push(page);
+    if (Core && typeof Core.sauver === "function") Core.sauver();
+    return { colle: true, page: page };
+  }
+
+  // Déchirer une page : le carnet n'est pas une poubelle, mais huit pages
+  // par onglet, il faut bien faire de la place.
+  function dechirerPage(onglet, index) {
+    if (!ongletValide(onglet)) return false;
+    var pages = pagesDe(onglet);
+    if (index < 0 || index >= pages.length) return false;
+    pages.splice(index, 1);
+    if (Core && typeof Core.sauver === "function") Core.sauver();
+    return true;
+  }
+
+  // ---------- Le volet du Carnet ----------
+
+  function remplir() {
+    var corps = $("corps-carnet");
+    if (!corps) return;
+    corps.textContent = "";
+
+    var intro = document.createElement("p");
+    intro.className = "journal-info";
+    intro.textContent = "Le Carnet de croquis : chaque croquis ou fresque réussi s'y colle, la photo sous le tracé, tel que tu l'as rendu. Trois onglets, " + MAX_PAR_ONGLET + " pages chacun : déchire une page (deux clics, la Guilde n'aime pas les regrets) pour en libérer une.";
+    corps.appendChild(intro);
+
+    var barreOnglets = document.createElement("div");
+    barreOnglets.className = "mini-jeu-actions";
+    for (var i = 0; i < ONGLETS.length; i++) {
+      (function (onglet, rang) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = (onglet.id === etat.ongletActif) ? "btn-principal" : "btn-secondaire";
+        b.textContent = onglet.nom + " (" + pagesDe(onglet.id).length + "/" + MAX_PAR_ONGLET + ")";
+        b.addEventListener("click", function () {
+          etat.ongletActif = onglet.id;
+          demandeDechirure = null;
+          remplir();
+        });
+        barreOnglets.appendChild(b);
+      })(ONGLETS[i], i);
+    }
+    corps.appendChild(barreOnglets);
+
+    var ongletCourant = null;
+    for (var o = 0; o < ONGLETS.length; o++) {
+      if (ONGLETS[o].id === etat.ongletActif) ongletCourant = ONGLETS[o];
+    }
+
+    var note = document.createElement("p");
+    note.className = "journal-info";
+    note.textContent = (ongletCourant ? ongletCourant.note : "");
+    corps.appendChild(note);
+
+    var pages = pagesDe(etat.ongletActif);
+    if (!pages.length) {
+      var vide = document.createElement("p");
+      vide.className = "journal-info";
+      vide.textContent = "Aucune page dans cet onglet. Les croquis réussis des commissions s'y collent d'eux-mêmes.";
+      corps.appendChild(vide);
+      return;
+    }
+
+    var liste = document.createElement("div");
+    liste.className = "sac-liste";
+    for (var p = 0; p < pages.length; p++) {
+      (function (page, index) {
+        var bloc = document.createElement("div");
+        bloc.className = "quete carnet-page";
+        var img = document.createElement("img");
+        img.src = page.image;
+        img.className = "carnet-image";
+        img.alt = page.titre;
+        bloc.appendChild(img);
+        var legende = document.createElement("p");
+        legende.className = "sac-valeur";
+        legende.textContent = "✏️ " + page.titre +
+          (page.score !== null ? " · fidélité " + page.score + " %" : "") +
+          " · collé le " + new Date(page.quand).toLocaleDateString("fr-FR");
+        bloc.appendChild(legende);
+        var bDechirer = document.createElement("button");
+        bDechirer.type = "button";
+        bDechirer.className = "btn-secondaire";
+        var cle = etat.ongletActif + "|" + index;
+        bDechirer.textContent = (demandeDechirure === cle) ? "❌ Confirmer la déchirure" : "✂️ Déchirer la page";
+        bDechirer.addEventListener("click", function () {
+          if (demandeDechirure === cle) {
+            dechirerPage(etat.ongletActif, index);
+            demandeDechirure = null;
+            if (Core && typeof Core.statut === "function") {
+              Core.statut("Page déchirée du carnet : la place est libre.");
+            }
+          } else {
+            demandeDechirure = cle;
+          }
+          remplir();
+        });
+        bloc.appendChild(bDechirer);
+        liste.appendChild(bloc);
+      })(pages[p], p);
+    }
+    corps.appendChild(liste);
+  }
+
+  function ouvrir() {
+    var volets = document.querySelectorAll(".volet");
+    for (var i = 0; i < volets.length; i++) volets[i].classList.add("cache");
+    if ($("volet-carnet")) $("volet-carnet").classList.remove("cache");
+    remplir();
+  }
+
+  // ---------- Init et sauvegarde ----------
+
+  function init(core) {
+    Core = core;
+    var lu = Core.data.carnet;
+    if (lu && typeof lu === "object") {
+      if (typeof lu.ongletActif === "string" && ongletValide(lu.ongletActif)) {
+        etat.ongletActif = lu.ongletActif;
+      }
+      if (lu.pages && typeof lu.pages === "object") {
+        for (var o = 0; o < ONGLETS.length; o++) {
+          var id = ONGLETS[o].id;
+          if (Array.isArray(lu.pages[id])) {
+            etat.pages[id] = lu.pages[id].filter(function (p) {
+              return p && typeof p === "object" && typeof p.image === "string" && p.image;
+            });
+          }
+        }
+      }
+    }
+  }
+
+  function etatPourSauvegarde() {
+    return {
+      ongletActif: etat.ongletActif,
+      pages: { botaniste: etat.pages.botaniste.slice(), paysagiste: etat.pages.paysagiste.slice(), streetArtiste: etat.pages.streetArtiste.slice() }
+    };
+  }
+
+  function demarrer() {
+    var bouton = $("btn-carnet");
+    if (bouton) bouton.addEventListener("click", ouvrir);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", demarrer);
+  } else {
+    demarrer();
+  }
+
+  window.CARNET = {
+    init: init,
+    ouvrir: ouvrir,
+    ajouterDessin: ajouterDessin,
+    dechirerPage: dechirerPage,
+    MAX_PAR_ONGLET: MAX_PAR_ONGLET,
+    etatPourSauvegarde: etatPourSauvegarde,
+    _test: {
+      ONGLETS: ONGLETS,
+      ongletValide: ongletValide,
+      pagesDe: pagesDe,
+      ajouterDessin: ajouterDessin,
+      dechirerPage: dechirerPage,
+      remplir: remplir,
+      ouvrir: ouvrir,
+      etat: function () { return etat; },
+      reinitialiser: function () {
+        etat = { ongletActif: "paysagiste", pages: { botaniste: [], paysagiste: [], streetArtiste: [] } };
+        demandeDechirure = null;
+      },
+      fixerCore: function (c) { Core = c; }
+    }
+  };
+})();
