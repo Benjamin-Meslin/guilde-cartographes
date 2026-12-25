@@ -31,6 +31,11 @@
  * passifs : places de commissions, cadence et plafond des vivants, cirage.
  * v0.2.39 : le mystère de la besace ne se tente qu'une fois par colporteur
  * rencontré (drapeau par cellule de marchand, mystereTente dans l'état).
+ * v0.2.40 : la génération fuit les lieux de la dernière commission rendue
+ * (POI et étapes, et piquets fictifs à moins de 60 m : rien ne se repose
+ * directement au même endroit tant qu'un autre lieu se propose), et le
+ * composer montre la symbologie réelle : pastilles des couleurs achetées,
+ * trio papier-encre-eau des styles, échantillon des polices.
  */
 "use strict";
 
@@ -157,7 +162,10 @@ window.Commissions = (function () {
     pnjSalue: {},
     // v0.2.39 : le mystère de la besace se tente UNE FOIS par colporteur
     // rencontré (clé "A:i|j" : même cellule, même marchand, pour toujours).
-    mystereTente: {}
+    mystereTente: {},
+    // v0.2.40 : la dernière commission rendue marque ses lieux : la
+    // génération qui suit ne s'y pose pas directement.
+    dernierLieuFait: null
   };
 
   var derniereGeneration = 0;
@@ -1702,6 +1710,26 @@ window.Commissions = (function () {
       }
       return v;
     }
+    // v0.2.40 : fuir les lieux de la dernière commission rendue. Un POI qui
+    // s'y trouve, ou qui en est à moins de 60 m (un banc et une borne peuvent
+    // se partager le même square), ne porte pas tout de suite la suivante ;
+    // si le palier ne propose rien d'autre, la Guilde y retourne quand même.
+    var lieuFait = etat.dernierLieuFait;
+    var ciblesFaites = (lieuFait && Array.isArray(lieuFait.cibles)) ? lieuFait.cibles : [];
+    var idsFaites = {};
+    for (var lf = 0; lf < ciblesFaites.length; lf++) idsFaites[ciblesFaites[lf].id] = true;
+    function horsLieuxFaits(liste) {
+      var v = [];
+      for (var hf = 0; hf < liste.length; hf++) {
+        if (idsFaites[liste[hf].id]) continue;
+        var tropPres = false;
+        for (var hf2 = 0; hf2 < ciblesFaites.length; hf2++) {
+          if (Core.distanceMetres(liste[hf].lat, liste[hf].lon, ciblesFaites[hf2].lat, ciblesFaites[hf2].lon) < ECART_PIQUET_M) { tropPres = true; break; }
+        }
+        if (!tropPres) v.push(liste[hf]);
+      }
+      return v;
+    }
     // v0.2.35 : la Guilde préfère les POI à portée de pas. Chaque liste
     // libre se trie par distance (le palier les a déjà triés, les listes
     // fusionnées demandent un nouveau tri) et la fenêtre ne propose que
@@ -1715,7 +1743,8 @@ window.Commissions = (function () {
       });
     }
     function prendre(liste) {
-      var dispo = trierProche(libres(liste));
+      var dispo = trierProche(horsLieuxFaits(libres(liste)));
+      if (!dispo.length) dispo = trierProche(libres(liste)); // v0.2.40 : rien d'autre à portée, la Guilde y retourne
       if (!dispo.length) return null;
       var p = choisir(dispo.slice(0, FENETRE_PROXIMITE));
       pris[p.id] = true;
@@ -1757,7 +1786,8 @@ window.Commissions = (function () {
     // itinéraire
     var nbEtapes = [2, 3, 3, 4][palier];
     if (!typesPresents.itineraire) {
-      var fond = trierProche(libres((pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || [], pools.panneau || [], pools.memorial || [])));
+      var fond = trierProche(horsLieuxFaits(libres((pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || [], pools.panneau || [], pools.memorial || []))));
+      if (fond.length < nbEtapes) fond = trierProche(libres((pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || [], pools.panneau || [], pools.memorial || [])));
       if (fond.length >= nbEtapes) {
         var etapes = [];
         var base = choisir(fond.slice(0, FENETRE_PROXIMITE));
@@ -1871,6 +1901,13 @@ window.Commissions = (function () {
       var cibles = c.etapes || (c.poi ? [c.poi] : []);
       for (var k = 0; k < cibles.length; k++) {
         if (Core.distanceMetres(lat, lon, cibles[k].lat, cibles[k].lon) < ECART_PIQUET_M) return false;
+      }
+    }
+    var lieuFaitLibre = etat.dernierLieuFait;
+    if (lieuFaitLibre && Array.isArray(lieuFaitLibre.cibles)) {
+      // v0.2.40 : le piquet fictif fuit aussi le lieu de la dernière quête rendue
+      for (var fk = 0; fk < lieuFaitLibre.cibles.length; fk++) {
+        if (Core.distanceMetres(lat, lon, lieuFaitLibre.cibles[fk].lat, lieuFaitLibre.cibles[fk].lon) < ECART_PIQUET_M) return false;
       }
     }
     var ech = echoppeProche(lat, lon);
@@ -2344,6 +2381,14 @@ window.Commissions = (function () {
   function terminerCommission(c, score) {
     var index = etat.actives.indexOf(c);
     if (index !== -1) etat.actives.splice(index, 1);
+    // v0.2.40 : la quête rendue marque ses lieux : la génération qui suit ne
+    // se posera pas directement au même endroit (repli si rien d'autre).
+    var ciblesFaites = [];
+    if (c.poi) ciblesFaites.push({ id: c.poi.id, lat: c.poi.lat, lon: c.poi.lon });
+    if (c.etapes) {
+      for (var cf = 0; cf < c.etapes.length; cf++) ciblesFaites.push({ id: c.etapes[cf].id, lat: c.etapes[cf].lat, lon: c.etapes[cf].lon });
+    }
+    if (ciblesFaites.length) etat.dernierLieuFait = { cibles: ciblesFaites };
     if (trace && trace.ref === c.id) {
       effacerItineraire();
       messageItineraire = "Destination atteinte : itinéraire effacé de la carte.";
@@ -3510,13 +3555,51 @@ window.Commissions = (function () {
     afficherVolet("volet-optique");
   }
 
-  function ligneBoutique(texte, boutons) {
+  // v0.2.40 : la symbologie du composer se voit, elle ne se lit pas.
+  // Les couleurs achetées montrent leurs vraies pastilles, les styles
+  // leur papier, leur encre et leur eau, les polices leur rendu.
+  function pastilleComposer(couleur) {
+    var p = document.createElement("span");
+    p.className = "leg-swatch";
+    p.style.background = couleur;
+    return p;
+  }
+
+  function pastillesTouches(touches) {
+    var pastilles = [];
+    for (var cle in touches) {
+      if (touches.hasOwnProperty(cle)) pastilles.push(pastilleComposer(touches[cle]));
+    }
+    return pastilles;
+  }
+
+  function pastillesStyle(idStyle) {
+    var st = STYLES_CARTO[idStyle];
+    var palette = st && st.palette ? st.palette : { papier: "#F3EAD8", encre: "#2E2618", eau: "#7FA8C9" };
+    return [pastilleComposer(palette.papier), pastilleComposer(palette.encre), pastilleComposer(palette.eau)];
+  }
+
+  function echantillonPolice(idPolice) {
+    var e = document.createElement("span");
+    e.className = "sac-valeur";
+    e.textContent = "Aa";
+    e.style.fontWeight = idPolice === "gras" ? "bold" : "normal";
+    e.style.fontStyle = idPolice === "italique" ? "italic" : "normal";
+    return e;
+  }
+
+  function ligneBoutique(texte, boutons, pastilles) {
     var ligne = document.createElement("div");
     ligne.className = "sac-ligne";
     var identite = document.createElement("span");
     identite.className = "sac-objet";
     identite.textContent = texte;
     ligne.appendChild(identite);
+    // v0.2.40 : la symbologie se voit, juste après le nom, avant les
+    // boutons : l'identité reste le premier enfant de la ligne.
+    if (pastilles && pastilles.length) {
+      for (var pi = 0; pi < pastilles.length; pi++) ligne.appendChild(pastilles[pi]);
+    }
     for (var i = 0; i < boutons.length; i++) ligne.appendChild(boutons[i]);
     return ligne;
   }
@@ -3782,7 +3865,7 @@ window.Commissions = (function () {
     function ligneCouleurComposer(col) {
       var active = etat.boutique.couleurs.indexOf(col.id) !== -1;
       return ligneBoutique(col.nom, [boutonBoutique(active ? "Replier" : "Déplier",
-        function () { basculerCouleur(col.id); majComposer(); })]);
+        function () { basculerCouleur(col.id); majComposer(); })], pastillesTouches(col.touches));
     }
 
     // Styles : le parchemin de la Guilde est offert à chacun, les autres
@@ -3801,7 +3884,7 @@ window.Commissions = (function () {
           usage.textContent = "en usage";
           boutons.push(usage);
         }
-        styles.appendChild(ligneBoutique(STYLES_CARTO[idStyle].nom, boutons));
+        styles.appendChild(ligneBoutique(STYLES_CARTO[idStyle].nom, boutons, pastillesStyle(idStyle)));
       })(sid);
     }
     styles.appendChild(texteBloc("Le style en usage teinte toute la carte ; la légende en adopte les couleurs."));
@@ -3888,7 +3971,7 @@ window.Commissions = (function () {
           usage.textContent = "en usage";
           boutons.push(usage);
         }
-        polices.appendChild(ligneBoutique(art.nom + " · " + art.note, boutons));
+        polices.appendChild(ligneBoutique(art.nom + " · " + art.note, boutons, [echantillonPolice(art.id)]));
       })(POLICES_BOUTIQUE[pl]);
     }
     polices.appendChild(texteBloc("La police en usage habille les noms de lieux de ta carte."));
@@ -4991,6 +5074,9 @@ window.Commissions = (function () {
       if (lu.mystereTente && typeof lu.mystereTente === "object") {
         etat.mystereTente = lu.mystereTente; // v0.2.39 : un tirage par colporteur, jamais deux
       }
+      if (lu.dernierLieuFait && Array.isArray(lu.dernierLieuFait.cibles)) {
+        etat.dernierLieuFait = lu.dernierLieuFait; // v0.2.40 : la génération fuit les lieux de la dernière quête rendue
+      }
       etat.bonusXp = lu.bonusXp || 0;
       etat.cirageJusqua = lu.cirageJusqua || 0;
     }
@@ -5079,6 +5165,7 @@ window.Commissions = (function () {
       generer: generer,
       composer: composer,
       chercherAutour: chercherAutour,
+      dernierLieuFait: function () { return etat.dernierLieuFait; },
       poserCommissionVoie: poserCommissionVoie,
       nbFictivesActives: nbFictivesActives,
       categoriesRecherche: function () { return CATEGORIES_RECHERCHE; },
