@@ -9,7 +9,11 @@
    elle reste dans la sauvegarde du navigateur) ; sans lettre de créance,
    la planche se presse « sur parole ». L'ornithologie (BirdNet, chant
    d'oiseau identifié dans le navigateur même hors ligne) viendra en
-   v0.2.47 : la volière attend ses hôtes. */
+   v0.2.48 : la volière attend ses hôtes.
+   v0.2.47 : le volet et le mini-jeu renvoient l'arpenteur vers
+   my.plantnet.org par un lien cliquable (création de compte et clé
+   API gratuites) ; les liens du Cabinet prennent la livrée d'encre
+   de la Guilde (style.css). */
 (function () {
   "use strict";
 
@@ -281,12 +285,26 @@
     }
 
     if (!etat.clePlantnet) {
-      message.textContent = "Le Cabinet n'a pas de lettre de créance Pl@ntNet : sans elle, les planches se pressent sur parole (l'Herbier 🌿 explique comment en obtenir une, gratuite).";
+      message.textContent = "Le Cabinet n'a pas de lettre de créance Pl@ntNet : sans elle, les planches se pressent sur parole. Tout arpenteur peut en demander une gratuitement sur ";
+      message.appendChild(lienPlantnet());
+      var suiteMj = document.createElement("span");
+      suiteMj.textContent = " (l'Herbier 🌿 la collecte aussi).";
+      message.appendChild(suiteMj);
       ouvrirSurParole();
     }
   }
 
   // ---------- Le volet de l'Herbier ----------
+
+  function lienPlantnet() {
+    var a = document.createElement("a");
+    a.href = "https://my.plantnet.org/";
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = "my.plantnet.org";
+    a.title = "Créer un compte Pl@ntNet et obtenir une clé API (gratuit, 500 identifications par jour)";
+    return a;
+  }
 
   function paragraphe(texte) {
     var p = document.createElement("p");
@@ -313,9 +331,12 @@
       var ok = paragraphe("Lettre de créance Pl@ntNet : enregistrée ✔ (elle ne quitte jamais ton navigateur).");
       creance.appendChild(ok);
     } else {
-      creance.appendChild(paragraphe(
-        "Lettre de créance Pl@ntNet : sans elle, les planches se pressent sur parole. La lettre se demande sur my.plantnet.org (compte développeur gratuit, 500 identifications par jour) : colle-la ici, elle restera dans ton navigateur et ta sauvegarde."
-      ));
+      var pLien = paragraphe("Lettre de créance Pl@ntNet : sans elle, les planches se pressent sur parole. Tout arpenteur peut en obtenir une gratuitement sur ");
+      pLien.appendChild(lienPlantnet());
+      var suiteLien = document.createElement("span");
+      suiteLien.textContent = " (compte développeur gratuit, 500 identifications par jour) : colle-la ici, elle restera dans ton navigateur et ta sauvegarde.";
+      pLien.appendChild(suiteLien);
+      creance.appendChild(pLien);
       var ligne = document.createElement("div");
       ligne.className = "mini-jeu-actions";
       var champ = document.createElement("input");

@@ -1003,3 +1003,16 @@ html, body {
   .volet { padding: 14px 14px 16px; }
   .maplibregl-ctrl-bottom-left { bottom: 52px; }
 }
+
+/* Liens de la Guilde (volet Herbier : lettre de créance Pl@ntNet) */
+.journal-info a,
+.quete a {
+  color: #A03027;
+  text-decoration: underline;
+  text-decoration-color: rgba(160, 48, 39, 0.5);
+  font-weight: 600;
+}
+.journal-info a:hover,
+.quete a:hover {
+  text-decoration-color: #A03027;
+}
