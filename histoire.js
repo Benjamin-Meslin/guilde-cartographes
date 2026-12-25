@@ -8,6 +8,9 @@
  * un cartographe, posées seulement si sa fiche est débloquée).
  * v0.2.46 : Hortense la botaniste rejoint la Guilde (naturaliste de
  * terrain, elle signe les commissions de l'Herbier du Cabinet).
+ * v0.2.52 : Hortense est promue Botaniste en chef de la Guilde : elle
+ * signe aussi le croquis botanique, la planche dessinée qui rejoint
+ * l'onglet 🌱 Botaniste du carnet de croquis.
  */
 "use strict";
 
@@ -75,18 +78,20 @@ window.HISTOIRE = (function () {
       ]
     },
     hortense: {
-      nom: "Hortense la botaniste",
+      nom: "Hortense la Botaniste en chef",
       emoji: "🌿",
-      role: "Naturaliste de la Guilde",
+      role: "Botaniste en chef de la Guilde",
       salutations: [
         "Une carte sans herbier n'est qu'un papier. Montre-moi ce que tu rapportes.",
         "Les grands cartographes rapportaient des planches, pas seulement des contours.",
-        "Regarde autour de toi : chaque plante est une frontière qui ne demande qu'à être tracée."
+        "Regarde autour de toi : chaque plante est une frontière qui ne demande qu'à être tracée.",
+        "Botaniste en chef, désormais : la Guilde m'a confié le vélin autant que la presse à planches."
       ],
       encouragement: "Raté ? La botanique pardonne : la plante reste là, tu reviendras.",
       felicitations: [
         "Belle planche ! Ton herbier commence à respirer.",
-        "Le Cabinet tiraillera ce spécimen pendant des semaines. Beau travail."
+        "Le Cabinet tiraillera ce spécimen pendant des semaines. Beau travail.",
+        "Voilà une planche digne du carnet : je l'épingle moi-même à l'onglet Botaniste."
       ]
     },
     theodore: {

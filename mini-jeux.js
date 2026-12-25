@@ -11,6 +11,9 @@
  * se mesure désormais en luminance, l'encre en couleur compte), et le croquis
  * réussi se capture (photo sous le tracé, JPEG raisonnable) pour le Carnet
  * de la Guilde (carnet.js) : fin(reussi, score, capture).
+ * v0.2.52 : le croquis botanique. Le même moteur décalque la photo
+ * d'une plante pour Hortense la Botaniste en chef : la planche dessinée
+ * rejoint l'onglet 🌱 Botaniste du carnet (commission du livre 2).
  */
 "use strict";
 
@@ -782,6 +785,22 @@ window.MiniJeux = (function () {
     });
   }
 
+  // v0.2.52 : le croquis botanique d'Hortense. Même moteur que le croquis
+  // de paysage : la photo cadre une plante, l'encre décalque ses contours,
+  // la planche dessinée rejoint l'onglet 🌱 Botaniste du carnet.
+  function croquisBotanique(conteneur, seuil, fin) {
+    moteurCroquis(conteneur, seuil, fin, {
+      consigne: "Prends une photo de la plante, puis décalque-la à l'encre. Fidélité exigée : " + seuil + " %.",
+      retourInitial: "Aucune plante en vue. Trouve-en une : elles poussent partout.",
+      okPhoto: "Plante cadrée. Décalque ses contours au doigt, puis rends la planche.",
+      libPhoto: "📸 Photographier la plante",
+      libRendre: "Rendre la planche",
+      sansPhoto: "Sans photo, pas de planche : Hortense n'achète pas les feuilles mortes.",
+      tropBas: "Planche rendue à ",
+      retente: " % (il faut " + seuil + " %). La plante ne bouge pas, elle t'attend : retente."
+    });
+  }
+
   function resetArchives() {
     cartesArchives = null; // harnais : chaque scénario redécouvre le dossier
   }
@@ -792,6 +811,7 @@ window.MiniJeux = (function () {
     messageChiffre: messageChiffre,
     croquis: croquis,
     graffiti: graffiti,
+    croquisBotanique: croquisBotanique,
     normaliser: normaliser,
     _genererSudoku: genererSudoku,
     _compterSolutions: compterSolutions,

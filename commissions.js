@@ -63,6 +63,11 @@
  * v0.2.50 : le carnet de croquis. Le verdict du mini-jeu emporte la
  * page réussie (fin(reussi, score, capture)) : les croquis se collent
  * dans l'onglet Paysagiste, les fresques dans Street-artiste (carnet.js).
+ * v0.2.52 : le croquis botanique d'Hortense. Nouvelle commission sans
+ * marqueur (comme l'herbier, la plante pousse où elle pousse) : la photo
+ * se décalque à l'encre (mini-jeux.croquisBotanique) et la planche réussie
+ * rejoint l'onglet 🌱 Botaniste du carnet. Elle ne se propose que si le
+ * Cabinet s'est déclaré disponible (livre 2).
  */
 "use strict";
 
@@ -522,6 +527,10 @@ window.Commissions = (function () {
         return { enigme: choisir(banque) };
       case "croquis":
         return { seuil: [50, 50, 70, 85][palier] };
+      case "croquisBotanique":
+        // v0.2.52 : une plante se décalque plus nettement qu'un paysage,
+        // ses contours sont francs ; la main reste juge.
+        return { seuil: [45, 45, 60, 75][palier] };
       case "graffiti":
         return { seuil: [40, 40, 55, 70][palier] };
       case "itineraire":
@@ -544,7 +553,10 @@ window.Commissions = (function () {
     // v0.2.46 : commission du Cabinet du naturaliste, sans marqueur (la
     // plante ne figure pas dans OSM) ; la pastille N ne se confond pas
     // avec le H des rendez-vous de l'histoire
-    herbier: { lettre: "N", pnj: "hortense" }
+    herbier: { lettre: "N", pnj: "hortense" },
+    // v0.2.52 : le croquis botanique d'Hortense la Botaniste en chef,
+    // sans marqueur lui aussi : la planche se dessine où pousse la plante
+    croquisBotanique: { lettre: "B", pnj: "hortense" }
   };
 
   // Trophées glissés dans le sac à la fin d'une commission (la Guilde les rachète).
@@ -557,7 +569,8 @@ window.Commissions = (function () {
     itineraire: { nom: "Boussole ébréchée", emoji: "🧭", valeur: 18 },
     graffiti: { nom: "Pochoir d'artiste", emoji: "🎨", valeur: 15 },
     balisage: { nom: "Piquet de frêne", emoji: "🪧", valeur: 8 },
-    herbier: { nom: "Presse-fleurs de route", emoji: "🌸", valeur: 12 }
+    herbier: { nom: "Presse-fleurs de route", emoji: "🌸", valeur: 12 },
+    croquisBotanique: { nom: "Feuille de vélin", emoji: "📜", valeur: 14 }
   };
 
   // ------------------------------------------------------------------
@@ -1639,6 +1652,7 @@ window.Commissions = (function () {
       case "graffiti": return "Fresque urbaine (" + params.seuil + " %)";
       case "balisage": return "Baliser un sentier";
       case "herbier": return "Herbier de la Guilde";
+      case "croquisBotanique": return "Croquis botanique (" + params.seuil + " %)";
       default: return "Commission";
     }
   }
@@ -1823,6 +1837,11 @@ window.Commissions = (function () {
     // v0.2.48 : la commission d'herbier n'est proposée que si le Cabinet
     // s'est déclaré disponible (livre 2 de la Guilde).
     if (NAT && NAT.disponible && NAT.disponible() && !typesPresents.herbier) planHerbier = { type: "herbier" };
+    // v0.2.52 : le croquis botanique d'Hortense, même règle : sans marqueur,
+    // une seule à la fois, seulement quand le Cabinet s'est déclaré
+    // disponible (livre 2 de la Guilde).
+    var planCroquisBotanique = null;
+    if (NAT && NAT.disponible && NAT.disponible() && !typesPresents.croquisBotanique) planCroquisBotanique = { type: "croquisBotanique" };
 
     var plans = [];
     // repérage
@@ -1878,6 +1897,7 @@ window.Commissions = (function () {
 
     // melanger puis remplir jusqu'a 3 (la fresque urbaine reste en tete : privilegiee en ville)
     if (planHerbier) plans.push(planHerbier); // l'herbier participe au mélange, sans lieu à trouver
+    if (planCroquisBotanique) plans.push(planCroquisBotanique); // v0.2.52 : la planche d'Hortense aussi, sans lieu à trouver
     for (var m = plans.length - 1; m > 0; m--) {
       var j = Math.floor(Math.random() * (m + 1));
       var t = plans[m]; plans[m] = plans[j]; plans[j] = t;
@@ -2233,6 +2253,7 @@ window.Commissions = (function () {
       if (etat.actives.indexOf(c) === -1) continue;
       if (c.type === "graffiti") continue; // pas de lieu : elle se joue ou tu trouves un graffiti
       if (c.type === "herbier") continue; // v0.2.46 : pas de lieu non plus : la plante se cueille où elle pousse
+      if (c.type === "croquisBotanique") continue; // v0.2.52 : pas de lieu non plus : la plante se dessine où elle pousse
       if (c.type === "reperage" || c.type === "balisage") {
         var d = Core.distanceMetres(lat, lon, c.poi.lat, c.poi.lon);
         if (d <= RAYON_ACTIVATION_M) {
@@ -2406,6 +2427,7 @@ window.Commissions = (function () {
       case "reperage": return "Arrive sur place, le repère se confirme de lui-même.";
       case "graffiti": return "Débusque un graffiti (en ville, ils sont à chaque coin), photographie-le et reproduis-le au doigt.";
       case "herbier": return "Photographie une plante que ton herbier ne connaît pas encore : le Cabinet du naturaliste la nomme (Pl@ntNet, ou sur parole sans lettre de créance), la planche se presse, la commission se rend.";
+      case "croquisBotanique": return "Photographie une plante, puis décalque-la à l'encre : Hortense la Botaniste en chef accroche la planche dessinée au carnet (onglet 🌱 Botaniste).";
       case "balisage": return "Arrive au bout du sentier : le piquet de la Guilde se plante de lui-même.";
       default: return "";
     }
@@ -2417,12 +2439,14 @@ window.Commissions = (function () {
   // (livre 2). Carnet plein : la Guilde le dit, l'arpenteur déchire.
   function collerAuCarnet(c, capture, score) {
     if (!capture) return;
-    if (!c || (c.type !== "croquis" && c.type !== "graffiti")) return;
+    if (!c || (c.type !== "croquis" && c.type !== "graffiti" && c.type !== "croquisBotanique")) return;
     if (!CARN || typeof CARN.ajouterDessin !== "function") return;
-    var onglet = (c.type === "graffiti") ? "streetArtiste" : "paysagiste";
+    // v0.2.52 : la planche d'Hortense rejoint l'onglet 🌱 Botaniste
+    var onglet = (c.type === "graffiti") ? "streetArtiste" : (c.type === "croquisBotanique" ? "botaniste" : "paysagiste");
     var res = CARN.ajouterDessin(onglet, capture, c.titre, score);
     if (!res.colle && res.raison === "plein" && Core && typeof Core.statut === "function") {
-      Core.statut("Le carnet de croquis (" + (c.type === "graffiti" ? "Street-artiste" : "Paysagiste") + ") est plein : déchire une page pour en libérer une.");
+      var nomOnglet = (c.type === "graffiti") ? "Street-artiste" : (c.type === "croquisBotanique" ? "Botaniste" : "Paysagiste");
+      Core.statut("Le carnet de croquis (" + nomOnglet + ") est plein : déchire une page pour en libérer une.");
     }
   }
 
@@ -2449,7 +2473,7 @@ window.Commissions = (function () {
         // consommée, le mini-jeu se relance, l'arpenteur retente
         if (Core && typeof Core.celebrer === "function") {
           var texteEchec;
-          if ((c.type === "croquis" || c.type === "graffiti") && score !== undefined) {
+          if ((c.type === "croquis" || c.type === "graffiti" || c.type === "croquisBotanique") && score !== undefined) {
             texteEchec = "Rendu à " + score + " % (seuil : " + c.params.seuil + " %). Retente, arpenteur.";
           } else {
             texteEchec = "La Guilde attend mieux : retente, arpenteur.";
@@ -2480,6 +2504,12 @@ window.Commissions = (function () {
         // v0.2.46 : le Cabinet du naturaliste vit sa vie (naturaliste.js),
         // ici la commission lui confie l'écran et le verdict
         if (NAT && typeof NAT.herbiere === "function") NAT.herbiere(ecran, fin);
+        else fin(false, 0);
+        break;
+      case "croquisBotanique":
+        // v0.2.52 : la planche d'Hortense. Même moteur de croquis, la
+        // photo cadre une plante, l'encre la décalque pour le carnet.
+        if (MJ && typeof MJ.croquisBotanique === "function") MJ.croquisBotanique(ecran, c.params.seuil, fin);
         else fin(false, 0);
         break;
       default:
@@ -4380,7 +4410,7 @@ window.Commissions = (function () {
           com.appendChild(itemG);
           return;
         }
-        if (cc.type === "herbier") {
+        if (cc.type === "herbier" || cc.type === "croquisBotanique") {
           var itemH = document.createElement("div");
           itemH.className = "quete";
           var pastilleH = document.createElement("span");
@@ -4388,7 +4418,7 @@ window.Commissions = (function () {
           pastilleH.textContent = cc.lettre;
           var ligneH = document.createElement("p");
           ligneH.className = "quete-titre";
-          ligneH.textContent = cc.titre + " — plante à cueillir (pas de marqueur : elle pousse où elle pousse)";
+          ligneH.textContent = cc.titre + " — plante à " + (cc.type === "croquisBotanique" ? "dessiner" : "cueillir") + " (pas de marqueur : elle pousse où elle pousse)";
           ligneH.insertBefore(pastilleH, ligneH.firstChild);
           itemH.appendChild(ligneH);
           var detailH = document.createElement("p");
@@ -4397,7 +4427,7 @@ window.Commissions = (function () {
           itemH.appendChild(detailH);
           var actionsH = document.createElement("div");
           actionsH.className = "mini-jeu-actions";
-          actionsH.appendChild(boutonBloc("🌿 Photographier la plante", "btn-principal", function () {
+          actionsH.appendChild(boutonBloc(cc.type === "croquisBotanique" ? "🍃 Décalquer la plante" : "🌿 Photographier la plante", "btn-principal", function () {
             lancerMiniJeu(cc, null);
           }));
           actionsH.appendChild(boutonBloc("Abandonner", "btn-secondaire", function () {
@@ -4614,7 +4644,8 @@ window.Commissions = (function () {
     itineraire: "Itinéraire de l'arpenteur : étapes à suivre",
     graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur",
     balisage: "Sentier à baliser : le piquet se plante en arrivant sur place",
-    herbier: "Herbier de la Guilde : plante à photographier, espèce nouvelle à presser dans l'herbier (Cabinet du naturaliste)"
+    herbier: "Herbier de la Guilde : plante à photographier, espèce nouvelle à presser dans l'herbier (Cabinet du naturaliste)",
+    croquisBotanique: "Croquis botanique : plante à photographier puis à décalquer, la planche dessinée rejoint l'onglet 🌱 Botaniste du carnet (Hortense la Botaniste en chef)"
   };
 
   function decrireMarqueur(p) {
