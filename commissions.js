@@ -68,6 +68,11 @@
  * se décalque à l'encre (mini-jeux.croquisBotanique) et la planche réussie
  * rejoint l'onglet 🌱 Botaniste du carnet. Elle ne se propose que si le
  * Cabinet s'est déclaré disponible (livre 2).
+ * v0.2.53 : Agaléon le jeune, érudit de la Guilde. Son pupitre apparaît
+ * à portée de marche (pop à l'approche) : il raconte un fait de
+ * cartographie par rencontre (banque AGALEON_FAITS, jamais deux fois le
+ * même avant le tour complet) et confie jusqu'à deux énigmes de savoir,
+ * jouées depuis le Journal (sans marqueur, trophée Encre d'étude).
  */
 "use strict";
 
@@ -199,7 +204,10 @@ window.Commissions = (function () {
     mystereTente: {},
     // v0.2.40 : la dernière commission rendue marque ses lieux : la
     // génération qui suit ne s'y pose pas directement.
-    dernierLieuFait: null
+    dernierLieuFait: null,
+    // v0.2.53 : indice du prochain fait de cartographie d'Agaléon (modulo
+    // la taille de la banque : il ne se répète pas avant d'avoir tout dit).
+    agaleonFait: 0
   };
 
   var derniereGeneration = 0;
@@ -525,6 +533,17 @@ window.Commissions = (function () {
           banque.push(H.ENIGMES[i]);
         }
         return { enigme: choisir(banque) };
+      case "savoir":
+        // v0.2.53 : Agaléon pioche dans la même banque que le Message
+        // chiffré (même garde-fou : l'énigme d'un cartographe attend sa
+        // fiche débloquée).
+        var banqueSavoir = [];
+        for (var is = 0; is < H.ENIGMES.length; is++) {
+          if (H.ENIGMES[is].palier > palier + 1) continue;
+          if (H.ENIGMES[is].fiche && etat.fiches.trouvees.indexOf(H.ENIGMES[is].fiche) === -1) continue;
+          banqueSavoir.push(H.ENIGMES[is]);
+        }
+        return { enigme: choisir(banqueSavoir) };
       case "croquis":
         return { seuil: [50, 50, 70, 85][palier] };
       case "croquisBotanique":
@@ -556,7 +575,11 @@ window.Commissions = (function () {
     herbier: { lettre: "N", pnj: "hortense" },
     // v0.2.52 : le croquis botanique d'Hortense la Botaniste en chef,
     // sans marqueur lui aussi : la planche se dessine où pousse la plante
-    croquisBotanique: { lettre: "B", pnj: "hortense" }
+    croquisBotanique: { lettre: "B", pnj: "hortense" },
+    // v0.2.53 : l'énigme de savoir d'Agaléon le jeune, sans marqueur
+    // (elle se déchiffre au Journal) ; la pastille É ne se confond pas
+    // avec l'E de l'émeraude des trouvailles
+    savoir: { lettre: "É", pnj: "agaleon" }
   };
 
   // Trophées glissés dans le sac à la fin d'une commission (la Guilde les rachète).
@@ -570,7 +593,8 @@ window.Commissions = (function () {
     graffiti: { nom: "Pochoir d'artiste", emoji: "🎨", valeur: 15 },
     balisage: { nom: "Piquet de frêne", emoji: "🪧", valeur: 8 },
     herbier: { nom: "Presse-fleurs de route", emoji: "🌸", valeur: 12 },
-    croquisBotanique: { nom: "Feuille de vélin", emoji: "📜", valeur: 14 }
+    croquisBotanique: { nom: "Feuille de vélin", emoji: "📜", valeur: 14 },
+    savoir: { nom: "Encre d'étude", emoji: "📚", valeur: 10 }
   };
 
   // ------------------------------------------------------------------
@@ -873,6 +897,13 @@ window.Commissions = (function () {
 
   function optiqueProche(lat, lon) {
     return echoppeProche(lat, lon, "barnabe");
+  }
+
+  // Le pupitre d'Agaléon le jeune, érudit de la Guilde : même mécanique de
+  // piquet déterministe, sel de hash distinct pour que l'érudit ne tienne
+  // jamais salon ni chez Capucine ni chez Barnabé.
+  function agaleonProche(lat, lon) {
+    return echoppeProche(lat, lon, "agaleon");
   }
 
   // La trouvaille d'une cellule de la grille, ou null. Déterministe :
@@ -1362,7 +1393,7 @@ window.Commissions = (function () {
       return false;
     }
     if (idC === "sifflet") {
-      if (etat.actives.length >= nbPlacesCommissions()) {
+      if (etat.actives.length - nbSavoirActives() >= nbPlacesCommissions()) { // v0.2.53 : les énigmes de savoir ne prennent pas les places
         var gSifflet = nbGraffitiActives();
         Core.statut("Ton sifflet reste à ta ceinture : " + motPlaces(nbPlacesCommissions()) + " commissions courent déjà"
           + (gSifflet > 0 ? " (dont " + gSifflet + " fresque(s) urbaine(s) sans marqueur sur la carte : à toi de la dénicher, le journal la rappelle)" : "")
@@ -1653,6 +1684,7 @@ window.Commissions = (function () {
       case "balisage": return "Baliser un sentier";
       case "herbier": return "Herbier de la Guilde";
       case "croquisBotanique": return "Croquis botanique (" + params.seuil + " %)";
+      case "savoir": return "Énigme d'Agaléon";
       default: return "Commission";
     }
   }
@@ -1689,12 +1721,12 @@ window.Commissions = (function () {
         var enDernier = tour + 1 >= RAYONS_RECHERCHE.length;
         var ajoutees = composer(pois, palier, estVille, enDernier, deja, p);
         var apresFictive = Promise.resolve(0);
-        if (etat.actives.length < nbPlacesCommissions() && nbFictivesActives() < PLAFOND_FICTIVES &&
+        if (etat.actives.length - nbSavoirActives() < nbPlacesCommissions() && nbFictivesActives() < PLAFOND_FICTIVES &&
             RAYONS_RECHERCHE[tour] <= RAYON_FICTIF_M) {
           apresFictive = poserCommissionVoie(p, palier, RAYONS_RECHERCHE[tour]);
         }
         return apresFictive.then(function (fictives) {
-          if (etat.actives.length < nbPlacesCommissions() && !enDernier) {
+          if (etat.actives.length - nbSavoirActives() < nbPlacesCommissions() && !enDernier) {
             messageGeneration = "La Guilde élargit ses registres : elle fouille à " + (RAYONS_RECHERCHE[tour + 1] / 1000) + " km autour de toi...";
             Core.statut(messageGeneration);
             return chercherAutour(p, palier, estVille, tour + 1, deja + ajoutees + fictives);
@@ -1711,7 +1743,7 @@ window.Commissions = (function () {
       Core.statut(messageGeneration);
       return Promise.resolve();
     }
-    if (etat.actives.length >= nbPlacesCommissions() && !force) return Promise.resolve();
+    if (etat.actives.length - nbSavoirActives() >= nbPlacesCommissions() && !force) return Promise.resolve(); // v0.2.53 : le savoir ne prend pas les places
     if (!force && Date.now() - derniereGeneration < 60000) return Promise.resolve();
     if (generationEnCours) {
       messageGeneration = "La Guilde fouille déjà ses registres, un instant...";
@@ -1738,7 +1770,7 @@ window.Commissions = (function () {
         if (!relancePanne) {
           relancePanne = setTimeout(function () {
             relancePanne = null;
-            if (etat.actives.length < nbPlacesCommissions()) generer(true);
+            if (etat.actives.length - nbSavoirActives() < nbPlacesCommissions()) generer(true);
           }, 15000);
         }
       });
@@ -1904,7 +1936,7 @@ window.Commissions = (function () {
     }
     if (planGraffiti) plans.unshift(planGraffiti);
     var ajoutees = 0;
-    for (var k = 0; k < plans.length && etat.actives.length < nbPlacesCommissions(); k++) {
+    for (var k = 0; k < plans.length && etat.actives.length - nbSavoirActives() < nbPlacesCommissions(); k++) {
       var plan = plans[k];
       var params = parametresType(plan.type, palier);
       var meta = TITRES_TYPES[plan.type];
@@ -1930,7 +1962,7 @@ window.Commissions = (function () {
     // les trois places pleines. Sinon, silence : un rayon plus large suit et
     // remplira les places encore vides (v0.2.27).
     var bilan = deja + ajoutees;
-    var final = enDernier || etat.actives.length >= nbPlacesCommissions();
+    var final = enDernier || etat.actives.length - nbSavoirActives() >= nbPlacesCommissions();
     if (ajoutees > 0) {
       Core.sauver();
       majMarqueurs();
@@ -1944,7 +1976,7 @@ window.Commissions = (function () {
       }
       Core.statut(messageGeneration);
       if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
-    } else if (final && bilan === 0 && etat.actives.length >= nbPlacesCommissions()) {
+    } else if (final && bilan === 0 && etat.actives.length - nbSavoirActives() >= nbPlacesCommissions()) {
       var gPleines = nbGraffitiActives();
       messageGeneration = "Tu portes déjà " + nbPlacesCommissions() + " commissions"
         + (gPleines > 0 ? " (dont " + gPleines + " fresque(s) urbaine(s) sans marqueur sur la carte : à toi de la dénicher, le journal la rappelle)" : "")
@@ -2003,6 +2035,8 @@ window.Commissions = (function () {
     if (ech && Core.distanceMetres(lat, lon, ech.lat, ech.lon) < ECART_PIQUET_M) return false;
     var opt = optiqueProche(lat, lon);
     if (opt && Core.distanceMetres(lat, lon, opt.lat, opt.lon) < ECART_PIQUET_M) return false;
+    var agaL = agaleonProche(lat, lon); // v0.2.53 : pas de piquet fictif sur le pupitre de l'érudit
+    if (agaL && Core.distanceMetres(lat, lon, agaL.lat, agaL.lon) < ECART_PIQUET_M) return false;
     var amb = marchandAmbulantProche(lat, lon);
     if (amb && Core.distanceMetres(lat, lon, amb.lat, amb.lon) < ECART_PIQUET_M) return false;
     return true;
@@ -2102,6 +2136,13 @@ window.Commissions = (function () {
         geometry: { type: "Point", coordinates: [opt.lon, opt.lat] },
         properties: { role: "barnabe", lettre: "O", titre: "Optique de Barnabé Rouquin" }
       });
+      // v0.2.53 : le pupitre d'Agaléon le jeune, érudit de la Guilde.
+      var agaM = agaleonProche(pEch[1], pEch[0]);
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [agaM.lon, agaM.lat] },
+        properties: { role: "agaleon", lettre: "É", titre: "Pupitre d'Agaléon le jeune" }
+      });
       var amb = marchandAmbulantProche(pEch[1], pEch[0]);
       if (amb) {
         features.push({
@@ -2160,7 +2201,8 @@ window.Commissions = (function () {
   var REPLIQUES_PNJ = {
     capucine: "Tiens, un arpenteur ! Ta bourse et moi allons bien nous entendre : entre donc, ça sent la chandelle et l'encre fraîche.",
     barnabe: "Approche de l'œil, arpenteur ! Mes instruments voient plus loin que tes jambes ne marchent : viens choisir ton matériel.",
-    ambulant: "Voilà de la poussière qui marche ! Ouvre ma besace : consommables, élément mystère, et je rachète ton sac au passage."
+    ambulant: "Voilà de la poussière qui marche ! Ouvre ma besace : consommables, élément mystère, et je rachète ton sac au passage.",
+    agaleon: "Un cartographe ! Parfait : je collectionne les faits de cartes et les énigmes qui font réfléchir. Lequel des deux te tente ?"
   };
 
   function ouvrirPopPnj(pnj) {
@@ -2194,6 +2236,135 @@ window.Commissions = (function () {
     afficherVolet("volet-pnj");
   }
 
+  // ------------------------------------------------------------------
+  // v0.2.53 : Agaléon le jeune, érudit de la Guilde. Son pupitre se
+  // dresse à portée de marche ; son carton compte trois boutons : un
+  // fait de cartographie (jamais deux fois le même avant le tour
+  // complet de sa banque), ses énigmes de savoir (deux à la fois, elles
+  // ne prennent pas les places des commissions de la Guilde), et
+  // « Plus tard ».
+  // ------------------------------------------------------------------
+  function enteteAgaleon(corps) {
+    var pnj = H.PNJ.agaleon || { nom: "Agaléon le jeune", emoji: "📖", role: "Érudit de la Guilde" };
+    var entete = document.createElement("div");
+    entete.className = "pnj-bande";
+    entete.innerHTML = '<span class="pnj-emoji">' + pnj.emoji + '</span><div><strong>' + pnj.nom + '</strong><br><em>' + pnj.role + '</em></div>';
+    corps.appendChild(entete);
+  }
+
+  function ouvrirPopAgaleon() {
+    etat.pnjSalue.agaleon = true;
+    var corps = $("corps-pnj");
+    if (!corps) return;
+    corps.textContent = "";
+    enteteAgaleon(corps);
+    var replique = document.createElement("p");
+    replique.className = "pnj-replique";
+    replique.textContent = "« " + (REPLIQUES_PNJ.agaleon || "Salut, arpenteur des chemins.") + " »";
+    corps.appendChild(replique);
+    var actions = document.createElement("div");
+    actions.className = "mini-jeu-actions";
+    var btnFait = document.createElement("button");
+    btnFait.type = "button";
+    btnFait.className = "btn-principal";
+    btnFait.textContent = "📜 Un fait de cartographie";
+    btnFait.addEventListener("click", raconteFaitAgaleon);
+    actions.appendChild(btnFait);
+    var btnQuetes = document.createElement("button");
+    btnQuetes.type = "button";
+    btnQuetes.className = "btn-principal";
+    btnQuetes.textContent = "🎓 Les quêtes de savoir";
+    btnQuetes.addEventListener("click", proposerQuetesAgaleon);
+    actions.appendChild(btnQuetes);
+    var btnTard = document.createElement("button");
+    btnTard.type = "button";
+    btnTard.className = "btn-secondaire";
+    btnTard.textContent = "Plus tard";
+    btnTard.addEventListener("click", fermerVolets);
+    actions.appendChild(btnTard);
+    corps.appendChild(actions);
+    afficherVolet("volet-pnj");
+  }
+
+  // Un fait de cartographie par rencontre : l'index persiste (agaleonFait),
+  // la banque se referme quand tout a été raconté, puis recommence.
+  function raconteFaitAgaleon() {
+    var faits = (H.AGALEON_FAITS && H.AGALEON_FAITS.length) ? H.AGALEON_FAITS : [];
+    var fait = faits.length ? faits[etat.agaleonFait % faits.length] : "Toute carte ment un peu : c'est le prix de la lisibilité.";
+    if (faits.length) etat.agaleonFait = (etat.agaleonFait + 1) % faits.length;
+    Core.sauver();
+    var corps = $("corps-pnj");
+    if (!corps) return;
+    corps.textContent = "";
+    enteteAgaleon(corps);
+    var paragraphe = document.createElement("p");
+    paragraphe.className = "pnj-replique";
+    paragraphe.textContent = "« " + fait + " »";
+    corps.appendChild(paragraphe);
+    var actions = document.createElement("div");
+    actions.className = "mini-jeu-actions";
+    var btnAutre = document.createElement("button");
+    btnAutre.type = "button";
+    btnAutre.className = "btn-principal";
+    btnAutre.textContent = "🗣 Un autre fait";
+    btnAutre.addEventListener("click", raconteFaitAgaleon);
+    actions.appendChild(btnAutre);
+    var btnQuetes = document.createElement("button");
+    btnQuetes.type = "button";
+    btnQuetes.className = "btn-principal";
+    btnQuetes.textContent = "🎓 Les quêtes de savoir";
+    btnQuetes.addEventListener("click", proposerQuetesAgaleon);
+    actions.appendChild(btnQuetes);
+    var btnTard = document.createElement("button");
+    btnTard.type = "button";
+    btnTard.className = "btn-secondaire";
+    btnTard.textContent = "Plus tard";
+    btnTard.addEventListener("click", fermerVolets);
+    actions.appendChild(btnTard);
+    corps.appendChild(actions);
+    afficherVolet("volet-pnj");
+  }
+
+  // Les énigmes de savoir d'Agaléon : deux à la fois, poussées hors de la
+  // génération des commissions de la Guilde (elles ne prennent pas de
+  // place), jouées depuis le Journal ou en reparlant à l'érudit.
+  function nbSavoirActives() {
+    var n = 0;
+    for (var i = 0; i < etat.actives.length; i++) {
+      if (etat.actives[i].type === "savoir") n++;
+    }
+    return n;
+  }
+
+  function proposerQuetesAgaleon() {
+    if (nbSavoirActives() >= 2) {
+      Core.statut("Agaléon le jeune n'a que deux énigmes à la fois : déchiffre celles que tu portes, il t'en confiera d'autres.");
+      return;
+    }
+    var palier = palierCourant();
+    var params = parametresType("savoir", palier);
+    var c = {
+      id: "s" + Date.now() + "-" + Math.floor(Math.random() * 100000),
+      type: "savoir",
+      palier: palier,
+      params: params,
+      poi: null,
+      etapes: null,
+      etape: 0,
+      titre: titreCommission("savoir", params, palier),
+      lettre: "É",
+      pnj: "agaleon",
+      xp: XP_PALIERS[palier],
+      florins: FL_PALIERS[palier],
+      surPlace: false
+    };
+    etat.actives.push(c);
+    Core.sauver();
+    majMarqueurs();
+    if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
+    Core.statut("Agaléon te confie une énigme de savoir : « " + c.titre + " ». Elle t'attend au Journal (📜).");
+  }
+
   // v0.2.30 : un clic sur le marqueur de Capucine ou de Barnabé ouvre le
   // carton de dialogue du marchand, sans attendre le salut de l'approche
   // (le pop de salut reste une fois par passage à l'approche). Le bouton
@@ -2204,6 +2375,10 @@ window.Commissions = (function () {
       pnj = { cle: "capucine", nom: "Capucine Rey", emoji: "🕯", role: "Fournisseuse de la Guilde", bouton: "Entrer dans l'échoppe", ouvrir: ouvrirBoutique };
     } else if (role === "barnabe") {
       pnj = { cle: "barnabe", nom: "Barnabé Rouquin", emoji: "🔭", role: "Opticien de la Guilde", bouton: "Entrer dans l'optique", ouvrir: ouvrirOptique };
+    } else if (role === "agaleon") {
+      // v0.2.53 : le pupitre d'Agaléon ouvre son propre carton (trois boutons)
+      ouvrirPopAgaleon();
+      return true;
     } else {
       return false;
     }
@@ -2227,6 +2402,10 @@ window.Commissions = (function () {
     if (amb && Core.distanceMetres(lat, lon, amb.lat, amb.lon) <= ECHOPPE_TOLERANCE_M) {
       pnjs.push({ cle: "ambulant", nom: amb.nom, emoji: "🎒", role: "Colporteur des chemins", bouton: "Ouvrir la besace", ouvrir: ouvrirColporteur });
     }
+    var aga = agaleonProche(lat, lon);
+    if (Core.distanceMetres(lat, lon, aga.lat, aga.lon) <= ECHOPPE_TOLERANCE_M) {
+      pnjs.push({ cle: "agaleon", salon: true }); // v0.2.53 : carton propre de l'érudit
+    }
     if (!pnjs.length) {
       etat.pnjSalue = {}; // plus personne à portée : les saluts se réarment
       return false;
@@ -2235,6 +2414,7 @@ window.Commissions = (function () {
     if (voile && !voile.classList.contains("cache")) return false; // un volet est déjà ouvert
     for (var i = 0; i < pnjs.length; i++) {
       if (etat.pnjSalue[pnjs[i].cle]) continue;
+      if (pnjs[i].salon) { ouvrirPopAgaleon(); return true; }
       ouvrirPopPnj(pnjs[i]);
       return true;
     }
@@ -2254,6 +2434,7 @@ window.Commissions = (function () {
       if (c.type === "graffiti") continue; // pas de lieu : elle se joue ou tu trouves un graffiti
       if (c.type === "herbier") continue; // v0.2.46 : pas de lieu non plus : la plante se cueille où elle pousse
       if (c.type === "croquisBotanique") continue; // v0.2.52 : pas de lieu non plus : la plante se dessine où elle pousse
+      if (c.type === "savoir") continue; // v0.2.53 : l'énigme d'Agaléon non plus : elle se déchiffre au Journal
       if (c.type === "reperage" || c.type === "balisage") {
         var d = Core.distanceMetres(lat, lon, c.poi.lat, c.poi.lon);
         if (d <= RAYON_ACTIVATION_M) {
@@ -2370,7 +2551,7 @@ window.Commissions = (function () {
     var p = Core.position();
     if (!p) return;
     majTrouvailles(); // les trouvailles suivent la fenêtre de la carte
-    if (etat.actives.length >= nbPlacesCommissions()) return;
+    if (etat.actives.length - nbSavoirActives() >= nbPlacesCommissions()) return;
     if (dernierePosGeneration) {
       var d = Core.distanceMetres(p[1], p[0], dernierePosGeneration[1], dernierePosGeneration[0]);
       if (d < 500) return;
@@ -2428,6 +2609,7 @@ window.Commissions = (function () {
       case "graffiti": return "Débusque un graffiti (en ville, ils sont à chaque coin), photographie-le et reproduis-le au doigt.";
       case "herbier": return "Photographie une plante que ton herbier ne connaît pas encore : le Cabinet du naturaliste la nomme (Pl@ntNet, ou sur parole sans lettre de créance), la planche se presse, la commission se rend.";
       case "croquisBotanique": return "Photographie une plante, puis décalque-la à l'encre : Hortense la Botaniste en chef accroche la planche dessinée au carnet (onglet 🌱 Botaniste).";
+      case "savoir": return "Déchiffre l'énigme de savoir d'Agaléon le jeune : la réponse se tape au clavier, elle vaut XP et florins (trophée Encre d'étude).";
       case "balisage": return "Arrive au bout du sentier : le piquet de la Guilde se plante de lui-même.";
       default: return "";
     }
@@ -2512,6 +2694,12 @@ window.Commissions = (function () {
         if (MJ && typeof MJ.croquisBotanique === "function") MJ.croquisBotanique(ecran, c.params.seuil, fin);
         else fin(false, 0);
         break;
+      case "savoir":
+        // v0.2.53 : l'énigme de savoir d'Agaléon, même moteur que le
+        // Message chiffré (la réponse se tape au clavier).
+        if (MJ && typeof MJ.messageChiffre === "function") MJ.messageChiffre(ecran, c.palier, c.params.enigme, fin);
+        else fin(false, 0);
+        break;
       default:
         fin(false, 0);
     }
@@ -2585,7 +2773,7 @@ window.Commissions = (function () {
         Core.statut("Capucine Rey murmure : « Des florins qui dorment ? Passe me voir... quand ma boutique ouvrira. »");
       }, 6000);
     }
-    if (etat.actives.length < nbPlacesCommissions()) generer(false);
+    if (etat.actives.length - nbSavoirActives() < nbPlacesCommissions()) generer(false);
   }
 
   // Abandonner une commission (v0.2.25) : la quête retourne au registre
@@ -2603,7 +2791,7 @@ window.Commissions = (function () {
     Core.sauver();
     majMarqueurs();
     var attente = null;
-    if (etat.actives.length < nbPlacesCommissions()) attente = generer(true);
+    if (etat.actives.length - nbSavoirActives() < nbPlacesCommissions()) attente = generer(true);
     Core.statut("Commission abandonnée : « " + c.titre + " » retourne au registre. La Guilde t'en cherche une autre.");
     majJournal();
     return attente;
@@ -4376,7 +4564,8 @@ window.Commissions = (function () {
     corps.appendChild(hist);
 
     // ----- Commissions suivies -----
-    var com = blocDeplie("🎯 Commissions suivies (" + etat.actives.length + "/" + nbPlacesCommissions() + ")", true, "quetes-suivies");
+    var nbSavoir = nbSavoirActives();
+    var com = blocDeplie("🎯 Commissions suivies (" + (etat.actives.length - nbSavoir) + "/" + nbPlacesCommissions() + (nbSavoir > 0 ? " + " + nbSavoir + " énigme(s) de savoir" : "") + ")", true, "quetes-suivies");
     if (!etat.actives.length) {
       com.appendChild(texteBloc("Aucune commission en cours. Appuie sur « Chercher des commissions »."));
     }
@@ -4408,6 +4597,34 @@ window.Commissions = (function () {
           }));
           itemG.appendChild(actionsG);
           com.appendChild(itemG);
+          return;
+        }
+        if (cc.type === "savoir") {
+          var itemS = document.createElement("div");
+          itemS.className = "quete";
+          var pastilleS = document.createElement("span");
+          pastilleS.className = "leg-pastille";
+          pastilleS.textContent = cc.lettre;
+          var ligneS = document.createElement("p");
+          ligneS.className = "quete-titre";
+          ligneS.textContent = cc.titre + " — énigme à démêler (pas de marqueur : elle se joue ici, au Journal)";
+          ligneS.insertBefore(pastilleS, ligneS.firstChild);
+          itemS.appendChild(ligneS);
+          var detailS = document.createElement("p");
+          detailS.className = "quete-detail";
+          detailS.textContent = consigneType(cc) + " Récompense : " + cc.xp + " XP, " + cc.florins + " florins.";
+          itemS.appendChild(detailS);
+          var actionsS = document.createElement("div");
+          actionsS.className = "mini-jeu-actions";
+          actionsS.appendChild(boutonBloc("🎓 Déchiffrer l'énigme", "btn-principal", function () {
+            lancerMiniJeu(cc, null);
+          }));
+          actionsS.appendChild(boutonBloc("Abandonner", "btn-secondaire", function () {
+            abandonnerCommission(cc);
+            majJournal();
+          }));
+          itemS.appendChild(actionsS);
+          com.appendChild(itemS);
           return;
         }
         if (cc.type === "herbier" || cc.type === "croquisBotanique") {
@@ -4645,7 +4862,8 @@ window.Commissions = (function () {
     graffiti: "Fresque urbaine : graffiti à dénicher en ville, sans marqueur",
     balisage: "Sentier à baliser : le piquet se plante en arrivant sur place",
     herbier: "Herbier de la Guilde : plante à photographier, espèce nouvelle à presser dans l'herbier (Cabinet du naturaliste)",
-    croquisBotanique: "Croquis botanique : plante à photographier puis à décalquer, la planche dessinée rejoint l'onglet 🌱 Botaniste du carnet (Hortense la Botaniste en chef)"
+    croquisBotanique: "Croquis botanique : plante à photographier puis à décalquer, la planche dessinée rejoint l'onglet 🌱 Botaniste du carnet (Hortense la Botaniste en chef)",
+    savoir: "Énigme de savoir : déchiffrée au clavier pour Agaléon le jeune, érudit de la Guilde (trophée Encre d'étude)"
   };
 
   function decrireMarqueur(p) {
@@ -4664,6 +4882,7 @@ window.Commissions = (function () {
     if (role === "histoire") return { titre: "Rendez-vous de la Guilde", texte: "lettre, dialogue ou mission du chapitre en cours" };
     if (role === "capucine") return { titre: "Échoppe de Capucine Rey", texte: "fournitures de cartographie : entre quand tu es à portée" };
     if (role === "barnabe") return { titre: "Optique de Barnabé Rouquin", texte: "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée" };
+    if (role === "agaleon") return { titre: "Pupitre d'Agaléon le jeune", texte: "l'érudit des cartes tient salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton" };
     if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : un clic sur son marqueur $ ouvre sa besace (vente, consommables, mystère)" };
     // v0.2.49 : une station de la carte de la végétation.
     if (role === "plante") return { titre: p.titre || "Station botanique", texte: "plante référencée par le Cabinet du naturaliste : elle pousse là, la Guilde l'a portée sur la carte de la végétation" };
@@ -4708,6 +4927,7 @@ window.Commissions = (function () {
     }
     marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
+    marqueurs.appendChild(ligneLegendeTrouvaille("É", "#5A6A8A", "Pupitre d'Agaléon le jeune", "l'érudit des cartes tient salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton"));
     marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : un clic sur son marqueur $ ouvre sa besace, qui rachète ton sac et vend consommables et mystère"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; le halo de vision suit ton regard en vue subjective"));
     marqueurs.appendChild(ligneLegendeTrouvaille("✕", "#2E2618", "Marqueurs personnels", "posés d'un appui long sur la carte (pochette vendue par Barnabé Rouquin) : un clic sur le repère l'efface ou trace l'itinéraire"));
@@ -5261,6 +5481,8 @@ window.Commissions = (function () {
       }
       etat.bonusXp = lu.bonusXp || 0;
       etat.cirageJusqua = lu.cirageJusqua || 0;
+      // v0.2.53 : où en est Agaléon dans sa banque de faits de cartographie.
+      etat.agaleonFait = (typeof lu.agaleonFait === "number") ? lu.agaleonFait : 0;
     }
     // La graine des trouvailles, propre à cet arpenteur, naît au premier lancement
     if (!etat.trouvailles.graine) {
@@ -5284,7 +5506,7 @@ window.Commissions = (function () {
     if (!etat.lettreLue && etat.chapitre === 1) {
       Core.statut("Une missive de la Guilde t'attend : ouvre le Journal (📜).");
     }
-    if (etat.actives.length < nbPlacesCommissions()) generer(false);
+    if (etat.actives.length - nbSavoirActives() < nbPlacesCommissions()) generer(false);
   }
 
   return {
@@ -5335,6 +5557,11 @@ window.Commissions = (function () {
       recommencerHistoire: recommencerHistoire,
       verifierPnj: verifierPnj,
       ouvrirPopPnj: ouvrirPopPnj,
+      ouvrirPopAgaleon: ouvrirPopAgaleon, // v0.2.53 : carton de l'érudit (harnais)
+      raconteFaitAgaleon: raconteFaitAgaleon,
+      proposerQuetesAgaleon: proposerQuetesAgaleon,
+      agaleonProche: agaleonProche,
+      nbSavoirActives: nbSavoirActives,
       nbGraffitiActives: nbGraffitiActives,
       repliquesPnj: function () { return REPLIQUES_PNJ; },
       CONSOMMABLES: function () { return CONSOMMABLES; },

@@ -11,6 +11,8 @@
  * v0.2.52 : Hortense est promue Botaniste en chef de la Guilde : elle
  * signe aussi le croquis botanique, la planche dessinée qui rejoint
  * l'onglet 🌱 Botaniste du carnet de croquis.
+ * v0.2.53 : Agaléon le jeune, érudit de la Guilde : banque de faits de
+ * cartographie (AGALEON_FAITS, un par rencontre) et énigmes de savoir.
  */
 "use strict";
 
@@ -94,6 +96,21 @@ window.HISTOIRE = (function () {
         "Voilà une planche digne du carnet : je l'épingle moi-même à l'onglet Botaniste."
       ]
     },
+    agaleon: {
+      nom: "Agaléon le jeune",
+      emoji: "📖",
+      role: "Érudit de la Guilde",
+      salutations: [
+        "Ah, un cartographe ! Approche : j'ai des cartes plein les bras et des histoires plein la tête.",
+        "Savais-tu que chaque carte ment un peu ? C'est ce qui les rend lisibles. Assieds-toi.",
+        "Je collectionne les faits de cartographie comme d'autres les timbres. En veux-tu un ?"
+      ],
+      encouragement: "Pas de honte à sécher sur une énigme : les plus grands ont séché avant toi.",
+      felicitations: [
+        "Vu d'un coup d'œil ! Le Cabinet des cartes t'aurait aimé.",
+        "Déluré ! Je le noterai dans mes marges, à l'encre rouge."
+      ]
+    },
     theodore: {
       nom: "Théodore Marcheval",
       emoji: "👻",
@@ -103,6 +120,32 @@ window.HISTOIRE = (function () {
       felicitations: ["(Quelque part, de l'encre sèche sur le papier.)"]
     }
   };
+
+  // ---------- Faits de cartographie d'Agaléon (un par rencontre) ----------
+  var AGALEON_FAITS = [
+    "Ératosthène a mesuré la Terre vers 240 av. J.-C. avec un bâton, un puits et l'ombre du soleil : il ne s'est trompé que de quelques pourcents.",
+    "Sur la projection de Mercator, le Groenland paraît grand comme l'Afrique ; l'Afrique est en réalité quatorze fois plus vaste.",
+    "Le nord magnétique ne tient pas en place : il se déplace de plusieurs dizaines de kilomètres par an, et les vieilles cartes indiquent un nord qui n'existe plus.",
+    "La ligne de changement de date zigzague exprès : elle s'écarte de l'axe du méridien pour ne couper ni la Sibérie, ni les îles du Pacifique en deux jours.",
+    "La boussole ne pointe pas vers le vrai nord : l'écart entre les deux, la déclinaison, change selon où tu te trouves, et les cartographes la traquent depuis des siècles.",
+    "John Harrison a mis quarante ans à construire H4, une horloge de marine qui tenait le cap du temps en pleine mer : les marins pouvaient enfin connaître leur longitude.",
+    "Marie Tharp a cartographié les fonds océaniques depuis son bureau, en traçant les sondeurs d'hommes : c'est elle qui a vu naître la théorie de la dérive des continents.",
+    "Les cartes anciennes écrivaient « HIC SUNT DRACONES » au bord du connu : ici sont les dragons, là où la connaissance s'arrêtait.",
+    "Le mètre est né d'une carte : il a été défini comme la dix-millionième partie du quart du méridien terrestre, mesuré entre Dunkerque et Barcelone.",
+    "Le plan de Turgot, en 1739, montre Paris maison par maison : ses planches se luttaient comme un livre, chaque quart de la ville à son tour.",
+    "Le GPS ne mesure pas une position : il mesure des retards d'horloge. Chaque satellite te crie l'heure, et ta position nait de leur désaccord.",
+    "Les sondeurs de profondeurs comptaient en brasses : un bras tendu après l'autre, jusqu'à ce que le plomb touche le fond.",
+    "Greenwich n'a été choisi comme méridien d'origine qu'en 1884, à Washington ; la France, farouchement attachée à Paris, n'a rallié le point zéro qu'en 1911.",
+    "Gauss a démontré qu'on ne peut pas écraser une sphère sur une feuille sans la déchirer : toute carte plane ment quelque part, inévitablement.",
+    "OpenStreetMap est née en 2004 : une carte du monde entier, dessinée par des bénévoles, que n'importe qui peut corriger d'un simple clic.",
+    "Ptolémée a fixé le nord en haut de nos cartes par convention : rien n'obligeait la géographie à placer le ciel au sommet de la feuille.",
+    "La côte de Bretagne mesure d'autant plus longtemps qu'on la mesure plus finement : c'est le paradoxe du littoral, la carte n'a jamais fini de compter.",
+    "Les portulans du Moyen Âge, à lignes de rhumbs rayonnantes, permettaient au pilote de reporter son cap au compas directement sur la carte.",
+    "Humboldt a tracé les premières isothermes en 1817 : des lignes de même température, l'ancêtre de toutes les cartes météo du monde.",
+    "Sur une carte au 1:25 000, un centimètre de papier porte 250 mètres de terrain : la carte est un monde rétréci qui garde toutes ses distances.",
+    "Les cartes en relief anciennes taillaient des montagnes en pâte de papier : le doigt du stratège suivait les vallées avant même de marcher.",
+    "Le mot « atlas » pour un recueil de cartes vient de Mercator : il a dédié son œuvre au titan grec qui porte le ciel sur ses épaules."
+  ];
 
   // ---------- Titres des chapitres (1 à 7) ----------
   var TITRES_CHAPITRES = {
@@ -448,6 +491,7 @@ window.HISTOIRE = (function () {
     TITRES_CHAPITRES: TITRES_CHAPITRES,
     CHAPITRES: CHAPITRES,
     ENIGMES: ENIGMES,
+    AGALEON_FAITS: AGALEON_FAITS,
     CATEGORIES: CATEGORIES,
     REPERAGES: REPERAGES
   };
