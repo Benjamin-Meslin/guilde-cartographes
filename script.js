@@ -42,6 +42,14 @@
  * (restitutions) : la rose des vents du rang Arpenteur, perdue au
  * chargement d'un parchemin qui disait le rang versé sans emporter le
  * don, revient d'elle-même. Un don de rang versé ne se perd jamais.
+ * v0.2.76 : l'import persiste lui-même son paquet. L'ancien chemin
+ * appelait sauver(), qui relisait l'état des modules (Commissions,
+ * Naturaliste, Carnet) initialisés au démarrage d'AVANT l'import :
+ * leur état périmé écrasait commissions, naturaliste et carnet tout
+ * juste importés (chapitres, boutique, trouvailes, inventaire et
+ * pages partaient en fumée ; seuls les dons de rang revenaient, par
+ * la restitution). persisterImport écrit le paquet importé tel quel,
+ * les modules l'adoptent à leur init au rechargement qui suit.
  */
 "use strict";
 
@@ -1336,6 +1344,34 @@
   }
 
   // ---------- Import de sauvegarde : reprendre un parchemin exporté ----------
+
+  // v0.2.76 : l'import écrit LUI-MÊME son paquet dans le stockage.
+  // sauver() relit l'état des modules (Commissions, Naturaliste,
+  // Carnet) tels qu'ils sont EN MÉMOIRE : à l'import, ils n'ont pas
+  // encore vu le contenu importé (ils l'adoptent à leur init, au
+  // rechargement qui suit), et leur état périmé écrasait dans la
+  // sauvegarde les commissions, naturaliste et carnet tout juste
+  // importés. Ici, on persiste le paquet importé tel quel : seuls
+  // les champs hauts niveau (feuilles, guilde, visées, marqueurs),
+  // déjà affectés plus haut, rejoignent data, jamais l'état des
+  // modules. Le Nuage reçoit la même copie saine.
+  function persisterImport() {
+    data.feuilles = Array.from(feuilles);
+    data.guilde = Array.from(guilde);
+    data.triangulation = { rayons: visees };
+    data.marqueurs = { liste: marqueursPerso };
+    data.dateMaj = Date.now(); // l'import date l'appareil : le Nuage comparaît après
+    try {
+      localStorage.setItem(CLE_SAUVEGARDE, JSON.stringify(data));
+    } catch (err) {
+      statut("Impossible de garder la sauvegarde (stockage plein ?)");
+      return;
+    }
+    if (window.NUAGE && typeof window.NUAGE.enregistrer === "function") {
+      try { window.NUAGE.enregistrer(contenuExport()); } catch (err) { /* le nuage attend */ }
+    }
+  }
+
   function chargerContenuSauvegarde(texte) {
     var lu = null;
     try { lu = JSON.parse(texte); } catch (err) { return false; }
@@ -1354,7 +1390,7 @@
     dernierRang = rangIndex();
     var primeImport = verserPrimeFeuilles(lu); // un parchemin d'avant la prime la touche aussi
     var honneursImport = verserHonneurs(lu, false); // v0.2.38 : les rangs gagnés ailleurs paient aussi ici
-    sauver();
+    persisterImport(); // v0.2.76 : JAMAIS sauver() ici, il écraserait l'import avec l'état périmé des modules
     majHud();
     majBrouillard();
     majTriangulation();
