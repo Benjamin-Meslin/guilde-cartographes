@@ -243,6 +243,12 @@ $$;
 -- fonction ne rend QUE la part partagée). v0.2.66 : elle rend aussi
 -- id_demande, l'identifiant du lien, sans lequel on ne saurait répondre
 -- à une demande reçue (repondre_demande_ami l'exige).
+-- Correctif v0.2.75 : PostgreSQL interdit à create or replace de changer
+-- le type de retour d'une fonction existante (l'ancienne mes_amis de la
+-- v0.2.64 ne rendait pas id_demande, erreur 42P13 au rejeu). On la
+-- laisse donc tomber d'abord : au rejeu suivant elle est identique et
+-- le drop ne fait que repasser.
+drop function if exists public.mes_amis();
 create or replace function public.mes_amis()
 returns table (
   id_demande bigint,
