@@ -31,6 +31,17 @@
  * Livre 2 au KNOWLEDGE : botaniste en chef, Agaléon donne une ou deux
  * quêtes, Humboldt/Merian/Wallace en toile de fond, la fin du livre 2
  * offre le style du naturaliste).
+ * v0.2.62 : LE TOME 2 ADAPTÉ SUR LA DÉCOUVERTE D'HUMBOLDT. La Guilde
+ * a retrouvé des écrits et une carte d'Alexander von Humboldt : le
+ * Tableau physique qui range la montagne et sa flore par étages, la
+ * preuve que cartographier un territoire c'est aussi connaître son
+ * environnement naturel. Le Grand Maître en fait la mission du
+ * second livre : découvrir la flore des territoires explorés. Les
+ * lettres citent les vrais savants de la voie naturaliste :
+ * Théophraste, Dioscoride, Pline, Linné, Jussieu, Bonpland, Lamarck
+ * et de Candolle (1815), Flahault (1897), Gaussen et le CNRS (1947),
+ * les atlas de Johnston. Mécanique intacte : ids, types, titres de
+ * chapitres et récompenses inchangés, seuls les textes bougent.
  */
 "use strict";
 
@@ -460,9 +471,9 @@ window.HISTOIRE = (function () {
       florins: 150,
       requisRang: 3,
       ouvreLivre: 2,
-      lettre: "Arpenteur,\n\nL'Atlas aux pages manquantes est réuni, et le registre porte votre nom. Mais j'ai relu vos cartes, et j'y ai vu autre chose que des routes : des arbres notés en marge, des fleuves suivis de trop près, des fleurs comptées entre deux courbes de niveau.\n\nUn cartographe qui regarde la terre de si près finit toujours naturaliste. La Guilde ouvre son second livre : celui des explorateurs-naturalistes. Le Cabinet vous attend, l'herbier aussi, et par-dessus le Grand Maître, une échelle de rangs que vous seul pouvez commencer à gravir.\n\nRejoignez-moi au pupitre, arpenteur. Le monde vert garde ses cartes à faire.\n\nM.A.V.",
-      surPlace: "Aurel referme le registre et pose une main sur votre épaule : « Les cartes ont fait de vous un arpenteur. Les plantes feront de vous un naturaliste. Le second livre de la Guilde s'ouvre à votre nom. »",
-      succes: "Le second livre est ouvert : le Cabinet du naturaliste vous attend, l'herbier, le croquis botanique, et l'échelle des naturalistes par-dessus le Grand Maître.",
+      lettre: "Arpenteur,\n\nL'Atlas aux pages manquantes est réuni, et le registre porte votre nom. Mais Anselme, au fond des archives, vient de rapporter autre chose qu'une poussière : une caisse oubliée, des écrits et une carte d'Alexander von Humboldt. On y voit le Chimborazo dressé de la base au sommet, et le long de la pente, chaque plante notée à sa hauteur, la forêt torride des piémonts, les quinquinas, les lichens des neiges. Cette carte dit une chose que la Guilde n'osera plus démentir : cartographier un territoire, c'est aussi connaître ce qui y pousse, ce qui y vit, ce qui y fleurit.\n\nJ'ai relu vos cartes, et j'y ai vu la même chose que vous : des arbres notés en marge, des fleuves suivis de trop près, des fleurs comptées entre deux courbes de niveau.\n\nJe vous charge donc d'une mission, arpenteur : découvrir la flore des territoires que vous avez explorés. La Guilde ouvre son second livre, celui des explorateurs-naturalistes. Le Cabinet vous attend, l'herbier aussi, et par-dessus le Grand Maître, une échelle de rangs que vous seul pouvez commencer à gravir.\n\nRejoignez-moi au pupitre. Le monde vert garde ses cartes à faire.\n\nM.A.V.",
+      surPlace: "Aurel déplie la carte retrouvée sur le pupitre : « Regardez, arpenteur : Humboldt dessinait la montagne ET ses plantes, chaque étage à sa hauteur, chaque fleur à son lieu. Voilà ce que la Guilde attend de vous désormais : découvrir la flore des territoires que vous explorez. Le second livre de la Guilde s'ouvre à votre nom. »",
+      succes: "Le second livre est ouvert, et la mission de flore avec lui : le Cabinet du naturaliste vous attend, l'herbier, le croquis botanique, et l'échelle des naturalistes par-dessus le Grand Maître.",
       consigne: "Rejoins le Grand Maître pour la cérémonie du second livre."
     },
     // ----- Chapitre 9 : Le Catalogue d'Hortense (v0.2.58, le second livre) -----
@@ -475,8 +486,8 @@ window.HISTOIRE = (function () {
       xp: 50,
       florins: 40,
       requisRang: 3,
-      lettre: "Arpenteur,\n\nAnselme a retrouvé, au fond des archives, un registre que personne n'osait ouvrir : le catalogue de l'herbier de Marcheval. Vingt ans d'absence, vingt ans de planches : le disparu ne cartographiait pas seulement les routes, il pressait la terre feuille à feuille, et chaque planche portait un lieu.\n\nLe Cabinet t'attend. Le catalogue est à moi, désormais, et l'herbier sera à toi.\n\nHortense, Botaniste en chef de la Guilde",
-      surPlace: "Hortense dépose le catalogue sur la table du Cabinet : « Chaque page nomme une plante et un lieu. Marcheval a laissé son herbier en plan dispersé, sur les terres mêmes que tu arpentes. Le second livre commence ici : planche à planche, tu vas réveiller son herbier. »",
+      lettre: "Arpenteur,\n\nTu as vu la carte du maître : Humboldt lisait la terre par étages, et ses écrits disent la méthode, plante à plante, lieu à lieu. Dans la même caisse, Anselme a retrouvé un registre que personne n'osait ouvrir : le catalogue de l'herbier de Marcheval. Vingt ans d'absence, vingt ans de planches : notre disparu ne copiait pas le maître, il le poursuivait. Il ne cartographiait pas seulement les routes, il pressait la terre feuille à feuille, et chaque planche portait un lieu.\n\nLe Cabinet t'attend. Le catalogue est à moi, désormais, et l'herbier sera à toi.\n\nHortense, Botaniste en chef de la Guilde",
+      surPlace: "Hortense dépose le catalogue à côté des écrits retrouvés : « Humboldt d'un côté, Marcheval de l'autre : la même leçon, à cent cinquante ans d'écart. Chaque page du catalogue nomme une plante et un lieu. Marcheval a laissé son herbier en plan dispersé, sur les terres mêmes que tu arpentes. Le second livre commence ici : planche à planche, tu vas réveiller son herbier, et avec lui la flore des territoires explorés. »",
       succes: "La leçon est donnée : le catalogue est ouvert à ton nom. La première planche attend, quelque part près d'un arbre.",
       consigne: "Retourne au journal pour la première planche de l'herbier de Marcheval."
     },
@@ -490,7 +501,7 @@ window.HISTOIRE = (function () {
       xp: 55,
       florins: 45,
       requisRang: 3,
-      lettre: "La première planche du catalogue est un arbre, ça ne m'étonne pas : Marcheval commençait toujours par le plus grand. Il notait l'écorce, l'âge, l'ombre portée sur la carte.\n\nTrouve un arbre remarquable et tiens-lui compagnie le temps d'une planche. S'il bouge, c'est du vent ; si la planche est bonne, c'est du métier.\n\nHortense",
+      lettre: "La première planche du catalogue est un arbre, ça ne m'étonne pas : Marcheval commençait toujours par le plus grand. Il notait l'écorce, l'âge, l'ombre portée sur la carte, à la manière de Théophraste, qui décrivait les plantes par leurs formes et leurs lieux il y a plus de deux mille ans, et dont les écrits d'Humboldt portent la trace, recopiés de main en main.\n\nTrouve un arbre remarquable et tiens-lui compagnie le temps d'une planche. S'il bouge, c'est du vent ; si la planche est bonne, c'est du métier.\n\nHortense",
       surPlace: "Le voilà. Mesure-le du regard : c'est ainsi qu'on commence un herbier de terrain.",
       succes: "Belle station. Le catalogue porte sa première planche, et le second livre son premier spécimen.",
       consigne: "Rejoins le repère indiqué sur la carte (arbre remarquable). L'arrivée sur place confirme le repère."
@@ -521,7 +532,7 @@ window.HISTOIRE = (function () {
       xp: 65,
       florins: 55,
       requisRang: 3,
-      lettre: "Arpenteur,\n\nUne planche de l'herbier nous est revenue par le colporteur : seize morceaux, emportés par le vent d'un arbre secrétaire à l'autre. C'est la planche d'un coteau entier, fleurs, roches et courbes de niveau ensemble.\n\nLa presse du Cabinet l'attend. Reconstitue-la : la patience est une encre qui ne sèche jamais, dit Aurel, et il a raison une fois sur deux.\n\nHortense",
+      lettre: "Arpenteur,\n\nUne planche de l'herbier nous est revenue par le colporteur : seize morceaux, emportés par le vent d'un arbre secrétaire à l'autre. C'est la planche d'un coteau entier, fleurs, roches et courbes de niveau ensemble, à la façon du Tableau physique : Humboldt rangeait la montagne et sa flore sur une même feuille, et Marcheval fais tenir un coteau dans une planche.\n\nLa presse du Cabinet l'attend. Reconstitue-la : la patience est une encre qui ne sèche jamais, dit Aurel, et il a raison une fois sur deux.\n\nHortense",
       surPlace: "Seize morceaux d'un coteau. Remets la planche entière, et le Cabinet la pressera.",
       succes: "La planche est entière. Regarde : la fleur y est notée par son lieu, comme une ville sur une carte. Marcheval cartographiait le vivant.",
       consigne: "Reconstitue la planche en échangeant les fragments : touche une pièce puis une autre pour les permuter. Utilise la vignette comme modèle."
@@ -536,7 +547,7 @@ window.HISTOIRE = (function () {
       xp: 65,
       florins: 55,
       requisRang: 3,
-      lettre: "Salut, arpenteur-naturaliste !\n\nLa planche reconstituée m'a rappelé une histoire d'Agaléon : Humboldt, le grand Humboldt, dressait ses montagnes comme des tableaux, la flore par étages, du torride des vallées au lichen des neiges. Une carte à la verticale, rien moins.\n\nFais pareil : trouve un pays qui se lit par étages et rapporte-moi un croquis à la Humboldt.\n\nYsolt",
+      lettre: "Salut, arpenteur-naturaliste !\n\nLa planche reconstituée m'a rappelé l'histoire que racontent les écrits retrouvés : parti avec son compagnon Bonpland, le botaniste de l'expédition, Humboldt gravit les Andes et publia en 1805 le Tableau physique : sur une seule planche, la montagne entière, ses roches, son climat et ses plantes rangés par étages d'altitude, du torride des vallées au lichen des neiges. Une carte à la verticale, rien moins. Toute la géographie des plantes part de là, et les atlas physiques du siècle suivant, ceux de Johnston entre autres, en gardèrent la leçon.\n\nFais pareil : trouve un pays qui se lit par étages et rapporte-moi un croquis à la Humboldt.\n\nYsolt",
       surPlace: "Le pays ne pose jamais, mais il ne ment jamais. Lis-le par étages, et croque.",
       succes: "Ça, c'est un tableau de la nature ! Le Cabinet pourra l'accrocher à côté des planches du disparu.",
       consigne: "Prends une photo du paysage, puis reproduis ses contours au doigt. Un croquis fidèle (score 60 % exigé) valide la mission."
@@ -567,7 +578,7 @@ window.HISTOIRE = (function () {
       xp: 60,
       florins: 50,
       requisRang: 4,
-      lettre: "Le catalogue a une page que je n'arrête pas de relire : Marcheval rinçait ses racines d'étude aux fontaines, disait-il, parce que « l'eau qui chante apprend aux plantes où vivre ».\n\nLes botanistes savent : pas de carte du vivant sans l'eau dessus. Trouve une fontaine, et écoute ce qu'elle enseigne.\n\nHortense",
+      lettre: "Le catalogue a une page que je n'arrête pas de relire : Marcheval rinçait ses racines d'étude aux fontaines, disait-il, parce que « l'eau qui chante apprend aux plantes où vivre ».\n\nLes botanistes savent cela depuis Dioscoride, il y a deux mille ans : le lieu fait partie de la vertu, et pas de carte du vivant sans l'eau dessus. Trouve une fontaine, et écoute ce qu'elle enseigne.\n\nHortense",
       surPlace: "L'eau chante, les plantes écoutent, et toi tu notes. Le métier tient dans l'ordre.",
       succes: "Une fontaine, un bassin, des feuilles autour : voilà une page de la carte du vivant, bien vivante.",
       consigne: "Rejoins le repère indiqué sur la carte (fontaine). L'arrivée sur place confirme le repère."
@@ -583,7 +594,7 @@ window.HISTOIRE = (function () {
       xp: 75,
       florins: 60,
       requisRang: 4,
-      lettre: "J'ai relu le catalogue en entier, dans le sens des époques et dans l'autre. Il reste une marge que Marcheval gardait pour lui : une question, pas une énigme, une question de celles qui font marcher les arpenteurs vingt ans.\n\nJe te la donne parce que tu marches. Réponds mieux que les archives.\n\nAgaléon",
+      lettre: "J'ai relu le catalogue en entier, dans le sens des époques et dans l'autre, de Pline l'Ancien, qui voulait décrire le monde en entier, jusqu'à la dernière page de Marcheval. Il reste une marge que le disparu gardait pour lui : une question, pas une énigme, une question de celles qui font marcher les arpenteurs vingt ans.\n\nJe te la donne parce que tu marches. Réponds mieux que les archives.\n\nAgaléon",
       surPlace: "La question de la marge. Les érudits y sont tous restés ; à toi de marcher.",
       succes: "Ah ! La marge dit : « Le monde vert garde ses cartes à faire. » Ce n'était pas une énigme, c'était un plan de marche. Anselme veut te voir : le registre des planches attend des chiffres.",
       consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
@@ -598,7 +609,7 @@ window.HISTOIRE = (function () {
       xp: 70,
       florins: 60,
       requisRang: 4,
-      lettre: "Bonjour.\n\nLe registre du Cabinet, c'est moi qui le tiens, et je vous préviens : une planche sans chiffres est une planche perdue. Lieu, date, altitude, distance : tout se note, tout se croise.\n\nAvant de confier le registre à vos doigts d'arpenteur, exercez-les sur une grille de six. Les archives exigent de l'ordre ; l'herbier, de la méthode.\n\nF.A., archiviste",
+      lettre: "Bonjour.\n\nLe registre du Cabinet, c'est moi qui le tiens, et je vous préviens : une planche sans chiffres est une planche perdue. Lieu, date, altitude, distance : tout se note, tout se croise. C'est la leçon de Linné, qui donna un nom à chaque plante, et de Jussieu, qui les rangea en familles : le monde vivant se lit comme un registre, ligne par ligne.\n\nAvant de confier le registre à vos doigts d'arpenteur, exercez-les sur une grille de six. Les archives exigent de l'ordre ; l'herbier, de la méthode.\n\nF.A., archiviste",
       surPlace: "Six rangées, six colonnes, six carrés. Une loi : chaque chiffre, une seule fois. L'herbier aime l'ordre.",
       succes: "Bien. Le registre vous est ouvert, et le Cabinet compte ses planches comme des archives : avec vos doigts.",
       consigne: "Complète la grille : chaque chiffre, une seule fois par ligne, colonne et carré."
@@ -629,7 +640,7 @@ window.HISTOIRE = (function () {
       xp: 85,
       florins: 80,
       requisRang: 5,
-      lettre: "Arpenteur,\n\nWallace a tracé sa ligne en bateau ; tu traceras la tienne en marchant. Quatre étapes, quatre lieux, et entre eux, observe : chaque pas change ce qui pousse.\n\nC'est ça, la cartographie du vivant : la ligne ne sépare pas seulement, elle raconte.\n\nHortense",
+      lettre: "Arpenteur,\n\nWallace a tracé sa ligne en bateau ; tu traceras la tienne en marchant. Sais-tu que dès 1815, Lamarck et de Candolle dessinaient la petite carte des régions botaniques de la France ? Leurs lignes ne suivaient pas les routes : elles suivaient les plantes, là où l'olivier s'arrête, là où la vigne hésite, là où le maïs refuse de mûrir.\n\nQuatre étapes, quatre lieux, et entre eux, observe : chaque pas change ce qui pousse.\n\nC'est ça, la cartographie du vivant : la ligne ne sépare pas seulement, elle raconte.\n\nHortense",
       surPlace: "Quatre étapes, une ligne à toi. Marche droit, on te regarde, et le vivant aussi.",
       succes: "Ta ligne est tracée. Le catalogue en garde le tracé, et moi, je garde l'idée : Marcheval cherchait exactement ça.",
       consigne: "Suis l'itinéraire : quatre étapes autour de toi, validées en arrivant sur place."
@@ -707,8 +718,8 @@ window.HISTOIRE = (function () {
       florins: 300,
       requisRang: 5,
       offreStyle: "cabinet",
-      lettre: "Arpenteur,\n\nL'herbier de Marcheval est réuni, planche à planche, et le catalogue refermé dit une chose que je vous livre en confidence : le disparu n'a jamais cherché un lieu. Il cherchait un regard, celui qui lit la carte et le vivant d'un même trait.\n\nVous avez ce regard. La Guilde l'a vu naître au fil de vos planches.\n\nRejoignez-moi au pupitre : le second livre se referme, et la Guilde ne laisse jamais refermer un livre sans offrande.\n\nM.A.V.",
-      surPlace: "Aurel referme le catalogue et pose une main sur votre épaule : « Les cartes avaient fait de vous un arpenteur, les planches ont fait de vous un naturaliste. Voici l'Atlas du Cabinet : le style de ceux qui cartographient le monde vivant. »",
+      lettre: "Arpenteur,\n\nL'herbier de Marcheval est réuni, planche à planche, et votre mission avec lui : la flore des territoires que vous avez explorés a désormais ses cartes. Les écrits retrouvés disaient vrai : après Humboldt, d'autres ont tenu la promesse. Flahault esquissa sa carte botanique au 1/200 000, Gaussen peignit la France végétale feuille à feuille, et le CNRS fonda son Service de la carte de la végétation. La Guilde, à sa manière, marche dans leurs pas.\n\nLe catalogue refermé dit une chose que je vous livre en confidence : le disparu n'a jamais cherché un lieu. Il cherchait un regard, celui qui lit la carte et le vivant d'un même trait.\n\nVous avez ce regard. La Guilde l'a vu naître au fil de vos planches.\n\nRejoignez-moi au pupitre : le second livre se referme, et la Guilde ne laisse jamais refermer un livre sans offrande.\n\nM.A.V.",
+      surPlace: "Aurel referme le catalogue à côté de la carte d'Humboldt et pose une main sur votre épaule : « Les cartes avaient fait de vous un arpenteur, les planches ont fait de vous un naturaliste. Voici l'Atlas du Cabinet : le style de ceux qui cartographient le monde vivant. »",
       succes: "L'Atlas du Cabinet est à vous, et il habille déjà vos cartes. Le second livre est refermé : la Guilde tient son herbier, et le monde vert garde ses cartes à faire.",
       consigne: "Rejoins le Grand Maître pour la cérémonie de l'Atlas du Cabinet."
     }

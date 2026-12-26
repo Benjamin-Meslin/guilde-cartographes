@@ -107,6 +107,11 @@
  * Et les commissions à mini-jeu du Journal (croquis, grimoire, plan
  * déchiré, message chiffré) gagnent « Ouvrir la commission » : la
  * fiche se rouvre même refermée, plus jamais de quête inaccessible.
+ * v0.2.62 : la collection s'élargit à vingt-deux fiches : neuf
+ * naturalistes scellés au second livre rejoignent Humboldt, Merian
+ * et Wallace (Théophraste, Dioscoride, Pline, Linné, Jussieu,
+ * Bonpland, de Candolle, Flahault, Gaussen), et le coffre annonce
+ * les douze fiches naturalistes du second livre.
  */
 "use strict";
 
@@ -781,6 +786,60 @@ window.Commissions = (function () {
       epoque: "1823-1913", lieu: "Londres · Indes orientales", livre: 2,
       titre: "La ligne entre deux mondes",
       texte: "Huit ans d'arpentage dans les Indes orientales, de Singapour aux Moluques, des milliers de spécimens notés lieu par lieu : en dressant la géographie de la vie, il vit qu'un détroit sépare deux mondes vivants et traça la ligne qui porte son nom. C'est en observant où chaque espèce refuse de passer qu'il toucha, seul, à l'autre bout du monde, l'idée de la sélection naturelle."
+    },
+    {
+      id: "theophraste", nom: "Théophraste", lettre: "T", couleur: "#2E2618",
+      epoque: "≈ 371-288 av. J.-C.", lieu: "Athènes · Lesbos", livre: 2,
+      titre: "Le premier herbier",
+      texte: "Disciple et successeur d'Aristote à Athènes, il écrivit les Recherches sur les plantes : près de cinq cents espèces décrites par leurs formes, leurs lieux et leurs usages, de l'olivier de Lesbos aux herbes des rivages. La botanique naît là, utilitaire et médicinale d'abord, curieuse ensuite : la première table des matières du monde vert, il y a plus de deux mille ans."
+    },
+    {
+      id: "dioscoride", nom: "Dioscoride", lettre: "D", couleur: "#2E2618",
+      epoque: "≈ 40-90 apr. J.-C.", lieu: "Anazarbe · Rome", livre: 2,
+      titre: "La Matière médicale",
+      texte: "Médecin grec des armées romaines, il consigna cinq cents plantes, leurs vertus, leurs dangers et leurs sosies. Sa Matière médicale fut recopiée pendant quinze siècles, en grec, en arabe, en latin, et resta la pharmacie de poche du monde : chaque herboriste, jusqu'à Linné, marchait sur ses pas."
+    },
+    {
+      id: "pline", nom: "Pline l'Ancien", lettre: "P", couleur: "#2E2618",
+      epoque: "23-79 apr. J.-C.", lieu: "Rome · Vésuve", livre: 2,
+      titre: "Le monde décrit en entier",
+      texte: "Trente-sept livres pour embrasser le monde : le ciel, la terre, les mers, les plantes, les animaux et les remèdes, cueillis chez des centaines d'auteurs. Curieux de tout, il voulut observer de trop près l'éruption du Vésuve et mourut sur la plage de Stabies. Sa leçon reste : un pays ne se décrit pas pièce par pièce, il se décrit en entier."
+    },
+    {
+      id: "linne", nom: "Carl von Linné", lettre: "L", couleur: "#2E2618",
+      epoque: "1707-1778", lieu: "Uppsala · Suède", livre: 2,
+      titre: "Le nom des plantes",
+      texte: "Il donna à chaque être vivant deux noms latins, le genre et l'espèce : chaque plante du chemin gagna une adresse, comme un lieu sur la carte. Sa nomenclature rangea le chaos du monde, et ses « apôtres » partirent arpenter la terre pour la remplir, espèce par espèce."
+    },
+    {
+      id: "jussieu", nom: "Antoine Laurent de Jussieu", lettre: "J", couleur: "#2E2618",
+      epoque: "1748-1836", lieu: "Paris · Jardin du Roi", livre: 2,
+      titre: "Les familles naturelles",
+      texte: "Au Jardin du Roi de Paris, il rangea les plantes en familles naturelles, cent groupes dont la plupart tiennent encore : la botanique cessa d'être un tiroir à étiquettes et devint un arbre. Linné avait nommé ; Jussieu ordonnait, et la parenté du vivant se lut enfin sur une page."
+    },
+    {
+      id: "bonpland", nom: "Aimé Bonpland", lettre: "B", couleur: "#2E2618",
+      epoque: "1773-1858", lieu: "Andes · Paraguay", livre: 2,
+      titre: "Le botaniste des Andes",
+      texte: "Compagnon de Humboldt pendant cinq ans d'Amérique, il herborisa des Llanos au Chimborazo et rapporta six mille espèces, dont la moitié inconnues : la moitié botanique de l'expédition la plus célèbre du siècle. Il finit ses jours au Paraguay, jardinier obstiné des plantes qu'il avait été le premier à nommer."
+    },
+    {
+      id: "candolle", nom: "Augustin Pyrame de Candolle", lettre: "D", couleur: "#2E2618",
+      epoque: "1778-1841", lieu: "Genève · Paris", livre: 2,
+      titre: "Les régions botaniques",
+      texte: "Avec Lamarck, il traça en 1815 la petite carte des régions botaniques de France : des lignes tirées non des routes mais des plantes, où l'olivier s'arrête, où la vigne hésite, où le maïs refuse de mûrir. Il inventa le mot « taxonomie » et montra que la géographie sait lire le vivant : chaque climat a sa carte, chaque plante sa frontière."
+    },
+    {
+      id: "flahault", nom: "Charles Flahault", lettre: "F", couleur: "#2E2618",
+      epoque: "1852-1935", lieu: "Montpellier", livre: 2,
+      titre: "La carte du vivant au 1/200 000",
+      texte: "Botaniste de Montpellier, il lança en 1897 l'Essai de carte botanique et forestière de la France au 1/200 000 : la feuille de Perpignan fut éditée, onze autres restèrent inédites, mais la méthode était posée : cartographier la végétation comme un territoire, avec ses couleurs, ses limites et ses noms."
+    },
+    {
+      id: "gaussen", nom: "Henri Gaussen", lettre: "G", couleur: "#2E2618",
+      epoque: "1891-1981", lieu: "Toulouse", livre: 2,
+      titre: "L'Atlas de la végétation",
+      texte: "Il reprit les esquisses de Flahault et peignit la France végétale feuille à feuille : ses cartes en couleurs parurent dans l'Atlas de France, puis le CNRS fonda en 1947 le Service de la carte de la végétation. Un siècle après Humboldt, la promesse était tenue : la carte et le vivant dressés d'un même trait."
     }
   ];
   var FICHE_XP = 15;
@@ -5176,7 +5235,7 @@ window.Commissions = (function () {
         ficheBloc.appendChild(ligne);
       })(fichesJour[nf], nf + 1);
     }
-    ficheBloc.appendChild(texteBloc("Sur les terres que tu as déjà cartographiées gisent des fiches d'encre : pastilles sombres portant l'initiale d'un grand cartographe, semées comme les trouvailles et accostées sur les chemins. Ramasse-les en marchant (30 m à l'approche) : la Guilde consigne l'histoire du cartographe, +" + FICHE_XP + " XP par fiche." + (fichesJour.length === FICHES_CARTOGRAPHES.length ? " Le second livre a semé trois fiches naturalistes : Humboldt, Merian, Wallace, les voies nouvelles de la Guilde." : "")));
+    ficheBloc.appendChild(texteBloc("Sur les terres que tu as déjà cartographiées gisent des fiches d'encre : pastilles sombres portant l'initiale d'un grand cartographe, semées comme les trouvailles et accostées sur les chemins. Ramasse-les en marchant (30 m à l'approche) : la Guilde consigne l'histoire du cartographe, +" + FICHE_XP + " XP par fiche." + (fichesJour.length === FICHES_CARTOGRAPHES.length ? " Le second livre a semé douze fiches naturalistes : de Théophraste à Gaussen, les voies nouvelles de la Guilde." : "")));
     corps.appendChild(ficheBloc);
 
     // ----- Quêtes accomplies (historique) -----
