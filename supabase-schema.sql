@@ -11,7 +11,10 @@
    nominations : le Grand Maître et le Chancelier nomment, journal de
    la Cour, tout tranché côté serveur), puis en v0.2.80 (la volière de
    l'alliance devient réelle : pigeons gratuits entre membres d'une
-   même alliance, la volière des amis quitte la roue).
+   même alliance, la volière des amis quitte la roue), puis en
+   v0.2.81 (la main des conseillers : chacun nomme et rétrograde ses
+   assistants, et les Compagnons demandent un siège que la main qui
+   le nomme accepte ou refuse).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -717,6 +720,24 @@ begin
           order by n.id desc
           limit 10
         ) t
+      ), '[]'::json),
+      -- v0.2.81 : les demandes de siège en attente (une par arpenteur
+      -- au plus) : le Compagnon les pose, la main qui nomme les tranche.
+      'demandes', coalesce((
+        select json_agg(json_build_object(
+          'id', t.id,
+          'demandeur', t.demandeur,
+          'pseudo', t.pseudo,
+          'siege', t.siege,
+          'quand', extract(epoch from t.quand)
+        ))
+        from (
+          select d.id, d.demandeur, p.pseudo, d.siege, d.demandee_le as quand
+          from public.demandes_postes d
+            join public.profils p on p.id = d.demandeur
+          where d.alliance = a.id and d.verdict is null
+          order by d.id desc
+        ) t
       ), '[]'::json)
     )
     from public.alliances a
@@ -863,7 +884,13 @@ create policy nominations_lues_par_les_coles
 -- (l'ancien Grand Maître rejoint le corps des Compagnons) ; le
 -- Chancelier nomme et rétrograde SOUS le rang de conseiller, il ne
 -- touche jamais au Grand Maître ni aux sièges de conseiller ou de
--- Chancelier. Quotas : un seul Grand Maître, deux Chanceliers au
+-- Chancelier. v0.2.81 : chaque CONSEILLER nomme et rétrograde ses
+-- ASSISTANTS, les sièges dont le sien est le parent dans l'arbre
+-- (Cartographe en chef → Maréchal et Éclaireur, Trésorier →
+-- Intendant, Naturaliste → Herboriste et Phytogéographe,
+-- Ornithologue → Guetteur et Compteur d'oiseaux ; Diplomate et
+-- Archiviste n'ont pas d'assistant, ils ne nomment pas).
+-- Quotas : un seul Grand Maître, deux Chanceliers au
 -- plus, un seul titulaire par siège de conseiller (Trésorier,
 -- Diplomate, Cartographe en chef, Archiviste, Naturaliste,
 -- Ornithologue), officiers et Compagnons illimités. Tout se tranche
@@ -898,7 +925,8 @@ begin
   if not found or sa_ligne.alliance <> ma_ligne.alliance then
     return 'hors_alliance';
   end if;
-  if ma_ligne.role <> 'gm' and ma_ligne.role <> 'chancelier' then
+  if ma_ligne.role not in ('gm', 'chancelier', 'tresorier', 'diplomate',
+      'carto', 'archiviste', 'naturaliste', 'ornitho') then
     return 'interdit';
   end if;
   if nouveau is null or nouveau not in ('gm', 'chancelier', 'tresorier',
@@ -915,6 +943,26 @@ begin
           'carto', 'archiviste', 'naturaliste', 'ornitho')
       or nouveau in ('gm', 'chancelier', 'tresorier', 'diplomate',
           'carto', 'archiviste', 'naturaliste', 'ornitho')) then
+    return 'interdit';
+  end if;
+  -- v0.2.81 : chaque conseiller ne touche qu'à ses SEULS assistants :
+  -- nommer un Compagnon vers un de ses sièges, ou rétrograder vers
+  -- Compagnon le titulaire d'un de ses sièges. Jamais un autre
+  -- domaine, jamais un autre conseiller, jamais au-dessus.
+  if ma_ligne.role in ('tresorier', 'carto', 'naturaliste', 'ornitho')
+      and not exists (
+      select 1 from (values
+        ('carto', 'marechal'), ('carto', 'eclaireur'),
+        ('tresorier', 'intendant'),
+        ('naturaliste', 'herboriste'), ('naturaliste', 'phyto'),
+        ('ornitho', 'guetteur'), ('ornitho', 'compteur')
+      ) as domaines(conseiller, assistant)
+      where domaines.conseiller = ma_ligne.role
+        and (
+          (domaines.assistant = nouveau and sa_ligne.role = 'compagnon')
+          or (nouveau = 'compagnon' and domaines.assistant = sa_ligne.role)
+        )
+    ) then
     return 'interdit';
   end if;
   if sa_ligne.role = nouveau then
@@ -954,7 +1002,176 @@ begin
   end if;
   insert into public.nominations (alliance, acteur, membre, ancien_role, nouveau_role)
     values (ma_ligne.alliance, moi, membre, ancien, nouveau);
+  -- v0.2.81 : une fois nommé, l'arpenteur n'a plus de demande de
+  -- siège en attente : elle est exaucée ou dépassée.
+  delete from public.demandes_postes
+    where demandeur = membre and verdict is null;
   return 'nomme';
+end;
+$$;
+
+-- ----- v0.2.81 : Les demandes de siège (la main des conseillers) -----
+-- Demande de Benjamin du 2026-12-27 : « les compagnons peuvent faire
+-- des demandes de poste qui peuvent être acceptées ou refusées ».
+-- Un COMPAGNON demande un siège (jamais celui du Grand Maître : le
+-- titre se transmet, il ne se demande pas) ; la main qui peut nommer
+-- à ce siège l'ACCEPTERA ou la REFUSERA (Grand Maître partout,
+-- Chancelier sous le rang de conseiller, conseiller sur ses
+-- assistants). Une seule demande en attente par arpenteur : une
+-- nouvelle chasse l'ancienne. L'acceptation REPASSE par nommer_membre
+-- (mêmes droits, mêmes quotas, journal de la Cour gravé). Rien ne
+-- s'écrit depuis le navigateur : les RPC seuls gravent.
+
+create table if not exists public.demandes_postes (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  demandeur uuid not null references public.profils (id) on delete cascade,
+  siege text not null,
+  demandee_le timestamptz not null default now(),
+  verdict text,
+  tranchee_par uuid references public.profils (id) on delete set null,
+  tranchee_le timestamptz
+);
+
+alter table public.demandes_postes enable row level security;
+
+drop policy if exists demandes_lues_par_les_membres on public.demandes_postes;
+create policy demandes_lues_par_les_membres
+  on public.demandes_postes for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = demandes_postes.alliance
+    )
+  );
+
+-- Demander : seul un Compagnon demande, et jamais le titre de Grand
+-- Maître. Une seule demande en attente : la nouvelle chasse l'ancienne.
+create or replace function public.demander_siege(siege text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  ma_ligne record;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  if siege is null or siege not in ('chancelier', 'tresorier', 'diplomate',
+      'carto', 'archiviste', 'naturaliste', 'ornitho', 'marechal',
+      'intendant', 'eclaireur', 'herboriste', 'phyto', 'guetteur',
+      'compteur') then
+    return 'siege_inconnu';
+  end if;
+  select * into ma_ligne from public.membres_alliances
+    where arpenteur = auth.uid();
+  if ma_ligne.alliance is null then
+    return 'hors_alliance';
+  end if;
+  -- les sièges se donnent, ils ne se prennent pas : seul le corps
+  -- des Compagnons demande.
+  if ma_ligne.role <> 'compagnon' then
+    return 'pas_compagnon';
+  end if;
+  delete from public.demandes_postes
+    where demandeur = auth.uid() and verdict is null;
+  insert into public.demandes_postes (alliance, demandeur, siege)
+    values (ma_ligne.alliance, auth.uid(), siege);
+  return 'demandee';
+end;
+$$;
+
+-- Retirer sa demande : le Compagnon reprend sa candidature, la main
+-- qui allait trancher n'aura rien à juger.
+create or replace function public.retirer_demande()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  delete from public.demandes_postes
+    where demandeur = auth.uid() and verdict is null;
+  return 'retiree';
+end;
+$$;
+
+-- Trancher : accepter REPASSE par nommer_membre (mêmes droits, mêmes
+-- quotas, journal de la Cour gravé) ; refuser exige la même main
+-- qu'accepter, celle qui peut nommer au siège demandé.
+create or replace function public.trancher_demande(demande bigint, accepte boolean)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  ma_ligne record;
+  la_demande record;
+  verdict text;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances
+    where arpenteur = auth.uid();
+  if ma_ligne.alliance is null then
+    return 'hors_alliance';
+  end if;
+  select * into la_demande from public.demandes_postes
+    where id = demande;
+  if la_demande.id is null or la_demande.alliance <> ma_ligne.alliance then
+    return 'inconnu';
+  end if;
+  if la_demande.verdict is not null then
+    return 'deja';
+  end if;
+  -- trancher exige la main qui nomme à ce siège : le Grand Maître
+  -- partout, le Chancelier sous le rang de conseiller, chaque
+  -- conseiller sur ses seuls assistants (v0.2.81).
+  if ma_ligne.role = 'gm' then
+    null;
+  elsif ma_ligne.role = 'chancelier' and la_demande.siege in
+      ('marechal', 'intendant', 'eclaireur', 'herboriste', 'phyto',
+       'guetteur', 'compteur') then
+    null;
+  elsif ma_ligne.role in ('tresorier', 'carto', 'naturaliste', 'ornitho')
+      and exists (
+        select 1 from (values
+          ('carto', 'marechal'), ('carto', 'eclaireur'),
+          ('tresorier', 'intendant'),
+          ('naturaliste', 'herboriste'), ('naturaliste', 'phyto'),
+          ('ornitho', 'guetteur'), ('ornitho', 'compteur')
+        ) as domaines(conseiller, assistant)
+        where domaines.conseiller = ma_ligne.role
+          and domaines.assistant = la_demande.siege
+      ) then
+    null;
+  else
+    return 'interdit';
+  end if;
+  if not accepte then
+    update public.demandes_postes
+      set verdict = 'refuse', tranchee_par = auth.uid(), tranchee_le = now()
+      where id = demande;
+    return 'refuse';
+  end if;
+  verdict := public.nommer_membre(la_demande.demandeur, la_demande.siege);
+  if verdict = 'nomme' then
+    update public.demandes_postes
+      set verdict = 'accepte', tranchee_par = auth.uid(), tranchee_le = now()
+      where id = demande;
+    return 'accepte';
+  end if;
+  -- siège déjà tenu, main dépassée, membre parti : la demande
+  -- reste sur la table, le verdict se lit et se juge.
+  return verdict;
 end;
 $$;
 

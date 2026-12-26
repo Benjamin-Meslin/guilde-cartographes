@@ -63,7 +63,26 @@
    son siège à choisir, et le journal de la Cour (les dix dernières
    nominations, l'Archiviste l'hérite) se lit par tous. TOUT est
    tranché côté serveur par le RPC nommer_membre (security
-   definer) : le client ne fait que proposer. */
+   definer) : le client ne fait que proposer.
+   v0.2.81 : LA MAIN DES CONSEILLERS ET LES DEMANDES DE SIÈGE
+   (demande de Benjamin du 2026-12-27 : « les conseillers nomment
+   leurs assistants. Les compagnons peuvent faire des demandes de
+   poste qui peuvent être acceptées ou refusées »). Chaque
+   conseiller nomme et rétrograde ses assistants, les sièges dont le
+   sien est le parent dans l'arbre (Cartographe en chef → Maréchal
+   et Éclaireur, Trésorier → Intendant, Naturaliste → Herboriste et
+   Phytogéographe, Ornithologue → Guetteur et Compteur d'oiseaux ;
+   Diplomate et Archiviste n'ont pas d'assistant, ils ne nomment
+   pas). Un Compagnon demande un siège (jamais celui du Grand
+   Maître : le titre se transmet, il ne se demande pas) ; la main
+   qui peut nommer à ce siège l'accepte ou la refuse (Grand Maître
+   partout, Chancelier sous le rang de conseiller, conseiller sur
+   ses assistants) ; une seule demande en attente par arpenteur, le
+   retrait se peut, et l'acceptation repasse par la Cour (mêmes
+   droits, mêmes quotas, journal gravé). CORRECTIF v0.2.79 : le
+   client appelait nommer_membre avec un paramètre role alors que le
+   serveur l'appelle nouveau : la nomination échouait en ligne, le
+   volet parle désormais la langue du serveur. */
 (function () {
   "use strict";
 
@@ -1280,6 +1299,18 @@
       return ["marechal", "intendant", "eclaireur",
         "herboriste", "phyto", "guetteur", "compteur", "compagnon"];
     }
+    // v0.2.81 : chaque conseiller nomme (et rétrograde) ses
+    // assistants, les sièges dont le sien est le parent dans l'arbre.
+    // Diplomate et Archiviste n'en ont pas : ils ne nomment pas.
+    var siege = ROLES[monRole];
+    if (siege && siege.etage === 2) {
+      var assistants = [];
+      for (var k in ROLES) {
+        if (ROLES[k].parent === monRole) assistants.push(k);
+      }
+      assistants.push("compagnon");
+      return assistants;
+    }
     return [];
   }
 
@@ -1293,7 +1324,9 @@
     d.appendChild(paragraphe(
       "Les sièges se nomment : le Grand Maître nomme qui il veut et peut transmettre " +
       "son titre (l'ancien rejoint le corps des Compagnons), le Chancelier nomme et " +
-      "rétrograde sous le rang de conseiller, sans jamais toucher au Grand Maître. " +
+      "rétrograde sous le rang de conseiller, sans jamais toucher au Grand Maître, " +
+      "et depuis la v0.2.81 chaque conseiller nomme et rétrograde ses assistants, " +
+      "les sièges qui dépendent du sien dans l'arbre. " +
       "Un seul titulaire par siège de conseiller, deux Chanceliers au plus : la Cour " +
       "du serveur tranche toujours."
     ));
@@ -1335,7 +1368,7 @@
         bouton.addEventListener("click", function () {
           message.textContent = "La Cour grave le sceau...";
           clientSupabase().then(function (c) {
-            return c.rpc("nommer_membre", { membre: m.id, role: choix.value });
+            return c.rpc("nommer_membre", { membre: m.id, nouveau: choix.value });
           }).then(function (rep) {
             if (rep && rep.error) throw new Error("rpc");
             var verdict = rep && rep.data;
@@ -1391,6 +1424,190 @@
           (n.quand ? new Date(n.quand * 1000).toLocaleDateString("fr-FR") : "—") + "."
         ));
       }
+    }
+    return d;
+  }
+
+  // ---------- v0.2.81 : les demandes de siège ----------
+
+  // Les demandes de poste : un Compagnon demande un siège, la main
+  // qui peut nommer à ce siège l'accepte ou la refuse. Une seule
+  // demande en attente par arpenteur, le retrait se peut, et
+  // l'acceptation repasse par la Cour (nommer_membre) : le client ne
+  // fait que porter la demande et les verdicts du serveur.
+  function blocDemandes(a) {
+    var d = document.createElement("details");
+    d.id = "demandes-sieges";
+    var s = document.createElement("summary");
+    s.textContent = "Les demandes de siège";
+    d.appendChild(s);
+
+    d.appendChild(paragraphe(
+      "Un Compagnon peut demander un siège : la main qui peut le nommer " +
+      "l'accepte ou la refuse ici. Une seule demande en attente à la fois, " +
+      "une nouvelle chasse l'ancienne, et l'acceptation repasse par la " +
+      "Cour : quotas et droits du serveur, comme toujours."
+    ));
+    var message = document.createElement("p");
+    d.appendChild(message);
+
+    var roleNu = (a && typeof a.mon_role === "string" && ROLES[a.mon_role]) ? a.mon_role : "compagnon";
+    var nommables = rolesNommables(roleNu);
+    var maSession = sessionComptes();
+    var monId = maSession && maSession.user ? maSession.user.id : null;
+    var demandes = (a && Array.isArray(a.demandes)) ? a.demandes : [];
+
+    // Le Compagnon demande un siège, jamais celui du Grand Maître :
+    // le titre se transmet, il ne se demande pas.
+    if (roleNu === "compagnon") {
+      var carteDemande = document.createElement("div");
+      carteDemande.appendChild(paragraphe("Demander un siège :"));
+      var choixSiege = document.createElement("select");
+      choixSiege.className = "comptes-champ";
+      for (var k in ROLES) {
+        if (k === "gm" || k === "compagnon") continue;
+        var opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = ROLES[k].titre;
+        choixSiege.appendChild(opt);
+      }
+      var boutonDemande = document.createElement("button");
+      boutonDemande.type = "button";
+      boutonDemande.className = "comptes-action";
+      boutonDemande.textContent = "Demander le siège";
+      boutonDemande.addEventListener("click", function () {
+        message.textContent = "La demande s'envole vers la Cour...";
+        clientSupabase().then(function (c) {
+          return c.rpc("demander_siege", { siege: choixSiege.value });
+        }).then(function (rep) {
+          if (rep && rep.error) throw new Error("rpc");
+          var verdict = rep && rep.data;
+          if (verdict === "demandee") {
+            message.textContent = "Ta demande pour le siège de " + ROLES[choixSiege.value].titre + " attend la main qui le nomme.";
+            charger();
+          } else if (verdict === "siege_inconnu") {
+            message.textContent = "Ce siège ne se demande pas.";
+          } else if (verdict === "pas_compagnon") {
+            message.textContent = "Seul un Compagnon demande : les sièges se donnent, ils ne se prennent pas.";
+            charger();
+          } else if (verdict === "hors_alliance") {
+            message.textContent = "Tu n'es plus inscrit dans cette alliance.";
+            charger();
+          } else if (verdict === "hors_session") {
+            message.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+          } else {
+            message.textContent = "La Cour répond : " + verdict;
+          }
+          return null;
+        }).catch(function () {
+          message.textContent = "La demande attend (réseau ou clé) : retente.";
+        });
+      });
+      carteDemande.appendChild(choixSiege);
+      carteDemande.appendChild(boutonDemande);
+      d.appendChild(carteDemande);
+    }
+
+    d.appendChild(paragraphe("Demandes en attente :"));
+    if (demandes.length === 0) {
+      d.appendChild(paragraphe("Aucune demande en attente : les sièges se murmurent."));
+    }
+    for (var i = 0; i < demandes.length; i++) {
+      (function (dem) {
+        var carte = document.createElement("div");
+        var titreSiege = ROLES[dem.siege] ? ROLES[dem.siege].titre : String(dem.siege);
+        carte.appendChild(paragraphe(
+          "« " + dem.pseudo + " » demande le siège de " + titreSiege +
+          (dem.quand ? ", le " + new Date(dem.quand * 1000).toLocaleDateString("fr-FR") : "") + "."
+        ));
+        if (dem.demandeur === monId) {
+          // sa propre demande se retire, elle ne se tranche pas.
+          var boutonRetirer = document.createElement("button");
+          boutonRetirer.type = "button";
+          boutonRetirer.className = "comptes-action";
+          boutonRetirer.textContent = "Retirer ma demande";
+          boutonRetirer.addEventListener("click", function () {
+            message.textContent = "La demande retourne au silence...";
+            clientSupabase().then(function (c) {
+              return c.rpc("retirer_demande", {});
+            }).then(function (rep) {
+              if (rep && rep.error) throw new Error("rpc");
+              message.textContent = "Ta demande est retirée.";
+              charger();
+              return null;
+            }).catch(function () {
+              message.textContent = "Le retrait attend (réseau ou clé) : retente.";
+            });
+          });
+          carte.appendChild(boutonRetirer);
+        } else if (nommables.indexOf(dem.siege) !== -1) {
+          // la main qui peut nommer à ce siège tranche.
+          var boutonAccepter = document.createElement("button");
+          boutonAccepter.type = "button";
+          boutonAccepter.className = "comptes-action";
+          boutonAccepter.textContent = "Accepter";
+          boutonAccepter.addEventListener("click", function () {
+            message.textContent = "La Cour pèse la demande...";
+            clientSupabase().then(function (c) {
+              return c.rpc("trancher_demande", { demande: dem.id, accepte: true });
+            }).then(function (rep) {
+              if (rep && rep.error) throw new Error("rpc");
+              var verdict = rep && rep.data;
+              if (verdict === "accepte") {
+                message.textContent = "La Cour l'entend : « " + dem.pseudo + " » prend le siège de " + titreSiege + ".";
+                charger();
+              } else if (verdict === "deja") {
+                message.textContent = "Cette demande est déjà tranchée.";
+                charger();
+              } else if (verdict === "siege_pris") {
+                message.textContent = "Ce siège est déjà tenu : rétrograde son titulaire d'abord.";
+              } else if (verdict === "interdit") {
+                message.textContent = "La Cour refuse : ce siège dépasse ta main.";
+              } else if (verdict === "inconnu") {
+                message.textContent = "Cette demande n'est plus sur la table.";
+                charger();
+              } else if (verdict === "hors_session") {
+                message.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+              } else {
+                message.textContent = "La Cour répond : " + verdict;
+              }
+              return null;
+            }).catch(function () {
+              message.textContent = "La Cour reste fermée (réseau ou clé) : la demande attend.";
+            });
+          });
+          var boutonRefuser = document.createElement("button");
+          boutonRefuser.type = "button";
+          boutonRefuser.className = "comptes-action";
+          boutonRefuser.textContent = "Refuser";
+          boutonRefuser.addEventListener("click", function () {
+            message.textContent = "La Cour pèse la demande...";
+            clientSupabase().then(function (c) {
+              return c.rpc("trancher_demande", { demande: dem.id, accepte: false });
+            }).then(function (rep) {
+              if (rep && rep.error) throw new Error("rpc");
+              var verdict = rep && rep.data;
+              if (verdict === "refuse") {
+                message.textContent = "La Cour refuse : la demande de « " + dem.pseudo + " » retourne au silence.";
+                charger();
+              } else if (verdict === "deja") {
+                message.textContent = "Cette demande est déjà tranchée.";
+                charger();
+              } else if (verdict === "interdit") {
+                message.textContent = "La Cour refuse : ce siège dépasse ta main.";
+              } else {
+                message.textContent = "La Cour répond : " + verdict;
+              }
+              return null;
+            }).catch(function () {
+              message.textContent = "La Cour reste fermée (réseau ou clé) : la demande attend.";
+            });
+          });
+          carte.appendChild(boutonAccepter);
+          carte.appendChild(boutonRefuser);
+        }
+        d.appendChild(carte);
+      })(demandes[i]);
     }
     return d;
   }
@@ -1554,6 +1771,7 @@
     corps.appendChild(blocComptoir(a));   // v0.2.74 : dons volontaires et journal des écritures
     corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)
     corps.appendChild(blocNominations(a));  // v0.2.79 : les nominations (point (h) du design)
+    corps.appendChild(blocDemandes(a));     // v0.2.81 : les demandes de siège (la main des conseillers)
     corps.appendChild(blocEtages());
     corps.appendChild(paragraphe(
       "Les dépenses collectives au Comptoir (achats, primes, prêts de l'Intendant) et la jauge " +
