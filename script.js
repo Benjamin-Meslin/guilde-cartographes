@@ -25,6 +25,9 @@
  * (champ livre), la voie des naturalistes prolonge l'échelle des rangs
  * par-dessus le Grand Maître (Cueilleur des chemins à Grand Maître
  * naturaliste, dotations versées, XP déjà gagnée rattrapée d'un coup).
+ * v0.2.59 : la graineterie de Timothée Sauvage. Le clic sur son
+ * marqueur G (second livre seulement) ouvre son dialogue, comme chez
+ * Capucine et Barnabé (garde de distance inchangée).
  */
 "use strict";
 
@@ -2081,7 +2084,9 @@
     }
     // v0.2.30 : un clic sur Capucine ou Barnabé ouvre leur dialogue, le
     // bouton du carton mène à leur commerce (garde de distance inchangée).
-    if ((p.role === "capucine" || p.role === "barnabe") && window.Commissions &&
+    // v0.2.59 : la graineterie de Timothée Sauvage suit la même voie au
+    // second livre (le marqueur G n'existe qu'une fois le livre ouvert).
+    if ((p.role === "capucine" || p.role === "barnabe" || p.role === "sauvage") && window.Commissions &&
         typeof window.Commissions.ouvrirPopMarqueur === "function" &&
         window.Commissions.ouvrirPopMarqueur(p.role)) {
       return;

@@ -11,7 +11,10 @@
    elle remplace le compas : textes du marchand et du rang mis à jour).
    v0.2.45 : les consommables deviennent des bonus d'exception (prix du
    jour entre 80 et 140 florins, l'encre la plus chère) ; le mystère
-   reste la petite loterie entre 5 et 20 florins. */
+   reste la petite loterie entre 5 et 20 florins.
+   v0.2.59 : la graineterie de Timothée Sauvage rejoint les marchands :
+   outils de botanique du second livre (carnet relié cuir, couleurs
+   fines, sécateur d'argent ; jamais la loupe de campagne). */
 (function () {
   "use strict";
 
@@ -70,7 +73,9 @@
     { emoji: "👝", nom: "Le colporteur des chemins",
       texte: "il rachète tes trophées, sa besace vend les consommables à prix d'exception (entre 80 et 140 florins selon l'instrument), et son élément cartographique mystère, la petite loterie entre 5 et 20 florins, ne se tente qu'une fois par colporteur rencontré." },
     { emoji: "🐉", nom: "La dragonnière",
-      texte: "le dragon de compagnie (1000 florins, dès le rang de Cartographe) vend pour toi à distance et à plein tarif, pour toujours. Le dragon loué, lui, prend 20 % de commission." }
+      texte: "le dragon de compagnie (1000 florins, dès le rang de Cartographe) vend pour toi à distance et à plein tarif, pour toujours. Le dragon loué, lui, prend 20 % de commission." },
+    { emoji: "🌱", nom: "Timothée Sauvage, la graineterie",
+      texte: "les outils de botanique du second livre : le Carnet relié cuir (70 florins, douze pages par onglet du carnet de croquis), la Boîte de couleurs fines (90 florins, cinq encres fines de plus au croquis) et le Sécateur d'argent (120 florins, primes taillées : 50 % de florins de plus sur les commissions de botanique). La loupe de campagne ne s'y vendra jamais." }
   ];
 
   var TERRAIN = [
@@ -92,7 +97,7 @@
       intro: "Chaque mission rendue et chaque page d'histoire écrite rapporte de l'expérience. Les titres montent à 100, 300, 700, 1500 puis 3000 XP. Chaque franchissement verse sa dotation et son don, une seule fois : les rangs gagnés avant les honneurs sont rattrapés au chargement de la sauvegarde, et l'article du don déjà possédé se rembourse à son prix. Le second livre de la Guilde ouvre ensuite, par-dessus le Grand Maître, la voie des naturalistes : Cueilleur des chemins, Herboriste, Botaniste de terrain, Phytogéographe, Explorateur-naturaliste, Maître botaniste, puis Grand Maître naturaliste, chacun verse sa dotation.",
       rangs: true },
     { titre: "Les marchands et leurs échoppes",
-      intro: "Quatre adresses pour les florins de l'arpenteur, et aucune n'attend le même jour.",
+      intro: "Cinq adresses pour les florins de l'arpenteur, et aucune n'attend le même jour.",
       listes: MARCHANDS },
     { titre: "Le terrain et ses trésors",
       intro: "Le monde de la Guilde vit sous tes pas : voici ce qu'il cache et ce qui repousse.",

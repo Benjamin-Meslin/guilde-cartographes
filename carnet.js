@@ -13,7 +13,11 @@
    vert feuille, ocre) datent de la même version.
    v0.2.54 : l'onglet Botaniste attend le livre 2. Tant que le Cabinet du
    naturaliste n'a pas déclaré la Guilde ouverte à son second livre,
-   l'onglet ne se montre pas et aucune planche ne s'y sauvegarde. */
+   l'onglet ne se montre pas et aucune planche ne s'y sauvegarde.
+   v0.2.59 : le Carnet relié cuir de la graineterie de Timothée Sauvage
+   élargit le carnet : douze pages par onglet au lieu de huit, le
+   réglage se repose au boot comme à l'achat (l'achat vit dans la
+   sauvegarde boutique, le réglage vient de commissions.js). */
 (function () {
   "use strict";
 
@@ -26,6 +30,13 @@
     { id: "streetArtiste", nom: "🎨 Street-artiste", note: "fresques urbaines rendues à la Guilde (photographie un graffiti, repasse-le au doigt)" }
   ];
   var MAX_PAR_ONGLET = 8;
+
+  // v0.2.59 : le Carnet relié cuir de la graineterie élargit le carnet :
+  // douze pages par onglet. Le réglage vient de commissions.js (boot et
+  // achat) ; un carnet sans l'achat reste à huit pages.
+  function reglerPagesMax(n) {
+    if (n === 12) MAX_PAR_ONGLET = 12;
+  }
 
   var etat = { ongletActif: "paysagiste", pages: { botaniste: [], paysagiste: [], streetArtiste: [] } };
   var demandeDechirure = null; // clé "{onglet}|{index}" d'une déchirure à confirmer
@@ -245,6 +256,8 @@
     etatPourSauvegarde: etatPourSauvegarde,
     _test: {
       ONGLETS: ONGLETS,
+      reglerPagesMax: reglerPagesMax, // v0.2.59 : le Carnet relié cuir (harnais)
+      pagesMax: function () { return MAX_PAR_ONGLET; },
       ongletValide: ongletValide,
       cabinetDisponible: cabinetDisponible, // v0.2.54 : le Botaniste attend le livre 2 (harnais)
       ongletsVisibles: ongletsVisibles,

@@ -85,6 +85,14 @@
  * offreStyle) OFFRE l'Atlas du Cabinet, le style du naturaliste :
  * jamais en vente (champ offre de chaque exclusif : la vitrine et
  * les refus d'achat nomment son offreur), il s'applique en arrivant.
+ * v0.2.59 : la graineterie de Timothée Sauvage, grainetier de la
+ * Guilde (second livre seulement). Trois outils de botanique : le
+ * Carnet relié cuir (12 pages par onglet du carnet de croquis), la
+ * Boîte de couleurs fines (cinq encres fines de plus au croquis), le
+ * Sécateur d'argent (primes taillées : +50 % de florins sur les
+ * commissions de botanique). La loupe de campagne reste refusée
+ * (arbitrage de Benjamin). Les effets se posent au boot comme à
+ * l'achat (l'achat vit dans la sauvegarde boutique).
  */
 "use strict";
 
@@ -879,6 +887,7 @@ window.Commissions = (function () {
   var ECHOPPE_TOLERANCE_M = 150; // tolérance de négoce : le GPS sautille
   var presEchoppeAnnonce = false;
   var presOptiqueAnnonce = false;
+  var presGraineterieAnnonce = false; // v0.2.59 : la graineterie, au second livre
   var secteurEchoppeAffiche = null;
 
   function hashEchoppe(i, j, variante, sel) {
@@ -952,6 +961,15 @@ window.Commissions = (function () {
   // jamais salon ni chez Capucine ni chez Barnabé.
   function agaleonProche(lat, lon) {
     return echoppeProche(lat, lon, "agaleon");
+  }
+
+  // v0.2.59 : la graineterie de Timothée Sauvage, grainetier de la
+  // Guilde. Même mécanique de piquet déterministe, sel de hash distinct
+  // pour que le grainetier ne plante jamais son échoppe au même endroit
+  // que Capucine, Barnabé ou Agaléon. Elle ne pousse qu'au second livre :
+  // tant que le Cabinet du naturaliste n'a pas ouvert, rien ne l'affiche.
+  function graineterieProche(lat, lon) {
+    return echoppeProche(lat, lon, "sauvage");
   }
 
   // La trouvaille d'une cellule de la grille, ou null. Déterministe :
@@ -2194,6 +2212,16 @@ window.Commissions = (function () {
         geometry: { type: "Point", coordinates: [agaM.lon, agaM.lat] },
         properties: { role: "agaleon", lettre: "É", titre: "Pupitre d'Agaléon le jeune" }
       });
+      // v0.2.59 : la graineterie de Timothée Sauvage, grainetier de la
+      // Guilde : elle ne pousse qu'au second livre.
+      if (livreOuvert(2)) {
+        var sauM = graineterieProche(pEch[1], pEch[0]);
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [sauM.lon, sauM.lat] },
+          properties: { role: "sauvage", lettre: "G", titre: "Graineterie de Timothée Sauvage" }
+        });
+      }
       var amb = marchandAmbulantProche(pEch[1], pEch[0]);
       if (amb) {
         features.push({
@@ -2253,7 +2281,8 @@ window.Commissions = (function () {
     capucine: "Tiens, un arpenteur ! Ta bourse et moi allons bien nous entendre : entre donc, ça sent la chandelle et l'encre fraîche.",
     barnabe: "Approche de l'œil, arpenteur ! Mes instruments voient plus loin que tes jambes ne marchent : viens choisir ton matériel.",
     ambulant: "Voilà de la poussière qui marche ! Ouvre ma besace : consommables, élément mystère, et je rachète ton sac au passage.",
-    agaleon: "Un cartographe ! Parfait : je collectionne les faits de cartes et les énigmes qui font réfléchir. Lequel des deux te tente ?"
+    agaleon: "Un cartographe ! Parfait : je collectionne les faits de cartes et les énigmes qui font réfléchir. Lequel des deux te tente ?",
+    sauvage: "Des mains de botaniste, arpenteur ! Mes outils font pousser les carnets et les palettes : entre, ça sent la sève et le cuir neuf."
   };
 
   function ouvrirPopPnj(pnj) {
@@ -2430,6 +2459,10 @@ window.Commissions = (function () {
       // v0.2.53 : le pupitre d'Agaléon ouvre son propre carton (trois boutons)
       ouvrirPopAgaleon();
       return true;
+    } else if (role === "sauvage") {
+      // v0.2.59 : la graineterie ne salue qu'au second livre
+      if (!livreOuvert(2)) return false;
+      pnj = { cle: "sauvage", nom: "Timothée Sauvage", emoji: "🌱", role: "Grainetier de la Guilde", bouton: "Entrer dans la graineterie", ouvrir: ouvrirGraineterie };
     } else {
       return false;
     }
@@ -2456,6 +2489,13 @@ window.Commissions = (function () {
     var aga = agaleonProche(lat, lon);
     if (Core.distanceMetres(lat, lon, aga.lat, aga.lon) <= ECHOPPE_TOLERANCE_M) {
       pnjs.push({ cle: "agaleon", salon: true }); // v0.2.53 : carton propre de l'érudit
+    }
+    // v0.2.59 : la graineterie de Timothée Sauvage ne salue qu'au second livre.
+    if (livreOuvert(2)) {
+      var sau = graineterieProche(lat, lon);
+      if (Core.distanceMetres(lat, lon, sau.lat, sau.lon) <= ECHOPPE_TOLERANCE_M) {
+        pnjs.push({ cle: "sauvage", nom: "Timothée Sauvage", emoji: "🌱", role: "Grainetier de la Guilde", bouton: "Entrer dans la graineterie", ouvrir: ouvrirGraineterie });
+      }
     }
     if (!pnjs.length) {
       etat.pnjSalue = {}; // plus personne à portée : les saluts se réarment
@@ -2579,6 +2619,20 @@ window.Commissions = (function () {
         }
       } else {
         presOptiqueAnnonce = false;
+      }
+    }
+    // v0.2.59 : la graineterie de Timothée Sauvage, même annonce à
+    // l'approche, seulement au second livre.
+    if (livreOuvert(2)) {
+      var sauP = graineterieProche(lat, lon);
+      var dSau = Core.distanceMetres(lat, lon, sauP.lat, sauP.lon);
+      if (dSau <= RAYON_ACTIVATION_M) {
+        if (!presGraineterieAnnonce) {
+          presGraineterieAnnonce = true;
+          Core.statut("La graineterie de Timothée Sauvage est là : entre y choisir tes outils de botanique.");
+        }
+      } else {
+        presGraineterieAnnonce = false;
       }
     }
     // PNJ des chemins (v0.2.27) : à portée de voix, le premier marchand
@@ -2784,9 +2838,15 @@ window.Commissions = (function () {
       xpGagne = c.xp * 2;
       etat.bonusXp = 0;
     }
+    // v0.2.59 : le Sécateur d'argent de la graineterie taille la prime
+    // des commissions de botanique : la Guilde verse 50 % de florins de
+    // plus à qui le porte (herbier et croquis botanique).
+    var flGagne = c.florins;
+    var secateur = possedeArticle("secateur") && (c.type === "herbier" || c.type === "croquisBotanique");
+    if (secateur) flGagne += Math.round(c.florins * 0.5);
     Core.ajouterXp(xpGagne);
-    Core.ajouterFlorins(c.florins);
-    consigner(c.titre, xpGagne, c.florins);
+    Core.ajouterFlorins(flGagne);
+    consigner(c.titre, xpGagne, flGagne);
     var objet = OBJETS_COMMISSION[c.type];
     var tropheEnAttente = false;
     if (objet) {
@@ -2799,19 +2859,21 @@ window.Commissions = (function () {
         etat.tropheesEnAttente.push({ nom: objet.nom, emoji: objet.emoji, valeur: objet.valeur, quand: Date.now() });
       }
     }
-    Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + xpGagne + " XP, +" + c.florins + " fl." +
+    Core.statut("Commission rendue" + (score !== undefined && score !== 100 ? " (" + score + " %)" : "") + " : " + choisir(pnj.felicitations) + " +" + xpGagne + " XP, +" + flGagne + " fl." +
       (galette ? " · la galette a doublé les XP" : "") +
+      (secateur ? " · le sécateur d'argent a taillé la prime : +" + Math.round(c.florins * 0.5) + " fl" : "") +
       (objet ? (tropheEnAttente ? " · ton sac déborde : " + objet.nom + " " + objet.emoji + " attendra une place libre chez " + pnj.nom + "." : " · " + objet.nom + " " + objet.emoji + " glissé dans ton sac !") : ""));
     // Le verdict en carton parchemin (v0.2.20) : réussite et son détail,
     // pourcentage du rendu compris quand le mini-jeu en mesure un
     if (Core && typeof Core.celebrer === "function") {
       var detail;
       if ((c.type === "croquis" || c.type === "graffiti") && score !== undefined) {
-        detail = "Rendu à " + score + " % (seuil : " + c.params.seuil + " %). +" + xpGagne + " XP, +" + c.florins + " fl.";
+        detail = "Rendu à " + score + " % (seuil : " + c.params.seuil + " %). +" + xpGagne + " XP, +" + flGagne + " fl.";
       } else {
-        detail = "+" + xpGagne + " XP, +" + c.florins + " fl.";
+        detail = "+" + xpGagne + " XP, +" + flGagne + " fl.";
       }
       if (galette) detail += " 🥖 La galette a doublé les XP !";
+      if (secateur) detail += " 🌿 Le sécateur d'argent a taillé la prime !";
       if (objet && !tropheEnAttente) detail += " " + objet.emoji + " " + objet.nom + " glissé dans ton sac !";
       Core.celebrer("Mission réussie !", detail);
     }
@@ -3831,6 +3893,107 @@ window.Commissions = (function () {
     majOptique();
     majBoussoles();
     Core.statut("Boussole en usage : " + BOUSSOLES_OPTIQUE[idBoussole].nom + ".");
+  }
+
+  // ------------------------------------------------------------------
+  // v0.2.59 : la graineterie de Timothée Sauvage, grainetier de la
+  // Guilde. Trois outils de botanique, la loupe de campagne refusée
+  // (arbitrage de Benjamin) : la Guilde prête ses lettres de créance,
+  // le grainetier vend ce qui se porte. L'achat vit dans la boutique de
+  // la sauvegarde (etat.boutique.achats), les effets se posent au boot
+  // comme à l'achat. L'échoppe ne pousse qu'au second livre.
+  // ------------------------------------------------------------------
+  var GRAINETERIE_ARTICLES = [
+    { id: "carnet-cuir", nom: "Carnet relié cuir", prix: 70, effet: "le carnet de croquis gagne douze pages par onglet au lieu de huit" },
+    { id: "couleurs-fines", nom: "Boîte de couleurs fines", prix: 90, effet: "cinq encres fines de plus au croquis : carmin, outremer, vert de sève, brun de noix, gris de futaie" },
+    { id: "secateur", nom: "Sécateur d'argent", prix: 120, effet: "primes taillées : la Guilde verse 50 % de florins de plus sur les commissions de botanique (herbier, croquis botanique)" }
+  ];
+
+  function acheterBotanique(idArticle) {
+    // Le négoce se tient dans la graineterie : hors de portée de voix, pas de vente
+    var pA = Core.position();
+    if (pA) {
+      var sauA = graineterieProche(pA[1], pA[0]);
+      var dA = Core.distanceMetres(pA[1], pA[0], sauA.lat, sauA.lon);
+      if (dA > ECHOPPE_TOLERANCE_M) {
+        Core.statut("Timothée Sauvage n'est pas à portée de voix : entre dans sa graineterie pour négocer.");
+        return false;
+      }
+    }
+    var article = null;
+    for (var g = 0; g < GRAINETERIE_ARTICLES.length; g++) {
+      if (GRAINETERIE_ARTICLES[g].id === idArticle) { article = GRAINETERIE_ARTICLES[g]; break; }
+    }
+    if (!article) return false;
+    if (!livreOuvert(2)) {
+      Core.statut("Timothée Sauvage n'ouvre sa graineterie qu'au second livre de la Guilde.");
+      return false;
+    }
+    if (possedeArticle(idArticle)) return false; // déjà possédé : la vitrine ne montre plus le bouton
+    if (Core.data.florins < article.prix) {
+      Core.statut("Timothée Sauvage sourit : « " + article.nom + " coûte " + article.prix + " fl, arpenteur. Les graines, elles, sont gratuites. »");
+      return false;
+    }
+    Core.ajouterFlorins(-article.prix);
+    etat.boutique.achats.push(idArticle);
+    appliquerEffetBotanique(idArticle);
+    Core.sauver();
+    if ($("volet-graineterie") && !$("volet-graineterie").classList.contains("cache")) majGraineterie();
+    Core.statut("Timothée Sauvage : « " + article.nom + ", emballé dans du jute ! Fais-en pousser bon usage. » −" + article.prix + " fl.");
+    return true;
+  }
+
+  // Les effets des outils de botanique se posent au boot aussi bien qu'à
+  // l'achat : le carnet relié cuir élargit ses pages, la boîte de
+  // couleurs fines étend la palette du croquis. Le sécateur, lui, se
+  // lit à la volée dans terminerCommission. Chaque réglage est gardé :
+  // un module absent ou antérieur ne fait jamais planter le négoce.
+  function appliquerEffetBotanique(idArticle) {
+    if (idArticle === "carnet-cuir" && CARN && typeof CARN.reglerPagesMax === "function") CARN.reglerPagesMax(12);
+    if (idArticle === "couleurs-fines" && MJ && typeof MJ.reglerEncresFines === "function") MJ.reglerEncresFines(true);
+  }
+
+  function majGraineterie() {
+    var corps = $("corps-graineterie");
+    if (!corps) return;
+    corps.textContent = "";
+    var intro = document.createElement("div");
+    intro.className = "journal-info";
+    intro.innerHTML = "<strong>Timothée Sauvage</strong> · outils de botanique · <strong>" + Core.data.florins + " fl</strong> en bourse. « Mes outils ne nomment pas les plantes, arpenteur : ils font mieux presser, mieux dessiner, mieux payer. »";
+    corps.appendChild(intro);
+    for (var g = 0; g < GRAINETERIE_ARTICLES.length; g++) {
+      (function (article) {
+        var possede = possedeArticle(article.id);
+        var texte = article.nom + (possede ? " · à toi" : " · " + article.prix + " fl") + " — " + article.effet;
+        var boutons = [];
+        if (!possede) {
+          boutons.push(boutonBoutique("Acheter (" + article.prix + " fl)", function () { acheterBotanique(article.id); }));
+        } else {
+          var pris = document.createElement("span");
+          pris.className = "sac-valeur";
+          pris.textContent = "possédé";
+          boutons.push(pris);
+        }
+        corps.appendChild(ligneBoutique(texte, boutons));
+      })(GRAINETERIE_ARTICLES[g]);
+    }
+    corps.appendChild(texteBloc("La graineterie ne pousse qu'au second livre de la Guilde : ses outils servent le Cabinet du naturaliste. La loupe de campagne, elle, ne se vendra jamais : la Guilde prête ses lettres de créance."));
+  }
+
+  function ouvrirGraineterie() {
+    var p = Core.position();
+    if (!p) {
+      Core.statut("Position inconnue : active la localisation pour trouver la graineterie.");
+      return;
+    }
+    var sau = graineterieProche(p[1], p[0]);
+    var d = Core.distanceMetres(p[1], p[0], sau.lat, sau.lon);
+    if (d > RAYON_ACTIVATION_M) {
+      Core.statut("La graineterie de Timothée Sauvage est à " + versChaine(d) + " : approche-toi pour y négoce.");
+      return;
+    }
+    majGraineterie();
+    afficherVolet("volet-graineterie");
   }
 
   // v0.2.48 : le menu ◆ Boussoles, sans retourner à l'optique. La Guilde
@@ -4978,6 +5141,7 @@ window.Commissions = (function () {
     if (role === "capucine") return { titre: "Échoppe de Capucine Rey", texte: "fournitures de cartographie : entre quand tu es à portée" };
     if (role === "barnabe") return { titre: "Optique de Barnabé Rouquin", texte: "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée" };
     if (role === "agaleon") return { titre: "Pupitre d'Agaléon le jeune", texte: "l'érudit des cartes tient salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton" };
+    if (role === "sauvage") return { titre: "Graineterie de Timothée Sauvage", texte: "outils de botanique du second livre : carnet relié cuir, couleurs fines, sécateur d'argent : entre quand tu es à portée" };
     if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : un clic sur son marqueur $ ouvre sa besace (vente, consommables, mystère)" };
     // v0.2.49 : une station de la carte de la végétation.
     if (role === "plante") return { titre: p.titre || "Station botanique", texte: "plante référencée par le Cabinet du naturaliste : elle pousse là, la Guilde l'a portée sur la carte de la végétation" };
@@ -5596,6 +5760,10 @@ window.Commissions = (function () {
       fermers[i].addEventListener("click", fermerVolets);
     }
 
+    // v0.2.59 : les outils de botanique déjà possédés reprennent leurs
+    // effets au lancement (carnet 12 pages, encres fines du croquis).
+    if (possedeArticle("carnet-cuir")) appliquerEffetBotanique("carnet-cuir");
+    if (possedeArticle("couleurs-fines")) appliquerEffetBotanique("couleurs-fines");
     majMarqueurs();
     appliquerBoutiqueCarte(); // le style acheté reprend ses droits dès le lancement
     appliquerBoussoleCarte(); // la boussole choisie reprend sa rose
@@ -5657,6 +5825,11 @@ window.Commissions = (function () {
       raconteFaitAgaleon: raconteFaitAgaleon,
       proposerQuetesAgaleon: proposerQuetesAgaleon,
       agaleonProche: agaleonProche,
+      graineterieProche: graineterieProche, // v0.2.59 : la graineterie du second livre (harnais)
+      articlesGraineterie: function () { return GRAINETERIE_ARTICLES; },
+      acheterBotanique: acheterBotanique,
+      appliquerEffetBotanique: appliquerEffetBotanique,
+      majGraineterie: majGraineterie,
       nbSavoirActives: nbSavoirActives,
       nbGraffitiActives: nbGraffitiActives,
       repliquesPnj: function () { return REPLIQUES_PNJ; },

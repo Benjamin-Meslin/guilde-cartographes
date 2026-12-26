@@ -14,11 +14,33 @@
  * v0.2.52 : le croquis botanique. Le même moteur décalque la photo
  * d'une plante pour Hortense la Botaniste en chef : la planche dessinée
  * rejoint l'onglet 🌱 Botaniste du carnet (commission du livre 2).
+ * v0.2.59 : la Boîte de couleurs fines de la graineterie de Timothée
+ * Sauvage étend la palette : cinq encres fines s'ajoutent aux cinq de
+ * base quand le grainetier les a vendues (reglerEncresFines, appelé au
+ * boot et à l'achat par commissions.js ; la fidélité se mesure
+ * toujours en luminance, l'encre fine compte).
  */
 "use strict";
 
 window.MiniJeux = (function () {
   var ENC = { papier: "#F3EAD8", encre: "#2E2618", accent: "#A03027" };
+
+  // v0.2.59 : la Boîte de couleurs fines de la graineterie de Timothée
+  // Sauvage (second livre). Cinq encres fines s'ajoutent aux cinq de base
+  // quand le grainetier les a vendues ; commissions.js règle la bascule
+  // au boot comme à l'achat (reglerEncresFines). La fidélité se mesure
+  // toujours en luminance : l'encre fine compte comme les autres.
+  var encresFinesPossedees = false;
+  var ENCRES_FINES = [
+    { nom: "🌹 Carmin de cochenille", couleur: "#9E3A50" },
+    { nom: "🌊 Outremer", couleur: "#2E4E8E" },
+    { nom: "🌿 Vert de sève", couleur: "#3E6E4E" },
+    { nom: "🌰 Brun de noix", couleur: "#6E4E2E" },
+    { nom: "🪶 Gris de futaie", couleur: "#8A8A80" }
+  ];
+  function reglerEncresFines(possede) {
+    encresFinesPossedees = !!possede;
+  }
 
   function sousTitre(conteneur, texte) {
     var p = document.createElement("p");
@@ -643,6 +665,8 @@ window.MiniJeux = (function () {
     // noire fait la fidélité, les quatre autres habillent le dessin. La
     // Boîte de couleurs fines du vendeur de botanique étendra la palette
     // quand le livre 2 ouvrira sa boutique.
+    // v0.2.59 : c'est fait : la Boîte de couleurs fines de la graineterie
+    // ajoute cinq encres fines à qui les possède (reglerEncresFines).
     var ENCRES_CROQUIS = [
       { nom: "🖤 Encre noire", couleur: "#1A1408" },
       { nom: "🩸 Sanguine", couleur: "#8B3A2E" },
@@ -650,6 +674,7 @@ window.MiniJeux = (function () {
       { nom: "🍃 Vert feuille", couleur: "#3E5A2E" },
       { nom: "🌾 Ocre", couleur: "#9A6A2E" }
     ];
+    if (encresFinesPossedees) ENCRES_CROQUIS = ENCRES_CROQUIS.concat(ENCRES_FINES);
     var encreChoisie = ENCRES_CROQUIS[0].couleur;
     var barreEncres = document.createElement("div");
     barreEncres.className = "mini-jeu-actions";
@@ -812,6 +837,7 @@ window.MiniJeux = (function () {
     croquis: croquis,
     graffiti: graffiti,
     croquisBotanique: croquisBotanique,
+    reglerEncresFines: reglerEncresFines, // v0.2.59 : la Boîte de couleurs fines (harnais)
     normaliser: normaliser,
     _genererSudoku: genererSudoku,
     _compterSolutions: compterSolutions,
