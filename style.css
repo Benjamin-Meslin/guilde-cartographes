@@ -115,7 +115,7 @@ html, body {
   font-size: 13px;
   padding: 8px 12px;
   background: var(--papier);
-  background: color-mix(in srgb, var(--papier) 90%, transparent); /* v0.2.54 : boutons qui voient le terrain */
+  background: color-mix(in srgb, var(--papier) 80%, transparent); /* v0.2.68 : boutons qui voient le terrain, transparence portée à 20 % (10 % depuis la v0.2.54) */
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
   color: var(--encre);
@@ -1337,6 +1337,17 @@ html, body {
   border: 1px solid rgba(46, 38, 24, 0.45);
   border-radius: 5px;
 }
+.comptes-champ textarea,
+.comptes-champ select { /* v0.2.67 : la volière écrit des messages et choisit des destinataires */
+  padding: 7px 9px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #2E2618;
+  background: #FBF6E9;
+  border: 1px solid rgba(46, 38, 24, 0.45);
+  border-radius: 5px;
+  resize: vertical;
+}
 .comptes-champ input:focus {
   outline: none;
   border-color: #A03027;
@@ -1477,4 +1488,51 @@ html, body {
 .amis-lien .comptes-action {
   padding: 4px 10px;
   font-size: 12px;
+}
+
+/* ---------- Volière de la Guilde (v0.2.67, voliere.js) ---------- */
+/* Les cages de la volière : deux onglets (amis, alliance), des pigeons
+   en lignes parchemin, le colis à prendre d'un clic. L'atelier des
+   Comptes fournit cartes, champs et actions. */
+.voliere-onglets {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.voliere-onglet {
+  padding: 6px 14px;
+  font-family: "Cinzel", serif;
+  font-size: 13px;
+  color: #2E2618;
+  background: rgba(243, 234, 216, 0.7);
+  border: 2px solid rgba(46, 38, 24, 0.55);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.voliere-onglet-actif {
+  color: #F3EAD8;
+  background: #2E2618;
+}
+.voliere-pigeon {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(46, 38, 24, 0.3);
+  border-radius: 6px;
+  background: rgba(251, 246, 233, 0.6);
+}
+.voliere-pigeon p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(46, 38, 24, 0.9);
+}
+.voliere-arrive {
+  border-color: rgba(160, 48, 39, 0.5); /* arrivé : liseré rouge braise */
+}
+.voliere-entete strong {
+  font-family: "Cinzel", serif;
+  font-size: 13px;
+  letter-spacing: 0.04em;
 }
