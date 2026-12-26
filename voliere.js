@@ -1,0 +1,642 @@
+/* Volière de la Guilde : les pigeons voyageurs (v0.2.67), brique n° 4
+   du mode en ligne. Deux volières, comme arbitré avec Benjamin : la
+   volière des AMIS (pigeons entre arpenteurs liés, 10 florins le
+   message, pris sur la bourse locale) et la volière de l'ALLIANCE
+   (les pigeons y voleront GRATUITS entre membres d'une même alliance,
+   mais l'alliance est encore celle d'exemple : l'onglet explique et
+   promet, en attendant les vraies données).
+   Le pigeon porte un message (500 caractères au plus) et un colis
+   FACULTATIF : des florins ou un objet du sac, jamais les deux. Son
+   temps de vol, 1 à 5 jours, se juge entre les DEUX DERNIÈRES ADRESSES
+   DÉCLARÉES (v0.2.78, arbitré par Benjamin le 2026-12-27 : le temps de
+   trajet à vol d'oiseau se calcule « par rapport à la dernière adresse
+   enregistrée ») : le pigeon part du perchoir de l'expéditeur et vole
+   vers celui du destinataire, la position vivante ne quitte plus
+   l'appareil (exception unique et assumée au principe « aucune position
+   en base », arbitrée par Benjamin le 2026-12-26, jamais le trajet,
+   jamais l'historique, jamais de lecture publique). Sans perchoir
+   connu d'un côté ou de l'autre, trois jours de vol au jugé.
+   Module autonome comme les Comptes et les Amis : même projet Supabase,
+   même clé publique gravée, bibliothèque chargée à la demande, tout
+   l'arbitrage tranché côté serveur par les RPC du schéma
+   (poser_perchoir, envoyer_pigeon, mes_pigeons, lire_pigeon). Le sac
+   et la bourse restent locaux : le pigeon n'emporte que le colis
+   déclaré, la Guilde ne tient pas les comptes des bourses. */
+(function () {
+  "use strict";
+
+  function $(id) { return document.getElementById(id); }
+
+  // ---------- Réglages du projet (mêmes que comptes.js et amis.js) ----------
+
+  var SUPABASE_URL = "https://kmhjsptstqzoqkujmptg.supabase.co";
+  // Clé publique « anon » du projet, gravée dans l'app (v0.2.65) :
+  // publique par design, ce sont les règles RLS du schéma qui protègent
+  // la base. Le repli de scellement reste, si le projet migre un jour.
+  var CLE_ANON = "sb_publishable_I1Puj8Jr2DkZWzvSWcr-Kg_yUVqMTYf";
+  var CLE_STOCKEE = "guilde-cle-supabase";
+  var CDN_SUPABASE = "https://unpkg.com/@supabase/supabase-js@2";
+
+  var PRIX_PIGEON = 10;   // florins, sur la bourse locale (gratuit entre membres d'une alliance, à venir)
+  var TAILLE_MESSAGE = 500;
+  var JOURS_SANS_PERCHOIR = 3; // miroir du schéma : trois jours au jugé
+
+  var etat = { client: null, session: null, amis: null, pigeons: null, onglet: "amis" };
+
+  // ---------- Clé ----------
+
+  function cle() {
+    if (CLE_ANON) return CLE_ANON;
+    try {
+      return localStorage.getItem(CLE_STOCKEE) || "";
+    } catch (e) { return ""; }
+  }
+
+  function configurer(c) {
+    var valeur = String(c || "").trim();
+    if (!valeur) return false;
+    try { localStorage.setItem(CLE_STOCKEE, valeur); } catch (e) { /* appareil privé */ }
+    etat.client = null;
+    return true;
+  }
+
+  // ---------- La bibliothèque supabase-js, chargée à la demande ----------
+
+  function chargerBibliotheque() {
+    if (window.supabase && typeof window.supabase.createClient === "function") {
+      return Promise.resolve(window.supabase);
+    }
+    return new Promise(function (resoudre, rejeter) {
+      var s = document.createElement("script");
+      s.src = CDN_SUPABASE;
+      s.onload = function () { resoudre(window.supabase); };
+      s.onerror = function () { rejeter(new Error("bibliotheque")); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function clientSupabase() {
+    if (etat.client) return Promise.resolve(etat.client);
+    var laCle = cle();
+    if (!laCle) return Promise.reject(new Error("cle"));
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return Promise.reject(new Error("hors_ligne"));
+    }
+    return chargerBibliotheque().then(function (sup) {
+      etat.client = sup.createClient(SUPABASE_URL, laCle);
+      return etat.client;
+    });
+  }
+
+  // ---------- Le jeu, côté Guilde : bourse, sac, position ----------
+
+  function bourse() {
+    try {
+      if (window.Core && window.Core.data && typeof window.Core.data.florins === "number") {
+        return window.Core.data.florins;
+      }
+    } catch (e) { /* sans Core, pas de bourse locale à débiter */ }
+    return null;
+  }
+
+  function debiter(n) {
+    try {
+      if (window.Core && typeof window.Core.ajouterFlorins === "function") {
+        window.Core.ajouterFlorins(-n);
+        return true;
+      }
+    } catch (e) { /* sans Core, le vol se paie d'un remerciement */ }
+    return false;
+  }
+
+  function positionLocale() {
+    try {
+      if (window.Core && typeof window.Core.position === "function") {
+        var p = window.Core.position();
+        if (p && typeof p[0] === "number" && typeof p[1] === "number") {
+          return { lon: p[0], lat: p[1] }; // le jeu parle GeoJSON : [lon, lat]
+        }
+      }
+    } catch (e) { /* sans position, le pigeon vole au jugé */ }
+    return null;
+  }
+
+  function typesDuSac() {
+    try {
+      if (window.Commissions && typeof window.Commissions.sacPourVoliere === "function") {
+        return window.Commissions.sacPourVoliere();
+      }
+    } catch (e) { /* sans sac, pas de colis d'objet */ }
+    return [];
+  }
+
+  // ---------- Petits outils de parchemin (atelier des Comptes) ----------
+
+  function paragraphe(texte) {
+    var p = document.createElement("p");
+    p.textContent = texte;
+    return p;
+  }
+
+  function carte() {
+    var c = document.createElement("div");
+    c.className = "comptes-carte";
+    return c;
+  }
+
+  function titre(texte) {
+    var h = document.createElement("h3");
+    h.textContent = texte;
+    return h;
+  }
+
+  function champTexte(id, libelle) {
+    var bloc = document.createElement("label");
+    bloc.className = "comptes-champ";
+    bloc.setAttribute("for", id);
+    bloc.textContent = libelle;
+    var input = document.createElement("input");
+    input.id = id;
+    input.type = "text";
+    input.setAttribute("autocomplete", "off");
+    bloc.appendChild(input);
+    return bloc;
+  }
+
+  function champMessage(id, libelle) {
+    var bloc = document.createElement("label");
+    bloc.className = "comptes-champ";
+    bloc.setAttribute("for", id);
+    bloc.textContent = libelle;
+    var zone = document.createElement("textarea");
+    zone.id = id;
+    zone.rows = 3;
+    zone.setAttribute("maxlength", String(TAILLE_MESSAGE));
+    bloc.appendChild(zone);
+    return bloc;
+  }
+
+  function champChoix(id, libelle, options) {
+    var bloc = document.createElement("label");
+    bloc.className = "comptes-champ";
+    bloc.setAttribute("for", id);
+    bloc.textContent = libelle;
+    var choix = document.createElement("select");
+    choix.id = id;
+    for (var i = 0; i < options.length; i++) {
+      var opt = document.createElement("option");
+      opt.value = options[i].valeur;
+      opt.textContent = options[i].libelle;
+      choix.appendChild(opt);
+    }
+    bloc.appendChild(choix);
+    return bloc;
+  }
+
+  function bouton(texte, action) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "comptes-action";
+    b.textContent = texte;
+    b.addEventListener("click", action);
+    return b;
+  }
+
+  function message(texte) {
+    if ($("voliere-message")) $("voliere-message").textContent = texte;
+  }
+
+  function vider(corps) { corps.textContent = ""; }
+
+  function valeur(id) {
+    var el = $(id);
+    return el ? String(el.value || "") : "";
+  }
+
+  function erreurTexte(e) {
+    if (!e) return "La Guilde rencontre un obstacle inconnu.";
+    if (e.message === "cle") return "La clé publique du projet manque : scelle-la d'abord.";
+    if (e.message === "hors_ligne") return "Hors ligne : la volière attend le retour du réseau.";
+    if (e.message === "bibliotheque") return "La bibliothèque Supabase n'a pu être chargée : le réseau se dérobe.";
+    return "La Guilde rencontre un obstacle : " + String(e && e.message ? e.message : e);
+  }
+
+  function joursRestants(arrivee) {
+    var t = new Date(arrivee).getTime();
+    if (isNaN(t)) return 0;
+    return Math.max(0, Math.ceil((t - Date.now()) / 86400000));
+  }
+
+  function arrive(t) {
+    var temps = new Date(t).getTime();
+    return !isNaN(temps) && temps <= Date.now();
+  }
+
+  // ---------- Les visages du volet ----------
+
+  function rendreHorsLigne(corps) {
+    var c = carte();
+    c.appendChild(titre("Hors ligne"));
+    c.appendChild(paragraphe("La volière attend le retour du réseau : les pigeons dorment sur leur perchoir. L'exploration, elle, continue sans rien perdre."));
+    corps.appendChild(c);
+  }
+
+  function rendreCle(corps) {
+    var c = carte();
+    c.appendChild(titre("Sceller la clé publique"));
+    c.appendChild(paragraphe("Ouvre le projet Supabase de la Guilde, Settings puis API : copie la clé « anon public ». C'est une clé publique par design (ce sont les règles RLS du schéma supabase-schema.sql qui protègent la base), elle peut vivre sur ton appareil."));
+    var bloc = champTexte("voliere-cle", "Clé publique (anon)");
+    c.appendChild(bloc);
+    c.appendChild(bouton("Sceller cette clé", function () {
+      var v = valeur("voliere-cle");
+      if (!v) { message("Colle d'abord la clé publique, arpenteur."); return; }
+      configurer(v);
+      rafraichir().then(function () {
+        message("Clé scellée sur ton appareil.");
+        return null;
+      });
+    }));
+    corps.appendChild(c);
+  }
+
+  function rendreSansSession(corps) {
+    var c = carte();
+    c.appendChild(titre("Prends rang dans la Guilde"));
+    c.appendChild(paragraphe("Les pigeons ne volent qu'entre arpenteurs inscrits : ouvre un compte d'arpeteur (ou reprends ta session), puis reviens à la volière."));
+    c.appendChild(bouton("Ouvrir les comptes", function () {
+      if (window.COMPTES && typeof window.COMPTES.ouvrir === "function") {
+        window.COMPTES.ouvrir();
+      }
+    }));
+    corps.appendChild(c);
+  }
+
+  // ---------- L'onglet des amis : lâcher, recevoir, suivre ----------
+
+  function rendreOngletAmis(corps) {
+    var amis = (etat.amis || []).filter(function (l) { return l.statut === "accepte"; });
+
+    // Lâcher un pigeon.
+    var c1 = carte();
+    c1.appendChild(titre("Lâcher un pigeon"));
+    if (amis.length === 0) {
+      c1.appendChild(paragraphe("Ton carnet d'amis est vide : lie-toi d'amitié par code (volet 🤝 Amis) pour échanger des pigeons."));
+    } else {
+      var options = amis.map(function (l) {
+        return { valeur: l.id, libelle: l.pseudo + " (" + l.code_arpenteur + ")" };
+      });
+      c1.appendChild(champChoix("voliere-ami", "Destinataire", options));
+      c1.appendChild(champMessage("voliere-texte", "Message (500 caractères au plus)"));
+      c1.appendChild(champTexte("voliere-florins", "Joindre des florins (facultatif)"));
+      var types = typesDuSac();
+      var optionsObjet = [{ valeur: "", libelle: "aucun objet" }].concat(
+        types.map(function (t) {
+          return { valeur: t.nom, libelle: t.nom + " " + t.emoji + " (" + t.valeur + " fl)" };
+        })
+      );
+      c1.appendChild(champChoix("voliere-objet", "Joindre un objet du sac (facultatif)", optionsObjet));
+      c1.appendChild(paragraphe("Le pigeon coûte " + PRIX_PIGEON + " fl, pris sur ta bourse locale" +
+        (bourse() === null ? "" : " (tu portes " + bourse() + " fl)") +
+        ". Il volera GRATUIT entre membres d'une même alliance, quand l'alliance aura ses vrais membres."));
+      c1.appendChild(bouton("Lâcher le pigeon", function () { envoyer(); }));
+    }
+    corps.appendChild(c1);
+
+    // Les pigeons reçus : arrivés se lisent, en vol se devinent.
+    var c2 = carte();
+    c2.appendChild(titre("Pigeons reçus"));
+    var recus = (etat.pigeons || []).filter(function (p) { return p.sens === "recu"; });
+    if (recus.length === 0) {
+      c2.appendChild(paragraphe("Aucun pigeon au perchoir pour l'heure."));
+    } else {
+      for (var i = 0; i < recus.length; i++) {
+        c2.appendChild(peindrePigeon(recus[i], true));
+      }
+    }
+    corps.appendChild(c2);
+
+    // Les pigeons envoyés : on suit leur vol.
+    var c3 = carte();
+    c3.appendChild(titre("Pigeons envoyés"));
+    var envoyes = (etat.pigeons || []).filter(function (p) { return p.sens === "envoye"; });
+    if (envoyes.length === 0) {
+      c3.appendChild(paragraphe("Aucun pigeon en vol de ton côté."));
+    } else {
+      for (var j = 0; j < envoyes.length; j++) {
+        c3.appendChild(peindrePigeon(envoyes[j], false));
+      }
+    }
+    corps.appendChild(c3);
+  }
+
+  function peindrePigeon(p, recu) {
+    var ligne = document.createElement("div");
+    ligne.className = "voliere-pigeon";
+    var entete = document.createElement("div");
+    entete.className = "voliere-entete";
+    var qui = document.createElement("strong");
+    qui.textContent = (recu ? "de " : "vers ") + p.pseudo + " (" + p.code_arpenteur + ")";
+    entete.appendChild(qui);
+    ligne.appendChild(entete);
+
+    if (!arrive(p.arrive_le)) {
+      var vol = document.createElement("p");
+      var jours = joursRestants(p.arrive_le);
+      vol.textContent = "en vol : arrive dans " + (jours > 0 ? jours : 1) + " jour" + ((jours > 1 || jours === 0) ? "s" : "");
+      ligne.appendChild(vol);
+      return ligne; // le sceau reste fermé : ni message, ni colis
+    }
+
+    ligne.classList.add("voliere-arrive");
+    var texte = document.createElement("p");
+    texte.textContent = "\"" + p.texte + "\"";
+    ligne.appendChild(texte);
+
+    var colis = p.colis;
+    if (colis && colis.type === "florins") {
+      ligne.appendChild(paragraphe("colis : " + colis.montant + " fl" + (p.lu ? " (pris)" : "")));
+    } else if (colis && colis.type === "objet") {
+      ligne.appendChild(paragraphe("colis : " + colis.nom + " " + (colis.emoji || "") + (p.lu ? " (pris)" : "")));
+    }
+    if (recu && colis && !p.lu) {
+      ligne.appendChild(bouton("Prendre le colis", function () { prendreColis(p); }));
+    }
+    return ligne;
+  }
+
+  // ---------- L'onglet de l'alliance : la promesse gratuite ----------
+
+  function rendreOngletAlliance(corps) {
+    var c = carte();
+    c.appendChild(titre("La volière de l'alliance"));
+    c.appendChild(paragraphe("Les pigeons voleront GRATUITS entre membres d'une même alliance, c'est la règle convenue : aucun péage, jamais."));
+    c.appendChild(paragraphe("Mais l'alliance est encore celle d'exemple (l'arbre 🛡 montre des membres de bois). Quand les vraies données la peupleront, ses membres peupleront cette volière : même mécanique que la volière des amis, sans les " + PRIX_PIGEON + " fl."));
+    corps.appendChild(c);
+  }
+
+  // ---------- Le rendu du volet ----------
+  // dessiner : peint le volet depuis l'état courant, sans réseau.
+  // rafraichir : pose le perchoir, va chercher amis et pigeons, puis dessine.
+
+  function dessiner() {
+    var corps = $("corps-voliere");
+    if (!corps) return;
+    vider(corps);
+    message("");
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      rendreHorsLigne(corps);
+      return;
+    }
+    if (!cle()) { rendreCle(corps); return; }
+    if (!etat.session) { rendreSansSession(corps); return; }
+
+    // Les deux volières, en onglets.
+    var barre = document.createElement("div");
+    barre.className = "voliere-onglets";
+    barre.appendChild(onglet("Volière des amis", "amis"));
+    barre.appendChild(onglet("Volière de l'alliance", "alliance"));
+    corps.appendChild(barre);
+
+    if (etat.onglet === "alliance") rendreOngletAlliance(corps);
+    else rendreOngletAmis(corps);
+  }
+
+  function onglet(libelle, nom) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "voliere-onglet" + (etat.onglet === nom ? " voliere-onglet-actif" : "");
+    b.textContent = libelle;
+    b.addEventListener("click", function () {
+      etat.onglet = nom;
+      dessiner();
+    });
+    return b;
+  }
+
+  function chargerDonnees(c) {
+    return c.rpc("mes_amis").then(function (rep) {
+      if (rep && rep.error) throw rep.error;
+      etat.amis = (rep && rep.data) || [];
+      return c.rpc("mes_pigeons");
+    }).then(function (rep) {
+      if (rep && rep.error) throw rep.error;
+      etat.pigeons = (rep && rep.data) || [];
+      return null;
+    });
+  }
+
+  function rafraichir() {
+    var corps = $("corps-voliere");
+    if (!corps) return Promise.resolve(null);
+    vider(corps);
+    message("");
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      rendreHorsLigne(corps);
+      return Promise.resolve(null);
+    }
+    if (!cle()) { rendreCle(corps); return Promise.resolve(null); }
+    corps.appendChild(paragraphe("La volière ouvre ses cages..."));
+    // La chaîne est RENDUE : les messages de l'appelant (pigeon lâché,
+    // colis pris, clé scellée) se posent APRÈS le rechargement.
+    return clientSupabase().then(function (c) {
+      return c.auth.getSession().then(function (rep) {
+        etat.session = rep && rep.data && rep.data.session ? rep.data.session : null;
+        if (!etat.session) {
+          etat.amis = null;
+          etat.pigeons = null;
+          dessiner();
+          return null;
+        }
+        // Poser son perchoir : l'adresse du dernier séjour, pour que les
+        // pigeons des amis sachent où voler (exception arbitrée, voir
+        // l'en-tête : jamais le trajet, jamais l'historique).
+        var pose = Promise.resolve(null);
+        var pos = positionLocale();
+        if (pos) {
+          pose = c.rpc("poser_perchoir", { latitude: pos.lat, longitude: pos.lon })
+            .then(function () { return null; })
+            .catch(function () { return null; }); // le perchoir reste le dernier connu
+        }
+        return pose.then(function () {
+          return chargerDonnees(c).then(function () {
+            dessiner();
+            return null;
+          });
+        });
+      });
+    }).catch(function (e) {
+      vider(corps);
+      corps.appendChild(paragraphe(erreurTexte(e)));
+      return null;
+    });
+  }
+
+  // ---------- Lâcher un pigeon ----------
+
+  function envoyer() {
+    var idAmi = valeur("voliere-ami");
+    var texte = valeur("voliere-texte").trim();
+    var montant = parseInt(valeur("voliere-florins"), 10) || 0;
+    var nomObjet = valeur("voliere-objet");
+
+    if (!idAmi) { message("Choisis d'abord un destinataire."); return; }
+    if (!texte) { message("Un pigeon sans message ne sait pas où se poser : écris-lui quelques mots."); return; }
+    if (texte.length > TAILLE_MESSAGE) { message("Le message se borne à " + TAILLE_MESSAGE + " caractères."); return; }
+    if (montant < 0) { message("Le colis de florins ne se remplit pas de dettes."); return; }
+    if (montant > 0 && nomObjet) { message("Un seul colis par pigeon : des florins OU un objet, pas les deux."); return; }
+
+    var laBourse = bourse();
+    if (laBourse !== null && laBourse < PRIX_PIGEON + montant) {
+      message("Ta bourse est trop légère : le pigeon coûte " + PRIX_PIGEON + " fl" + (montant > 0 ? ", plus les " + montant + " fl du colis" : "") + ".");
+      return;
+    }
+
+    var colis = null;
+    var objetPris = null;
+    if (montant > 0) {
+      colis = { type: "florins", montant: montant };
+    } else if (nomObjet) {
+      if (!window.Commissions || typeof window.Commissions.prendrePourVoliere !== "function") {
+        message("Le sac ne répond pas : impossible de joindre l'objet.");
+        return;
+      }
+      objetPris = window.Commissions.prendrePourVoliere(nomObjet);
+      if (!objetPris) {
+        message("L'objet a quitté le sac entre-temps : choisis-en un autre.");
+        return;
+      }
+      colis = { type: "objet", nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur };
+    }
+
+    // v0.2.78 : le vol se juge entre les DEUX perchoirs (les dernières
+    // adresses déclarées) : la position vivante ne part plus avec la
+    // demande, le serveur relit le perchoir de chacun.
+    message("Le pigeon prend son envol...");
+    clientSupabase().then(function (c) {
+      return c.rpc("envoyer_pigeon", {
+        destinataire: idAmi,
+        texte: texte,
+        colis: colis
+      }).then(function (rep) {
+        if (rep && rep.error) throw rep.error;
+        var verdict = rep && rep.data ? rep.data : "";
+        var restaure = function () {
+          // le vol a échoué : l'objet retourne au sac
+          if (objetPris && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
+            window.Commissions.recevoirPourVoliere(objetPris);
+          }
+        };
+        if (verdict.indexOf("envoye_") === 0) {
+          var jours = parseInt(verdict.substring(7), 10) || JOURS_SANS_PERCHOIR;
+          // les florins ne quittent la bourse QUE si le vol part
+          debiter(PRIX_PIGEON + (montant > 0 ? montant : 0));
+          return rafraichir().then(function () {
+            message("Le pigeon s'envole : il atteindra son destinataire dans " + jours + " jour" + (jours > 1 ? "s" : "") + ".");
+            return null;
+          });
+        }
+        if (verdict === "pas_ami") { restaure(); message("Cet arpenteur n'est pas (encore) ton ami : le pigeon refuse le vol."); return null; }
+        if (verdict === "soi_meme") { restaure(); message("C'est ton propre perchoir : on ne s'envoie pas de pigeon à soi-même."); return null; }
+        if (verdict === "inconnu") { restaure(); message("Ce destinataire est inconnu du grand livre."); return null; }
+        if (verdict === "texte_vide") { restaure(); message("Le message s'est perdu en route : réécris-le."); return null; }
+        if (verdict === "hors_session") { restaure(); message("Session refermée : reprends-la aux Comptes, puis reviens."); return null; }
+        restaure();
+        message("La Guilde hésite sur ce verdict : " + (verdict || "silence du grand livre") + ".");
+        return null;
+      });
+    }).catch(function (e) {
+      if (objetPris && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
+        window.Commissions.recevoirPourVoliere(objetPris); // l'objet retourne au sac
+      }
+      message(erreurTexte(e));
+    });
+  }
+
+  // ---------- Prendre le colis d'un pigeon arrivé ----------
+
+  function prendreColis(p) {
+    var colis = p.colis;
+    if (!colis) return;
+    if (colis.type === "florins") {
+      var montant = parseInt(colis.montant, 10) || 0;
+      if (montant <= 0) { message("Le colis est vide : la Guilde s'excuse."); return; }
+      message("Le colis s'ouvre...");
+      clientSupabase().then(function (c) {
+        return c.rpc("lire_pigeon", { id_pigeon: p.id }).then(function (rep) {
+          if (rep && rep.error) throw rep.error;
+          var verdict = rep && rep.data ? rep.data : "";
+          if (verdict !== "lu") {
+            message(verdict === "introuvable" ? "Ce pigeon n'est plus sur le perchoir." : "La Guilde hésite sur ce verdict : " + (verdict || "silence") + ".");
+            return null;
+          }
+          try {
+            if (window.Core && typeof window.Core.ajouterFlorins === "function") {
+              window.Core.ajouterFlorins(montant);
+            }
+          } catch (e) { /* sans Core, les florins restent une promesse */ }
+          return rafraichir().then(function () {
+            message("+" + montant + " fl : le pigeon livre !");
+            return null;
+          });
+        });
+      }).catch(function (e) { message(erreurTexte(e)); });
+      return;
+    }
+    if (colis.type === "objet") {
+      if (!window.Commissions || typeof window.Commissions.recevoirPourVoliere !== "function") {
+        message("Le sac ne répond pas : le colis attendra ton retour.");
+        return;
+      }
+      var depose = window.Commissions.recevoirPourVoliere({ nom: colis.nom, emoji: colis.emoji, valeur: colis.valeur });
+      if (!depose) {
+        message("Ton sac est plein : vide-le (vends, ou étends-le chez Capucine), puis prends le colis.");
+        return;
+      }
+      message("Le colis s'ouvre...");
+      clientSupabase().then(function (c) {
+        return c.rpc("lire_pigeon", { id_pigeon: p.id }).then(function (rep) {
+          if (rep && rep.error) throw rep.error;
+          return rafraichir().then(function () {
+            message("L'objet rejoint ton sac : le pigeon repart.");
+            return null;
+          });
+        });
+      }).catch(function (e) { message(erreurTexte(e)); });
+      return;
+    }
+  }
+
+  // ---------- Ouvrir le volet (mécanique des autres volets, en autonome) ----------
+
+  function ouvrir() {
+    var volets = document.querySelectorAll(".volet");
+    for (var i = 0; i < volets.length; i++) volets[i].classList.add("cache");
+    if ($("voile")) $("voile").classList.remove("cache");
+    if ($("volet-voliere")) {
+      $("volet-voliere").classList.remove("cache");
+      rafraichir();
+    }
+  }
+
+  function demarrer() {
+    // La volière ne se porte pas en barre : elle vit dans la roue de
+    // l'Alliance (roue.js l'appelle sur son rayon 🕊).
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", demarrer);
+  } else {
+    demarrer();
+  }
+
+  window.VOLIERE = {
+    ouvrir: ouvrir,
+    rendre: dessiner,
+    rafraichir: rafraichir,
+    configurer: configurer,
+    session: function () { return etat.session; },
+    pigeons: function () { return etat.pigeons; },
+    onglet: function () { return etat.onglet; },
+    url: function () { return SUPABASE_URL; }
+  };
+})();

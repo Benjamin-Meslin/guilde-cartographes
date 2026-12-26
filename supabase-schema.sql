@@ -5,7 +5,9 @@
    en v0.2.73 (le Nuage : la sauvegarde de compte), puis en v0.2.74 (le
    Comptoir : la Caisse commune et son journal), puis en v0.2.77 (le
    Registre des Charges : primes versées à la Caisse, don plafonné à
-   1 000 florins).
+   1 000 florins), puis en v0.2.78 (la Volière : le vol du pigeon se
+   juge entre les DEUX perchoirs, les dernières adresses déclarées,
+   plus la position vivante de l'expéditeur).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -322,7 +324,8 @@ create table if not exists public.pigeons (
 comment on table public.pigeons is
   'Les pigeons voyageurs : 10 fl le message (gratuit entre membres d''une
    même alliance, quand l''alliance aura de vrais membres), 1 à 5 jours
-   de vol selon l''éloignement du perchoir au moment de l''envoi.';
+   de vol selon l''éloignement entre les deux perchoirs, les dernières
+   adresses déclarées (v0.2.78).';
 
 alter table public.pigeons enable row level security;
 
@@ -369,16 +372,21 @@ end;
 $$;
 
 -- Lâcher un pigeon : entre amis acceptés seulement (l'alliance en
--- ligne viendra plus tard, elle volera GRATUIT), temps de vol 1 à 5
--- jours selon l'éloignement entre la position de l'expéditeur au moment
--- de l'envoi et le perchoir du destinataire ; sans perchoir connu,
--- trois jours de vol au jugé.
+-- ligne viendra plus tard, elle volera GRATUIT). v0.2.78 (arbitré par
+-- Benjamin le 2026-12-27 : le temps de trajet à vol d'oiseau se
+-- calcule « par rapport à la dernière adresse enregistrée ») : le vol
+-- se juge entre les DEUX PERCHOIRS, la dernière adresse déclarée de
+-- l'expéditeur ET celle du destinataire ; la position vivante ne part
+-- plus avec la demande (le serveur relit les perchoirs, aucune
+-- coordonnée client). Un perchoir inconnu d'un côté ou de l'autre :
+-- trois jours de vol au jugé. Changement de signature : PostgreSQL
+-- interdit à create or replace de changer la liste d'arguments
+-- (42P13, même remède que mes_amis v0.2.75) : l'ancienne tombe d'abord.
+drop function if exists public.envoyer_pigeon(uuid, text, jsonb, double precision, double precision);
 create or replace function public.envoyer_pigeon(
   destinataire uuid,
   texte text,
-  colis jsonb,
-  latitude double precision,
-  longitude double precision
+  colis jsonb
 )
 returns text
 language plpgsql
@@ -387,7 +395,8 @@ set search_path = public
 as $$
 declare
   lies boolean;
-  perchoir record;
+  perchoirMoi record;
+  perchoirLui record;
   km double precision;
   jours integer;
 begin
@@ -412,13 +421,14 @@ begin
   if texte is null or char_length(trim(texte)) < 1 then
     return 'texte_vide';
   end if;
-  jours := 3; -- perchoir ou adresse inconnus : trois jours au jugé
-  select * into perchoir from public.perchoirs where id = destinataire;
-  if perchoir.id is not null and latitude is not null and longitude is not null then
+  jours := 3; -- un perchoir inconnu d'un côté ou de l'autre : au jugé
+  select * into perchoirMoi from public.perchoirs where id = auth.uid();
+  select * into perchoirLui from public.perchoirs where id = destinataire;
+  if perchoirMoi.id is not null and perchoirLui.id is not null then
     km := 6371 * 2 * asin(sqrt(
-      power(sin(radians(perchoir.latitude - latitude) / 2), 2) +
-      cos(radians(latitude)) * cos(radians(perchoir.latitude)) *
-      power(sin(radians(perchoir.longitude - longitude) / 2), 2)));
+      power(sin(radians(perchoirLui.latitude - perchoirMoi.latitude) / 2), 2) +
+      cos(radians(perchoirMoi.latitude)) * cos(radians(perchoirLui.latitude)) *
+      power(sin(radians(perchoirLui.longitude - perchoirMoi.longitude) / 2), 2)));
     jours := greatest(1, least(5, ceil(km / 300)::int));
   end if;
   insert into public.pigeons (expediteur, destinataire, texte, colis, arrive_le)
