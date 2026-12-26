@@ -24,7 +24,16 @@
    ne tient pas les comptes des bourses), le fondateur devient Grand
    Maître. Membre d'une alliance, l'arbre affiche la vraie hiérarchie
    et le statut de passage (« en ligne / vu il y a... », jamais où).
-   Sans compte, l'alliance d'exemple reste en scène. */
+   Sans compte, l'alliance d'exemple reste en scène.
+   v0.2.74 : le Comptoir de la Caisse commune (design « Alliances
+   vivantes », point (b) arbitré le 2026-12-26). Membre d'une alliance,
+   le volet ouvre sous l'arbre le Comptoir : la Caisse (florins réels
+   de l'alliance) se remplit par les DONS VOLONTAIRES de la bourse
+   locale (pas de cotisation obligatoire, don de 1 à 10 000 florins),
+   chaque écriture rejoint le journal (tenu pour l'Archiviste), et
+   JAMAIS de retrait personnel : l'alliance n'est pas une banque, un
+   membre qui part ne récupère rien. Les dépenses collectives et les
+   quêtes de Charges viendront par-dessus. */
 (function () {
   "use strict";
 
@@ -801,6 +810,116 @@
     });
   }
 
+  // ---------- v0.2.74 : le Comptoir de la Caisse commune ----------
+
+  var DON_MAX = 10000;   // un don compte de 1 à 10 000 florins : la main large, sans erreur de plume
+
+  // Le Comptoir : la Caisse de l'alliance, ses dons volontaires et le
+  // journal des écritures. Jamais de retrait personnel : l'alliance
+  // n'est pas une banque, un membre qui part ne récupère rien.
+  function blocComptoir(a) {
+    var d = document.createElement("details");
+    var s = document.createElement("summary");
+    s.textContent = "Le Comptoir de la Caisse commune";
+    d.appendChild(s);
+
+    var caisse = (a && typeof a.tresorerie === "number") ? a.tresorerie : 0;
+    d.appendChild(paragraphe(
+      "La Caisse porte " + caisse + " florins. Elle se remplit par les dons " +
+      "volontaires (et bientôt les quêtes de Charges) : pas de cotisation " +
+      "obligatoire, et jamais de retrait personnel, l'alliance n'est pas " +
+      "une banque, un membre qui part ne récupère rien."
+    ));
+
+    var carte = document.createElement("div");
+    var champDon = document.createElement("input");
+    champDon.type = "number";
+    champDon.className = "comptes-champ";
+    champDon.placeholder = "Montant du don (1 à " + DON_MAX + " florins)";
+    champDon.min = "1";
+    champDon.max = String(DON_MAX);
+    var boutonDon = document.createElement("button");
+    boutonDon.type = "button";
+    boutonDon.className = "comptes-action";
+    boutonDon.textContent = "Verser à la Caisse";
+    var messageDon = document.createElement("p");
+    var bourse = bourseLocale();
+    if (bourse == null) {
+      messageDon.textContent = "La Guilde ne voit pas ta bourse : ouvre le jeu, puis reviens.";
+    } else {
+      messageDon.textContent = "Ta bourse : " + bourse + " florins.";
+    }
+    carte.appendChild(champDon);
+    carte.appendChild(boutonDon);
+    carte.appendChild(messageDon);
+    d.appendChild(carte);
+
+    boutonDon.addEventListener("click", function () {
+      verser(champDon.value, function (t) { messageDon.textContent = t; });
+    });
+
+    // Le journal des écritures : l'Archiviste le tiendra, il se lit déjà.
+    d.appendChild(paragraphe("Journal des écritures :"));
+    var ecritures = (a && Array.isArray(a.ecritures)) ? a.ecritures : [];
+    if (ecritures.length === 0) {
+      d.appendChild(paragraphe("Aucune écriture encore : la Caisse attend son premier don."));
+    } else {
+      for (var i = 0; i < ecritures.length; i++) {
+        var e = ecritures[i];
+        var quand = e.quand ? new Date(e.quand * 1000).toLocaleDateString("fr-FR") : "—";
+        d.appendChild(paragraphe(quand + " : " + e.pseudo + " a versé " + e.montant +
+          " florins" + (e.libelle ? " (" + e.libelle + ")" : "") + "."));
+      }
+    }
+    return d;
+  }
+
+  // Verser à la Caisse : le don part de la bourse LOCALE, il ne touche
+  // le serveur que par le RPC, qui l'inscrit à la Caisse et au journal.
+  // Le débit local ne suit que le verdict 'depose'.
+  function verser(montant, dire) {
+    var n = parseInt(String(montant || "").trim(), 10);
+    if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > DON_MAX) {
+      dire("Le don compte de 1 à " + DON_MAX + " florins.");
+      return;
+    }
+    var bourse = bourseLocale();
+    if (bourse == null) {
+      dire("La Guilde ne voit pas ta bourse : ouvre le jeu, puis reviens.");
+      return;
+    }
+    if (bourse < n) {
+      dire("Ta bourse est trop légère : il te faut " + n + " florins, tu en as " + bourse + ".");
+      return;
+    }
+    dire("La Caisse compte ton offrande...");
+    clientSupabase().then(function (client) {
+      return client.rpc("deposer_a_la_caisse", { montant: n });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "depose") {
+        if (debiterLocal(n)) {
+          dire(n + " florins déposés à la Caisse commune : le journal en garde l'écriture.");
+        } else {
+          dire(n + " florins déposés à la Caisse commune.");
+        }
+        charger();
+      } else if (verdict === "pas_membre") {
+        dire("Tu n'es plus inscrit dans cette alliance.");
+        charger();
+      } else if (verdict === "montant_invalide") {
+        dire("Le don compte de 1 à " + DON_MAX + " florins.");
+      } else if (verdict === "hors_session") {
+        dire("Session refermée : reprends-la aux Comptes, puis reviens.");
+      } else {
+        dire("Le Comptoir répond : " + verdict);
+      }
+    }).catch(function () {
+      dire("Le Comptoir reste fermé (réseau ou clé) : le don attend.");
+    });
+  }
+
   function rendreAlliance(a) {
     var corps = $("corps-alliance");
     if (!corps) return;
@@ -846,10 +965,11 @@
     profil.id = "profil-alliance";
     corps.appendChild(profil);
 
+    corps.appendChild(blocComptoir(a));   // v0.2.74 : dons volontaires et journal des écritures
     corps.appendChild(blocEtages());
     corps.appendChild(paragraphe(
-      "La Caisse commune dira les achats collectifs, et le Registre des Charges ouvrira " +
-      "les quêtes de chacun, du Compagnon au Grand Maître : les briques suivantes de la v1."
+      "Le Registre des Charges ouvrira les quêtes de chacun, du Compagnon au Grand " +
+      "Maître, et les dépenses collectives viendront au Comptoir : les briques suivantes de la v1."
     ));
 
     plies = {};

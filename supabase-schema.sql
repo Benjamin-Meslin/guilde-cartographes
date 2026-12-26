@@ -2,7 +2,8 @@
    complété en v0.2.66 (amis : mes_amis rend aussi id_demande), puis en
    v0.2.67 (la Volière : tables perchoirs et pigeons voyageurs), puis en
    v0.2.72 (les alliances vivantes : la fondation, au nom unique), puis
-   en v0.2.73 (le Nuage : la sauvegarde de compte).
+   en v0.2.73 (le Nuage : la sauvegarde de compte), puis en v0.2.74 (le
+   Comptoir : la Caisse commune et son journal).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -646,11 +647,98 @@ begin
         from public.membres_alliances m
           join public.profils p on p.id = m.arpenteur
         where m.alliance = a.id
+      ), '[]'::json),
+      -- v0.2.74 : le journal des écritures, les 10 dernières d'abord
+      -- (l'Archiviste le tiendra, il se lit déjà au Comptoir).
+      'ecritures', coalesce((
+        select json_agg(json_build_object(
+          'pseudo', t.pseudo,
+          'sens', t.sens,
+          'montant', t.montant,
+          'libelle', t.libelle,
+          'quand', extract(epoch from t.quand)
+        ))
+        from (
+          select p.pseudo, e.sens, e.montant, e.libelle, e.quand
+          from public.ecritures_alliances e
+            join public.profils p on p.id = e.arpenteur
+          where e.alliance = a.id
+          order by e.id desc
+          limit 10
+        ) t
       ), '[]'::json)
     )
     from public.alliances a
     where a.id = ma_ligne.alliance
   );
+end;
+$$;
+
+-- ----- Le Comptoir : la Caisse commune et son journal (v0.2.74) -----
+-- Design « Alliances vivantes » point (b) : la Caisse se remplit par
+-- les DONS VOLONTAIRES (pas de cotisation obligatoire), chaque
+-- écriture rejoint le journal (l'Archiviste le tiendra), et JAMAIS de
+-- retrait personnel : l'alliance n'est pas une banque, un membre qui
+-- part ne récupère rien. Aucune écriture ne se fait hors RPC.
+
+create table if not exists public.ecritures_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  arpenteur uuid not null references public.profils (id) on delete cascade,
+  sens text not null,             -- 'don' pour l'heure ; 'depense', 'prime', 'pret' à venir
+  montant integer not null,
+  libelle text not null default '',
+  quand timestamptz not null default now()
+);
+
+comment on table public.ecritures_alliances is
+  'Le journal des écritures de la Caisse commune : chaque don (et demain chaque dépense) s''y grave.';
+
+alter table public.ecritures_alliances enable row level security;
+
+-- Un membre relit le journal de SON alliance ; aucune écriture ne se
+-- crée ni ne se modifie depuis le navigateur : tout passe par RPC.
+drop policy if exists ecritures_lues_par_les_membres on public.ecritures_alliances;
+create policy ecritures_lues_par_les_membres
+  on public.ecritures_alliances for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = ecritures_alliances.alliance
+    )
+  );
+
+-- Déposer à la Caisse : le don (1 à 10 000 florins) crédite la Caisse
+-- et grave l'écriture. Les florins viennent de la bourse LOCALE de
+-- l'arpenteur : le serveur ne voit jamais cette bourse, il ne tient
+-- que la Caisse.
+create or replace function public.deposer_a_la_caisse(montant integer)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if montant is null or montant < 1 or montant > 10000 then
+    return 'montant_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  update public.alliances
+    set tresorerie = tresorerie + montant
+    where id = ma_ligne.alliance;
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (ma_ligne.alliance, moi, 'don', montant, 'don volontaire à la Caisse commune');
+  return 'depose';
 end;
 $$;
 
