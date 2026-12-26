@@ -100,7 +100,8 @@ html, body {
 }
 
 /* ---------- Barre d'outils ---------- */
-#barre-outils {
+#barre-outils,
+#barre-guilde {
   position: absolute;
   bottom: 30px;
   right: 12px;
@@ -110,7 +111,14 @@ html, body {
   gap: 8px;
 }
 
-#barre-outils button {
+#barre-guilde {
+  right: auto;
+  left: 12px;
+  bottom: 96px;
+}
+
+#barre-outils button,
+#barre-guilde button {
   font-family: "Cinzel", Georgia, serif;
   font-size: 13px;
   padding: 8px 12px;
@@ -125,7 +133,8 @@ html, body {
   box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.25);
 }
 
-#barre-outils button:active {
+#barre-outils button:active,
+#barre-guilde button:active {
   transform: translate(1px, 1px);
   box-shadow: 1px 1px 0 rgba(46, 38, 24, 0.25);
 }
@@ -1022,6 +1031,8 @@ html, body {
   #celebration { top: auto; bottom: 96px; }
   #barre-outils { bottom: 34px; right: 8px; }
   #barre-outils button { font-size: 12px; padding: 7px 10px; }
+  #barre-guilde { bottom: 110px; left: 8px; }
+  #barre-guilde button { font-size: 12px; padding: 7px 10px; }
   .volet { padding: 14px 14px 16px; }
   .maplibregl-ctrl-bottom-left { bottom: 52px; }
 }

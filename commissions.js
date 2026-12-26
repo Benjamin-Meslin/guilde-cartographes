@@ -5302,7 +5302,7 @@ window.Commissions = (function () {
     if (role === "histoire") return { titre: "Rendez-vous de la Guilde", texte: "lettre, dialogue ou mission du chapitre en cours" };
     if (role === "capucine") return { titre: "Échoppe de Capucine Rey", texte: "fournitures de cartographie : entre quand tu es à portée" };
     if (role === "barnabe") return { titre: "Optique de Barnabé Rouquin", texte: "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée" };
-    if (role === "agaleon") return { titre: "Pupitre d'Agaléon le jeune", texte: "l'érudit des cartes tient salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton" };
+    if (role === "agaleon") return { titre: "Pupitre d'Agaléon le jeune", texte: "l'érudit des cartes tient un salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton" };
     if (role === "sauvage") return { titre: "Graineterie de Timothée Sauvage", texte: "outils de botanique du second livre : carnet relié cuir, couleurs fines, sécateur d'argent : entre quand tu es à portée" };
     if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : un clic sur son marqueur $ ouvre sa besace (vente, consommables, mystère)" };
     // v0.2.49 : une station de la carte de la végétation.
@@ -5348,7 +5348,7 @@ window.Commissions = (function () {
     }
     marqueurs.appendChild(ligneLegendeTrouvaille("C", "#C09A2E", "Échoppe de Capucine Rey", "fournitures de cartographie : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
-    marqueurs.appendChild(ligneLegendeTrouvaille("É", "#5A6A8A", "Pupitre d'Agaléon le jeune", "l'érudit des cartes tient salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton"));
+    marqueurs.appendChild(ligneLegendeTrouvaille("É", "#5A6A8A", "Pupitre d'Agaléon le jeune", "l'érudit des cartes tient un salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton"));
     marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : un clic sur son marqueur $ ouvre sa besace, qui rachète ton sac et vend consommables et mystère"));
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; le halo de vision suit ton regard en vue subjective"));
     marqueurs.appendChild(ligneLegendeTrouvaille("✕", "#2E2618", "Marqueurs personnels", "posés d'un appui long sur la carte (pochette vendue par Barnabé Rouquin) : un clic sur le repère l'efface ou trace l'itinéraire"));
@@ -5770,6 +5770,51 @@ window.Commissions = (function () {
     });
   }
 
+  // v0.2.67 : la volière. Le pigeon voyageur emporte un objet du sac ou
+  // des florins vers un ami ; le sac expose ici ses trois gestes, en
+  // API publique, pour que voliere.js reste un module autonome.
+  // Une place par type reste la règle : on liste les types, on ne prend
+  // qu'un exemplaire, et le colis reçu respecte la capacité du sac.
+  function sacPourVoliere() {
+    var types = [];
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      var o = etat.inventaire[i];
+      var trouve = null;
+      for (var j = 0; j < types.length; j++) {
+        if (types[j].nom === o.nom) { trouve = types[j]; break; }
+      }
+      if (trouve) trouve.nombre++;
+      else types.push({ nom: o.nom, emoji: o.emoji, valeur: o.valeur, nombre: 1 });
+    }
+    return types;
+  }
+
+  function prendrePourVoliere(nom) {
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      if (etat.inventaire[i].nom === nom) {
+        var o = etat.inventaire.splice(i, 1)[0];
+        Core.sauver();
+        majInventaire();
+        return { nom: o.nom, emoji: o.emoji, valeur: o.valeur };
+      }
+    }
+    return null;
+  }
+
+  function recevoirPourVoliere(item) {
+    if (!item || !item.nom) return false;
+    if (!sacPeutAccueillir(item.nom)) return false; // sac plein : le colis attend
+    etat.inventaire.push({
+      nom: item.nom,
+      emoji: item.emoji || "🎁",
+      valeur: item.valeur || 0,
+      quand: Date.now()
+    });
+    Core.sauver();
+    majInventaire();
+    return true;
+  }
+
   // Rachat d'une trouvaille vendue (v0.2.23) : la Guilde la garde en
   // mémoire, mais la remet en vente 50 % plus cher. La transaction se
   // tient, comme la vente, chez un marchand à portée de voix.
@@ -5970,6 +6015,9 @@ window.Commissions = (function () {
     bonusPorteeVisee: bonusPorteeVisee,
     facteurAltitudeVisee: facteurAltitudeVisee,
     majInventaire: majInventaire,
+    sacPourVoliere: sacPourVoliere,           // v0.2.67 : le sac liste ses types pour le pigeon
+    prendrePourVoliere: prendrePourVoliere,   // v0.2.67 : un exemplaire s'envole
+    recevoirPourVoliere: recevoirPourVoliere,  // v0.2.67 : un colis se dépose (si la place est là)
     tracerItineraire: tracerItineraire,
     effacerItineraire: effacerItineraire,
     _test: {
