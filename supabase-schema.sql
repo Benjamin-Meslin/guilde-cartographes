@@ -7,7 +7,9 @@
    Registre des Charges : primes versées à la Caisse, don plafonné à
    1 000 florins), puis en v0.2.78 (la Volière : le vol du pigeon se
    juge entre les DEUX perchoirs, les dernières adresses déclarées,
-   plus la position vivante de l'expéditeur).
+   plus la position vivante de l'expéditeur), puis en v0.2.79 (les
+   nominations : le Grand Maître et le Chancelier nomment, journal de
+   la Cour, tout tranché côté serveur).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -684,6 +686,27 @@ begin
           order by e.id desc
           limit 10
         ) t
+      ), '[]'::json),
+      -- v0.2.79 : le journal de la Cour, les 10 dernières nominations
+      -- d'abord (l'Archiviste l'hérite au registre).
+      'nominations', coalesce((
+        select json_agg(json_build_object(
+          'acteur', t.acteur_pseudo,
+          'membre', t.membre_pseudo,
+          'ancien', t.ancien_role,
+          'nouveau', t.nouveau_role,
+          'quand', extract(epoch from t.quand)
+        ))
+        from (
+          select pa.pseudo as acteur_pseudo, pm.pseudo as membre_pseudo,
+                 n.ancien_role, n.nouveau_role, n.quand
+          from public.nominations n
+            join public.profils pa on pa.id = n.acteur
+            join public.profils pm on pm.id = n.membre
+          where n.alliance = a.id
+          order by n.id desc
+          limit 10
+        ) t
       ), '[]'::json)
     )
     from public.alliances a
@@ -797,6 +820,131 @@ begin
     values (ma_ligne.alliance, moi, 'prime', montant,
       coalesce(nullif(trim(libelle), ''), 'prime du Registre des Charges'));
   return 'prime_versee';
+end;
+$$;
+
+-- v0.2.79 : le journal de la Cour : qui a nommé qui, d'un siège à
+-- l'autre (l'Archiviste l'hérite au registre). Rien ne s'écrit
+-- depuis le navigateur : le RPC nommer_membre seul grave.
+create table if not exists public.nominations (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  acteur uuid not null references public.profils (id) on delete cascade,
+  membre uuid not null references public.profils (id) on delete cascade,
+  ancien_role text not null,
+  nouveau_role text not null,
+  quand timestamptz not null default now()
+);
+
+alter table public.nominations enable row level security;
+
+drop policy if exists nominations_lues_par_les_coles on public.nominations;
+create policy nominations_lues_par_les_coles
+  on public.nominations for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = nominations.alliance
+    )
+  );
+
+-- Nommer : le Grand Maître nomme qui il veut et TRANSFÈRE son titre
+-- (l'ancien Grand Maître rejoint le corps des Compagnons) ; le
+-- Chancelier nomme et rétrograde SOUS le rang de conseiller, il ne
+-- touche jamais au Grand Maître ni aux sièges de conseiller ou de
+-- Chancelier. Quotas : un seul Grand Maître, deux Chanceliers au
+-- plus, un seul titulaire par siège de conseiller (Trésorier,
+-- Diplomate, Cartographe en chef, Archiviste, Naturaliste,
+-- Ornithologue), officiers et Compagnons illimités. Tout se tranche
+-- ici : le client ne propose jamais, il ne décide jamais.
+create or replace function public.nommer_membre(membre uuid, nouveau text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  sa_ligne public.membres_alliances%rowtype;
+  ancien text;
+  occupant integer;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if membre is null then
+    return 'inconnu';
+  end if;
+  if membre = moi then
+    return 'soi_meme';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  select * into sa_ligne from public.membres_alliances where arpenteur = membre;
+  if not found or sa_ligne.alliance <> ma_ligne.alliance then
+    return 'hors_alliance';
+  end if;
+  if ma_ligne.role <> 'gm' and ma_ligne.role <> 'chancelier' then
+    return 'interdit';
+  end if;
+  if nouveau is null or nouveau not in ('gm', 'chancelier', 'tresorier',
+      'diplomate', 'carto', 'archiviste', 'naturaliste', 'ornitho',
+      'marechal', 'intendant', 'eclaireur', 'herboriste', 'phyto',
+      'guetteur', 'compteur', 'compagnon') then
+    return 'role_inconnu';
+  end if;
+  -- le Chancelier s'arrête sous le rang de conseiller : jamais le
+  -- Grand Maître (ni comme cible, ni comme siège), jamais un siège
+  -- de Chancelier ni de conseiller, ni pour nommer NI pour rétrograder.
+  if ma_ligne.role = 'chancelier' and (
+      sa_ligne.role in ('gm', 'chancelier', 'tresorier', 'diplomate',
+          'carto', 'archiviste', 'naturaliste', 'ornitho')
+      or nouveau in ('gm', 'chancelier', 'tresorier', 'diplomate',
+          'carto', 'archiviste', 'naturaliste', 'ornitho')) then
+    return 'interdit';
+  end if;
+  if sa_ligne.role = nouveau then
+    return 'deja';
+  end if;
+  -- les quotas : un seul Grand Maître (le transfert vide le siège de
+  -- l'ancien), deux Chanceliers au plus, un titulaire par conseiller.
+  if nouveau = 'gm' then
+    select count(*) into occupant from public.membres_alliances
+      where alliance = ma_ligne.alliance and role = 'gm'
+        and arpenteur <> moi and arpenteur <> membre;
+    if occupant > 0 then
+      return 'siege_pris';
+    end if;
+  elsif nouveau = 'chancelier' then
+    select count(*) into occupant from public.membres_alliances
+      where alliance = ma_ligne.alliance and role = 'chancelier'
+        and arpenteur <> membre;
+    if occupant >= 2 then
+      return 'siege_pris';
+    end if;
+  elsif nouveau in ('tresorier', 'diplomate', 'carto', 'archiviste',
+      'naturaliste', 'ornitho') then
+    select count(*) into occupant from public.membres_alliances
+      where alliance = ma_ligne.alliance and role = nouveau;
+    if occupant >= 1 then
+      return 'siege_pris';
+    end if;
+  end if;
+  ancien := sa_ligne.role;
+  update public.membres_alliances set role = nouveau, nomme_par = moi
+    where arpenteur = membre;
+  -- le transfert du titre : l'ancien Grand Maître rejoint le corps.
+  if nouveau = 'gm' then
+    update public.membres_alliances set role = 'compagnon'
+      where arpenteur = moi;
+  end if;
+  insert into public.nominations (alliance, acteur, membre, ancien_role, nouveau_role)
+    values (ma_ligne.alliance, moi, membre, ancien, nouveau);
+  return 'nomme';
 end;
 $$;
 

@@ -48,7 +48,22 @@
    la part Caisse au RPC verser_prime_charge (sens 'prime' au
    journal), et l'XP suit. Les 12 sièges se lisent tous, chacun ne
    prend que les siennes. Le don volontaire du Comptoir passe de
-   10 000 à 1 000 florins (arbitré). */
+   10 000 à 1 000 florins (arbitré).
+   v0.2.79 : les NOMINATIONS (design « Alliances vivantes », point
+   (h) arbitré le 2026-12-26). Le Grand Maître nomme qui il veut et
+   peut TRANSMETTRE son titre (l'ancien rejoint le corps des
+   Compagnons) ; le Chancelier nomme et rétrograde SOUS le rang de
+   conseiller, sans jamais toucher au Grand Maître ; les autres
+   sièges ne nomment pas. Quotas au serveur : un seul Grand Maître,
+   deux Chanceliers au plus, un seul titulaire par siège de
+   conseiller (Trésorier, Diplomate, Cartographe en chef,
+   Archiviste, Naturaliste, Ornithologue), officiers illimités.
+   Membre d'une alliance, le volet ouvre sous le Registre le grand
+   livre des nominations : qui peut nommer voit chaque collègue avec
+   son siège à choisir, et le journal de la Cour (les dix dernières
+   nominations, l'Archiviste l'hérite) se lit par tous. TOUT est
+   tranché côté serveur par le RPC nommer_membre (security
+   definer) : le client ne fait que proposer. */
 (function () {
   "use strict";
 
@@ -1249,6 +1264,137 @@
     return d;
   }
 
+  // ---------- v0.2.79 : les nominations (design « Alliances vivantes », point (h)) ----------
+
+  // Les sièges que chaque main peut proposer : le Grand Maître nomme
+  // qui il veut (et transmet son titre), le Chancelier s'arrête sous
+  // le rang de conseiller. Le serveur re-tranche à chaque appel : les
+  // quotas (un Grand Maître, deux Chanceliers au plus, un seul
+  // titulaire par siège de conseiller) vivent dans le schéma.
+  function rolesNommables(monRole) {
+    var tous = ["gm", "chancelier", "tresorier", "diplomate", "carto", "archiviste",
+      "naturaliste", "ornitho", "marechal", "intendant", "eclaireur",
+      "herboriste", "phyto", "guetteur", "compteur", "compagnon"];
+    if (monRole === "gm") return tous;
+    if (monRole === "chancelier") {
+      return ["marechal", "intendant", "eclaireur",
+        "herboriste", "phyto", "guetteur", "compteur", "compagnon"];
+    }
+    return [];
+  }
+
+  function blocNominations(a) {
+    var d = document.createElement("details");
+    d.id = "nominations-sieges";
+    var s = document.createElement("summary");
+    s.textContent = "Le grand livre des nominations";
+    d.appendChild(s);
+
+    d.appendChild(paragraphe(
+      "Les sièges se nomment : le Grand Maître nomme qui il veut et peut transmettre " +
+      "son titre (l'ancien rejoint le corps des Compagnons), le Chancelier nomme et " +
+      "rétrograde sous le rang de conseiller, sans jamais toucher au Grand Maître. " +
+      "Un seul titulaire par siège de conseiller, deux Chanceliers au plus : la Cour " +
+      "du serveur tranche toujours."
+    ));
+    var message = document.createElement("p");
+    d.appendChild(message);
+
+    var roleNu = (a && typeof a.mon_role === "string" && ROLES[a.mon_role]) ? a.mon_role : "compagnon";
+    var nommables = rolesNommables(roleNu);
+    var maSession = sessionComptes();
+    var monId = maSession && maSession.user ? maSession.user.id : null;
+    var membres = (a && Array.isArray(a.membres)) ? a.membres : [];
+
+    if (nommables.length === 0) {
+      d.appendChild(paragraphe(
+        "Ton siège ne nomme pas : les nominations se lisent ici, elles se gravent plus haut."
+      ));
+    }
+    for (var i = 0; i < membres.length; i++) {
+      (function (m) {
+        if (m.id === monId) return;
+        if (nommables.length === 0) return;
+        var carte = document.createElement("div");
+        var titreActuel = ROLES[m.role] ? ROLES[m.role].titre : "Compagnon";
+        carte.appendChild(paragraphe(m.pseudo + ", " + titreActuel + "."));
+        var choix = document.createElement("select");
+        choix.className = "comptes-champ";
+        for (var r = 0; r < nommables.length; r++) {
+          var rid = nommables[r];
+          var opt = document.createElement("option");
+          opt.value = rid;
+          opt.textContent = ROLES[rid].titre +
+            (rid === "gm" ? " (transmettre le titre)" : (rid === "compagnon" ? " (rétrograder)" : ""));
+          choix.appendChild(opt);
+        }
+        var bouton = document.createElement("button");
+        bouton.type = "button";
+        bouton.className = "comptes-action";
+        bouton.textContent = "Nommer";
+        bouton.addEventListener("click", function () {
+          message.textContent = "La Cour grave le sceau...";
+          clientSupabase().then(function (c) {
+            return c.rpc("nommer_membre", { membre: m.id, role: choix.value });
+          }).then(function (rep) {
+            if (rep && rep.error) throw new Error("rpc");
+            var verdict = rep && rep.data;
+            if (verdict === "nomme") {
+              message.textContent = m.pseudo + " prend le siège de " + ROLES[choix.value].titre + ".";
+              charger();
+            } else if (verdict === "siege_pris") {
+              message.textContent = "Ce siège est déjà tenu : rétrograde son titulaire d'abord.";
+            } else if (verdict === "interdit") {
+              message.textContent = "La Cour refuse : ce siège dépasse ta main.";
+            } else if (verdict === "deja") {
+              message.textContent = m.pseudo + " tient déjà ce siège.";
+            } else if (verdict === "soi_meme") {
+              message.textContent = "On ne se nomme pas soi-même.";
+            } else if (verdict === "hors_alliance") {
+              message.textContent = "Cet arpenteur n'est plus de ton alliance.";
+              charger();
+            } else if (verdict === "pas_membre") {
+              message.textContent = "Tu n'es plus inscrit dans cette alliance.";
+              charger();
+            } else if (verdict === "hors_session") {
+              message.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+            } else {
+              message.textContent = "La Cour répond : " + verdict;
+            }
+            return null;
+          }).catch(function () {
+            message.textContent = "Le grand livre reste fermé (réseau ou clé) : la nomination attend.";
+          });
+        });
+        carte.appendChild(choix);
+        carte.appendChild(bouton);
+        d.appendChild(carte);
+      })(membres[i]);
+    }
+
+    // Le journal de la Cour : les dix dernières nominations, hérité
+    // de l'Archiviste, se lisent par tous.
+    d.appendChild(paragraphe("Journal de la Cour :"));
+    var journal = (a && Array.isArray(a.nominations)) ? a.nominations : [];
+    if (journal.length === 0) {
+      d.appendChild(paragraphe(
+        "Aucune nomination encore : la Cour attend son premier sceau."
+      ));
+    } else {
+      for (var j = 0; j < journal.length; j++) {
+        var n = journal[j];
+        var ancienTitre = ROLES[n.ancien] ? ROLES[n.ancien].titre : String(n.ancien);
+        var nouveauTitre = ROLES[n.nouveau] ? ROLES[n.nouveau].titre : String(n.nouveau);
+        d.appendChild(paragraphe(
+          "« " + n.acteur + " » a nommé « " + n.membre + " » " + nouveauTitre +
+          " (il tenait " + ancienTitre + "), le " +
+          (n.quand ? new Date(n.quand * 1000).toLocaleDateString("fr-FR") : "—") + "."
+        ));
+      }
+    }
+    return d;
+  }
+
   // ---------- v0.2.74 : le Comptoir de la Caisse commune ----------
 
   var DON_MAX = 1000;   // v0.2.77 : baissé de 10 000 à 1 000 (arbitré par Benjamin) : la main large, sans vider la bourse
@@ -1407,11 +1553,11 @@
 
     corps.appendChild(blocComptoir(a));   // v0.2.74 : dons volontaires et journal des écritures
     corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)
+    corps.appendChild(blocNominations(a));  // v0.2.79 : les nominations (point (h) du design)
     corps.appendChild(blocEtages());
     corps.appendChild(paragraphe(
-      "Les dépenses collectives au Comptoir (achats, primes, prêts de l'Intendant), la jauge " +
-      "de renommée qui fera monter l'alliance de niveau et les nominations des sièges : les " +
-      "briques suivantes de la v1."
+      "Les dépenses collectives au Comptoir (achats, primes, prêts de l'Intendant) et la jauge " +
+      "de renommée qui fera monter l'alliance de niveau : les briques suivantes de la v1."
     ));
 
     plies = {};
