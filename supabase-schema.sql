@@ -1,5 +1,7 @@
 /* Schéma Supabase de La Guilde des Cartographes - v0.2.64 (comptes),
-   complété en v0.2.66 (amis : mes_amis rend aussi id_demande).
+   complété en v0.2.66 (amis : mes_amis rend aussi id_demande), puis en
+   v0.2.67 (la Volière : tables perchoirs et pigeons voyageurs), puis en
+   v0.2.72 (les alliances vivantes : la fondation, au nom unique).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -9,9 +11,15 @@
    Principes gravés du design v1 (arbitré le 2026-12-26) :
    - la clé « anon » du navigateur est PUBLIQUE : ce sont les règles RLS
      ci-dessous qui protègent les données, pas le secret de la clé ;
-   - AUCUNE table de positions : la position d'un arpenteur n'est jamais
-     persistée. Le mode Rencontre (opt-in, tous les amis) passera par un
-     canal realtime éphémère (broadcast), sans écriture en base ;
+   - AUCUNE table de positions de trajet : la position d'un arpenteur
+     n'est JAMAIS suivie ni persistée en continu. Le mode Rencontre
+     (opt-in, tous les amis) passera par un canal realtime éphémère
+     (broadcast), sans écriture en base. Exception UNIQUE arbitrée par
+     Benjamin (2026-12-26, volière v0.2.67) : la table perchoirs garde
+     la DERNIÈRE adresse déclarée par l'arpenteur lui-même à
+     l'ouverture de sa volière, et pour un seul usage : calculer le
+     temps de vol du pigeon qu'on lui envoie. Jamais le trajet, jamais
+     l'historique, jamais une lecture publique ;
    - pas d'annuaire public : on ne trouve un arpenteur QUE par son code
      d'arpenteur, partagé hors de la base (de bouche à oreille, pigeon...).
 
@@ -261,7 +269,391 @@ as $$
   where a.demandeur = auth.uid() or a.destinataire = auth.uid();
 $$;
 
--- ---------- 4. Realtime ----------
+-- ---------- 4. La Volière : perchoirs et pigeons voyageurs (v0.2.67) ----------
+
+-- Le perchoir : la DERNIÈRE adresse déclarée par l'arpenteur lui-même,
+-- à l'ouverture de sa volière. Exception unique et assumée au principe
+-- « aucune position en base » (arbitrage de Benjamin, 2026-12-26) : ni
+-- le trajet ni l'historique ne vivent ici, et personne ne lit le
+-- perchoir d'un autre (seule la RPC du pigeon, security definer,
+-- le consulte, au ras de ce que le design accorde).
+create table if not exists public.perchoirs (
+  id uuid primary key references public.profils (id) on delete cascade,
+  latitude double precision not null,
+  longitude double precision not null,
+  maj_le timestamptz not null default now()
+);
+
+alter table public.perchoirs enable row level security;
+
+drop policy if exists perchoir_par_son_arpenteur on public.perchoirs;
+create policy perchoir_par_son_arpenteur
+  on public.perchoirs
+  for all
+  using (id = auth.uid())
+  with check (id = auth.uid());
+
+-- Les pigeons voyageurs : un message (et un colis facultatif), un
+-- temps de vol selon l'éloignement au moment de l'envoi, une arrivée.
+-- Le colis est un jsonb : {type:"florins",montant} ou
+-- {type:"objet",nom,emoji,valeur} ; le pigeon ne transporte RIEN d'autre.
+create table if not exists public.pigeons (
+  id bigint generated always as identity primary key,
+  expediteur uuid not null references public.profils (id) on delete cascade,
+  destinataire uuid not null references public.profils (id) on delete cascade,
+  texte text not null check (char_length(trim(texte)) between 1 and 500),
+  colis jsonb,
+  envoye_le timestamptz not null default now(),
+  arrive_le timestamptz not null,
+  lu boolean not null default false,
+  check (expediteur <> destinataire)
+);
+
+comment on table public.pigeons is
+  'Les pigeons voyageurs : 10 fl le message (gratuit entre membres d''une
+   même alliance, quand l''alliance aura de vrais membres), 1 à 5 jours
+   de vol selon l''éloignement du perchoir au moment de l''envoi.';
+
+alter table public.pigeons enable row level security;
+
+drop policy if exists pigeon_vue_par_les_deux on public.pigeons;
+create policy pigeon_vue_par_les_deux
+  on public.pigeons for select
+  using (expediteur = auth.uid() or destinataire = auth.uid());
+
+drop policy if exists pigeon_envoye_par_expediteur on public.pigeons;
+create policy pigeon_envoye_par_expediteur
+  on public.pigeons for insert
+  with check (expediteur = auth.uid());
+
+drop policy if exists pigeon_lu_par_destinataire on public.pigeons;
+create policy pigeon_lu_par_destinataire
+  on public.pigeons for update
+  using (destinataire = auth.uid());
+
+-- ---------- 5. Les fonctions RPC de la volière ----------
+
+-- Poser son perchoir : l'arpenteur déclare SA dernière adresse (appelée
+-- par l'app à l'ouverture de la volière, avec la position locale).
+create or replace function public.poser_perchoir(latitude double precision, longitude double precision)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  if latitude is null or longitude is null then
+    return 'sans_adresse';
+  end if;
+  insert into public.perchoirs (id, latitude, longitude)
+  values (auth.uid(), latitude, longitude)
+  on conflict (id) do update
+    set latitude = excluded.latitude,
+        longitude = excluded.longitude,
+        maj_le = now();
+  return 'pose';
+end;
+$$;
+
+-- Lâcher un pigeon : entre amis acceptés seulement (l'alliance en
+-- ligne viendra plus tard, elle volera GRATUIT), temps de vol 1 à 5
+-- jours selon l'éloignement entre la position de l'expéditeur au moment
+-- de l'envoi et le perchoir du destinataire ; sans perchoir connu,
+-- trois jours de vol au jugé.
+create or replace function public.envoyer_pigeon(
+  destinataire uuid,
+  texte text,
+  colis jsonb,
+  latitude double precision,
+  longitude double precision
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  lies boolean;
+  perchoir record;
+  km double precision;
+  jours integer;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  if destinataire is null then
+    return 'inconnu';
+  end if;
+  if destinataire = auth.uid() then
+    return 'soi_meme';
+  end if;
+  select exists (
+    select 1 from public.amis a
+    where a.statut = 'accepte'
+      and ((a.demandeur = auth.uid() and a.destinataire = destinataire)
+        or (a.demandeur = destinataire and a.destinataire = auth.uid()))
+  ) into lies;
+  if not lies then
+    return 'pas_ami';
+  end if;
+  if texte is null or char_length(trim(texte)) < 1 then
+    return 'texte_vide';
+  end if;
+  jours := 3; -- perchoir ou adresse inconnus : trois jours au jugé
+  select * into perchoir from public.perchoirs where id = destinataire;
+  if perchoir.id is not null and latitude is not null and longitude is not null then
+    km := 6371 * 2 * asin(sqrt(
+      power(sin(radians(perchoir.latitude - latitude) / 2), 2) +
+      cos(radians(latitude)) * cos(radians(perchoir.latitude)) *
+      power(sin(radians(perchoir.longitude - longitude) / 2), 2)));
+    jours := greatest(1, least(5, ceil(km / 300)::int));
+  end if;
+  insert into public.pigeons (expediteur, destinataire, texte, colis, arrive_le)
+  values (auth.uid(), destinataire, trim(texte), colis,
+          now() + (jours || ' days')::interval);
+  return 'envoye_' || jours;
+end;
+$$;
+
+-- Les pigeons de l'arpenteur : reçus et envoyés, avec l'autre partie.
+create or replace function public.mes_pigeons()
+returns table (
+  id bigint,
+  sens text,
+  autre_id uuid,
+  pseudo text,
+  code_arpenteur text,
+  texte text,
+  colis jsonb,
+  envoye_le timestamptz,
+  arrive_le timestamptz,
+  lu boolean
+)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select
+    p.id,
+    case when p.expediteur = auth.uid() then 'envoye' else 'recu' end,
+    case when p.expediteur = auth.uid() then p.destinataire else p.expediteur end,
+    pr.pseudo,
+    pr.code_arpenteur,
+    p.texte,
+    p.colis,
+    p.envoye_le,
+    p.arrive_le,
+    p.lu
+  from public.pigeons p
+  join public.profils pr
+    on pr.id = (case when p.expediteur = auth.uid()
+                     then p.destinataire else p.expediteur end)
+  where p.expediteur = auth.uid() or p.destinataire = auth.uid()
+  order by p.envoye_le desc;
+$$;
+
+-- Prendre le colis : le destinataire marque le pigeon lu (le colis est
+-- appliqué côté client, dans le sac ou la bourse locale).
+create or replace function public.lire_pigeon(id_pigeon bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  nb integer;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  update public.pigeons
+  set lu = true
+  where id = id_pigeon and destinataire = auth.uid() and lu = false;
+  get diagnostics nb = row_count;
+  if nb = 0 then
+    return 'introuvable';
+  end if;
+  return 'lu';
+end;
+$$;
+
+-- ---------- 6. Les alliances vivantes : la fondation (v0.2.72) ----------
+-- Design « Alliances vivantes » arbitré le 2026-12-26 : fondation
+-- MODÉRÉE à 200 florins (payés sur la bourse LOCALE du fondateur, la
+-- base ne voit jamais cet argent), nom UNIQUE au monde (premier
+-- arrivé), citation de 80 caractères au plus gravée sur la banderole,
+-- le fondateur devient Grand Maître (rôle 'gm').
+
+-- Le dernier passage : alimenté par mon_alliance(), il nourrit le
+-- statut « en ligne / vu il y a... » de l'arbre hiérarchique. Jamais
+-- une position : un horodatage de visite, rien d'autre.
+alter table public.profils add column if not exists dernier_passage timestamptz;
+
+-- L'alliance : la Caisse commune (tresorerie) vit en florins réels,
+-- la renommée (renommee) est une JAUGE COLLECTIVE, pas de l'argent :
+-- la Caisse achète, la jauge fait monter l'alliance de niveau.
+create table if not exists public.alliances (
+  id bigint generated always as identity primary key,
+  nom text not null unique,
+  citation text not null default '',
+  fondee_le timestamptz not null default now(),
+  tresorerie integer not null default 0,
+  renommee integer not null default 0,
+  niveau integer not null default 1,
+  grand_maitre uuid not null references public.profils (id) on delete cascade
+);
+
+comment on table public.alliances is
+  'Une alliance : nom unique au monde, citation sur la banderole, Caisse commune en florins, jauge de renommée et niveau collectif.';
+
+-- Les membres : un arpenteur n'appartient qu'à une alliance à la fois
+-- (contrainte unique), toute recrue entre directement Compagnon.
+create table if not exists public.membres_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  arpenteur uuid not null references public.profils (id) on delete cascade,
+  role text not null default 'compagnon',
+  nomme_par uuid references public.profils (id),
+  depuis timestamptz not null default now()
+);
+
+create unique index if not exists un_arpenteur_une_alliance
+  on public.membres_alliances (arpenteur);
+
+alter table public.alliances enable row level security;
+alter table public.membres_alliances enable row level security;
+
+-- Un membre lit SON alliance et le registre de ses collègues ; rien
+-- ne se crée ni ne se modifie depuis le navigateur : tout passe par
+-- les RPC security definer ci-dessous, qui valident côté serveur.
+drop policy if exists alliance_lue_par_ses_membres on public.alliances;
+create policy alliance_lue_par_ses_membres
+  on public.alliances for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = alliances.id
+    )
+  );
+
+drop policy if exists membres_lus_par_les_coles on public.membres_alliances;
+create policy membres_lus_par_les_coles
+  on public.membres_alliances for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = membres_alliances.alliance
+    )
+  );
+
+-- Fonder : le nom est arbitré par la contrainte UNIQUE (premier
+-- arrivé, l'exception unique_violation répond 'nom_pris'). Le rôle
+-- 'gm' (Grand Maître) se pose avec la fondation.
+create or replace function public.creer_alliance(nom text, citation text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  le_nom text := trim(coalesce(nom, ''));
+  la_citation text := trim(coalesce(citation, ''));
+  ma_ligne public.membres_alliances%rowtype;
+  la_nouvelle public.alliances%rowtype;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  if char_length(le_nom) < 3 or char_length(le_nom) > 24 then
+    return 'nom_invalide';
+  end if;
+  if la_citation ~ '[<>]' or char_length(la_citation) > 80 then
+    return 'citation_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances
+    where arpenteur = auth.uid();
+  if found then
+    return 'deja_membre';
+  end if;
+  begin
+    insert into public.alliances (nom, citation, grand_maitre)
+      values (le_nom, la_citation, auth.uid());
+  exception when unique_violation then
+    return 'nom_pris';
+  end;
+  select * into la_nouvelle from public.alliances
+    where grand_maitre = auth.uid()
+    order by id desc limit 1;
+  insert into public.membres_alliances (alliance, arpenteur, role, nomme_par)
+    values (la_nouvelle.id, auth.uid(), 'gm', auth.uid());
+  return 'fondee';
+end;
+$$;
+
+-- Mon alliance : la ligne de l'alliance, mon rôle et le registre des
+-- membres avec leur statut de passage. Met à jour mon dernier passage
+-- (l'arbre affiche « en ligne » sans jamais savoir où je suis).
+create or replace function public.mon_alliance()
+returns json
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+begin
+  if moi is null then
+    return null;
+  end if;
+  update public.profils set dernier_passage = now() where id = moi;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return null;
+  end if;
+  return (
+    select json_build_object(
+      'id', a.id,
+      'nom', a.nom,
+      'citation', a.citation,
+      'niveau', a.niveau,
+      'renommee', a.renommee,
+      'tresorerie', a.tresorerie,
+      'fondee_le', extract(epoch from a.fondee_le),
+      'mon_role', ma_ligne.role,
+      'membres', coalesce((
+        select json_agg(json_build_object(
+          'id', p.id,
+          'pseudo', p.pseudo,
+          'role', m.role,
+          'rang', p.rang,
+          'xp', p.xp,
+          'passe', case
+            when p.dernier_passage is null then 'jamais vu'
+            when p.dernier_passage > now() - interval '2 minutes' then 'en ligne'
+            when p.dernier_passage > now() - interval '1 day' then 'vu aujourd''hui'
+            else 'vu il y a ' || greatest(floor(extract(epoch from now() - p.dernier_passage) / 86400), 1)::int || ' jours'
+          end,
+          'depuis', extract(epoch from m.depuis)
+        ) order by m.depuis)
+        from public.membres_alliances m
+          join public.profils p on p.id = m.arpenteur
+        where m.alliance = a.id
+      ), '[]'::json)
+    )
+    from public.alliances a
+    where a.id = ma_ligne.alliance
+  );
+end;
+$$;
+
+-- ---------- 7. Realtime ----------
 -- Le mode Rencontre (v0.2.65 et suivantes) utilisera les canaux broadcast
 -- de Supabase (supabase.channel('rencontre-...')) : éphémères, jamais
 -- écrits en base, aucune table de positions à créer ici. La position

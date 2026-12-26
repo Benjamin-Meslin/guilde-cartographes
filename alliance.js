@@ -15,7 +15,16 @@
    (feuilles découvertes, florins cotisés, ancienneté, rôles exercés) ;
    les branches se replient. Module autonome comme l'Almanach : aucune
    dépendance aux autres scripts, la palette se lit dans Core si le
-   jeu est là (teinte du style en usage). */
+   jeu est là (teinte du style en usage).
+   v0.2.72 : la fondation devient RÉELLE (design « Alliances vivantes »
+   arbitré le 2026-12-26). Authentifié sans alliance, le volet propose
+   de FONDER : nom unique au monde (3 à 24 caractères, premier arrivé,
+   arbitré par le serveur), citation de 80 caractères au plus gravée
+   sur la banderole, 200 florins pris sur la bourse LOCALE (la Guilde
+   ne tient pas les comptes des bourses), le fondateur devient Grand
+   Maître. Membre d'une alliance, l'arbre affiche la vraie hiérarchie
+   et le statut de passage (« en ligne / vu il y a... », jamais où).
+   Sans compte, l'alliance d'exemple reste en scène. */
 (function () {
   "use strict";
 
@@ -162,6 +171,7 @@
       enLigne: true, vu: "maintenant", feuilles: 0, cotises: 0, anciennete: 0,
       roles: ["Compagnon (aujourd'hui)", "nouvelle recrue"] }
   ];
+  var MEMBRES_EXEMPLE = MEMBRES.slice();   // v0.2.72 : l'exemple se restaure quand le mode réel s'efface
 
   function membre(roleId) {
     for (var i = 0; i < MEMBRES.length; i++) {
@@ -212,6 +222,7 @@
   }
 
   function statutDe(m) {
+    if (m && m.statut) return m.statut;   // v0.2.72 : le statut de passage dicté par le serveur
     return m && m.enLigne ? "en ligne" : "vu " + (m ? m.vu : "longtemps");
   }
 
@@ -334,10 +345,10 @@
     var lignes = [
       statutDe(m),
       "Rang : " + rangDe(m) + " · " + xpDe(m) + " XP",
-      "Feuilles découvertes : " + m.feuilles,
-      "Florins cotisés à la cagnotte : " + m.cotises,
-      "Ancienneté : " + (m.toi || !m.anciennete ? "aujourd'hui" : m.anciennete + " jours"),
-      "Rôles exercés : " + m.roles.join(" ; ")
+      "Feuilles découvertes : " + (m.feuilles == null ? "—" : m.feuilles),
+      "Florins cotisés à la cagnotte : " + (m.cotises == null ? "—" : m.cotises),
+      "Ancienneté : " + (m.anciennete == null ? "à la Guilde" : (m.anciennete === 0 ? "aujourd'hui" : m.anciennete + " jours")),
+      "Rôles exercés : " + (m.roles || []).join(" ; ")
     ];
     for (var i = 0; i < lignes.length; i++) {
       var p = document.createElement("p");
@@ -517,6 +528,7 @@
     var corps = $("corps-alliance");
     if (!corps) return;
     while (corps.firstChild) corps.removeChild(corps.firstChild);
+    MEMBRES = MEMBRES_EXEMPLE.slice();   // v0.2.72 : le retour à l'exemple restaure la distribution
 
     corps.appendChild(paragraphe("Le grand livre de l'alliance : qui tient quel sceau, et où chacun marche. Le mode en ligne ouvrira ici la hiérarchie de ta propre coalition ; en attendant, la Guilde montre l'exemple d'une alliance telle qu'elle la dessinera."));
 
@@ -555,6 +567,295 @@
     dessiner();
   }
 
+  // ---------- v0.2.72 : la fondation réelle (design « Alliances vivantes ») ----------
+
+  var SUPABASE_URL = "https://kmhjsptstqzoqkujmptg.supabase.co";
+  // Clé publique « anon » du projet, gravée dans l'app (v0.2.65) :
+  // publique par design, ce sont les règles RLS du schéma qui protègent
+  // la base. Le repli de scellement reste, si le projet migre un jour.
+  var CLE_ANON = "sb_publishable_I1Puj8Jr2DkZWzvSWcr-Kg_yUVqMTYf";
+  var CLE_STOCKEE = "guilde-cle-supabase";
+  var CDN_SUPABASE = "https://unpkg.com/@supabase/supabase-js@2";
+
+  var PRIX_FONDATION = 200;   // florins, sur la bourse locale (arbitré le 2026-12-26 : fondation modérée)
+
+  var etatEnLigne = { client: null, alliance: null };
+
+  function cle() {
+    if (CLE_ANON) return CLE_ANON;
+    try {
+      return localStorage.getItem(CLE_STOCKEE) || "";
+    } catch (e) { return ""; }
+  }
+
+  function chargerBibliotheque() {
+    if (window.supabase && typeof window.supabase.createClient === "function") {
+      return Promise.resolve(window.supabase);
+    }
+    return new Promise(function (resoudre, rejeter) {
+      var s = document.createElement("script");
+      s.src = CDN_SUPABASE;
+      s.onload = function () { resoudre(window.supabase); };
+      s.onerror = function () { rejeter(new Error("bibliotheque")); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function clientSupabase() {
+    if (etatEnLigne.client) return Promise.resolve(etatEnLigne.client);
+    var laCle = cle();
+    if (!laCle) return Promise.reject(new Error("cle"));
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return Promise.reject(new Error("hors_ligne"));
+    }
+    return chargerBibliotheque().then(function (sup) {
+      // Le client partage la session persistée avec comptes.js et
+      // voliere.js (même projet, même stockage) : auth.uid() vit.
+      etatEnLigne.client = sup.createClient(SUPABASE_URL, laCle);
+      return etatEnLigne.client;
+    });
+  }
+
+  function sessionComptes() {
+    try {
+      if (window.COMPTES && typeof window.COMPTES.session === "function") {
+        return window.COMPTES.session();
+      }
+    } catch (e) { /* comptes.js n'est pas là : mode exemple */ }
+    return null;
+  }
+
+  function bourseLocale() {
+    try {
+      if (window.Core && window.Core.data && typeof window.Core.data.florins === "number") {
+        return window.Core.data.florins;
+      }
+    } catch (e) { /* sans Core, pas de bourse locale à débiter */ }
+    return null;
+  }
+
+  function debiterLocal(n) {
+    try {
+      if (window.Core && typeof window.Core.ajouterFlorins === "function") {
+        window.Core.ajouterFlorins(-n);
+        return true;
+      }
+    } catch (e) { /* sans Core, la fondation se paie d'un remerciement */ }
+    return false;
+  }
+
+  // Le registre du serveur, traduit pour l'arbre : le statut de passage
+  // vient du serveur (jamais où, seulement quand). Les feuilles et les
+  // cotises restent l'affaire de l'exemple : la Guilde ne tient pas les
+  // comptes des bourses des autres.
+  function membresPourArbre(a) {
+    var maSession = sessionComptes();
+    var monId = maSession && maSession.user ? maSession.user.id : null;
+    var sortie = [];
+    var liste = (a && a.membres) || [];
+    for (var i = 0; i < liste.length; i++) {
+      var m = liste[i];
+      var roleId = ROLES[m.role] ? m.role : "compagnon";
+      var jours = m.depuis ? Math.max(0, Math.floor((Date.now() / 1000 - m.depuis) / 86400)) : null;
+      sortie.push({
+        id: m.id,
+        nom: m.pseudo,
+        role: roleId,
+        rang: m.rang || "Compagnon",
+        xp: m.xp || 0,
+        toi: m.id === monId,
+        enLigne: m.passe === "en ligne",
+        statut: m.passe || "jamais vu",
+        feuilles: null,
+        cotises: null,
+        anciennete: jours,
+        roles: [ROLES[roleId].titre + (jours == null ? " (à la Guilde)" : " (" + (jours === 0 ? "aujourd'hui" : jours + " jours") + ")")]
+      });
+    }
+    return sortie;
+  }
+
+  // Le formulaire de fondation : nom unique au monde, citation sur la
+  // banderole, 200 florins sur la bourse locale. Les classes des
+  // Comptes (comptes-champ, comptes-action) font le décor, le module
+  // reste autonome.
+  function rendreFondation(corps) {
+    while (corps.firstChild) corps.removeChild(corps.firstChild);
+
+    corps.appendChild(paragraphe(
+      "Aucune alliance encore à ton nom : la Guilde te laisse fonder la tienne. " +
+      "Le nom est unique au monde (premier arrivé), la citation se grave sur la banderole, " +
+      "et le sceau se paie " + PRIX_FONDATION + " florins, pris sur ta bourse locale. " +
+      "Tu en serais le Grand Maître : le siège le plus lourd, celui qui signe."
+    ));
+
+    var carte = document.createElement("div");
+    var champNom = document.createElement("input");
+    champNom.type = "text";
+    champNom.className = "comptes-champ";
+    champNom.placeholder = "Le nom de l'alliance (3 à 24 caractères)";
+    champNom.maxLength = 24;
+    var champCitation = document.createElement("input");
+    champCitation.type = "text";
+    champCitation.className = "comptes-champ";
+    champCitation.placeholder = "Citation ou dicton (facultatif, 80 caractères au plus)";
+    champCitation.maxLength = 80;
+    var bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "comptes-action";
+    bouton.textContent = "Fonder l'alliance (" + PRIX_FONDATION + " florins)";
+    var message = document.createElement("p");
+    var bourse = bourseLocale();
+    if (bourse == null) {
+      message.textContent = "La Guilde ne voit pas ta bourse : ouvre le jeu, puis reviens.";
+    } else {
+      message.textContent = "Ta bourse : " + bourse + " florins.";
+    }
+    carte.appendChild(champNom);
+    carte.appendChild(champCitation);
+    carte.appendChild(bouton);
+    carte.appendChild(message);
+    corps.appendChild(carte);
+
+    bouton.addEventListener("click", function () {
+      fonder(champNom.value, champCitation.value, function (t) { message.textContent = t; });
+    });
+  }
+
+  // Fonder : le nom d'abord (le serveur arbitre l'unicité, premier
+  // arrivé), les 200 florins ensuite, seulement si le grand livre a
+  // gravé l'alliance. Un échec de débit n'annule rien : la Guilde
+  // garde la fondation offerte à qui n'a pas de bourse locale.
+  function fonder(nom, citation, dire) {
+    var leNom = String(nom || "").trim();
+    if (leNom.length < 3 || leNom.length > 24) {
+      dire("Le nom doit compter de 3 à 24 caractères.");
+      return;
+    }
+    var laCitation = String(citation || "").trim();
+    if (laCitation.length > 80) {
+      dire("La citation doit compter 80 caractères au plus.");
+      return;
+    }
+    var bourse = bourseLocale();
+    if (bourse == null) {
+      dire("La Guilde ne voit pas ta bourse : ouvre le jeu, puis reviens.");
+      return;
+    }
+    if (bourse < PRIX_FONDATION) {
+      dire("Ta bourse est trop légère : il te faut " + PRIX_FONDATION + " florins, tu en as " + bourse + ".");
+      return;
+    }
+    dire("Le grand livre grave ton sceau...");
+    clientSupabase().then(function (client) {
+      return client.rpc("creer_alliance", { nom: leNom, citation: laCitation });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "fondee") {
+        if (debiterLocal(PRIX_FONDATION)) {
+          dire("L'alliance « " + leNom + " » est fondée : " + PRIX_FONDATION +
+            " florins posés sur la table, tu en es le Grand Maître.");
+        } else {
+          dire("L'alliance « " + leNom + " » est fondée : tu en es le Grand Maître.");
+        }
+        charger();
+      } else if (verdict === "nom_pris") {
+        dire("Ce nom est déjà pris : le monde est grand, les noms uniques. Choisis-en un autre.");
+      } else if (verdict === "deja_membre") {
+        dire("Tu es déjà engagé dans une alliance.");
+        charger();
+      } else if (verdict === "nom_invalide") {
+        dire("Le nom doit compter de 3 à 24 caractères.");
+      } else if (verdict === "citation_invalide") {
+        dire("La citation doit compter 80 caractères au plus, et sans caractères de gravure.");
+      } else if (verdict === "hors_session") {
+        dire("Session refermée : reprends-la aux Comptes, puis reviens.");
+      } else {
+        dire("Le grand livre répond : " + verdict);
+      }
+    }).catch(function () {
+      dire("Le grand livre reste fermé (réseau ou clé) : la fondation attend.");
+    });
+  }
+
+  // Charger : membre d'une alliance, l'arbre se remplit du registre
+  // réel ; authentifié sans alliance, la fondation se propose ; sans
+  // compte ou hors ligne, l'exemple reste en scène.
+  function charger() {
+    clientSupabase().then(function (client) {
+      return client.rpc("mon_alliance");
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var a = rep && rep.data;
+      if (!a) {
+        etatEnLigne.alliance = null;
+        var corps = $("corps-alliance");
+        if (corps) rendreFondation(corps);
+        return;
+      }
+      etatEnLigne.alliance = a;
+      rendreAlliance(a);
+    }).catch(function () {
+      remplir();
+    });
+  }
+
+  function rendreAlliance(a) {
+    var corps = $("corps-alliance");
+    if (!corps) return;
+    while (corps.firstChild) corps.removeChild(corps.firstChild);
+
+    MEMBRES = membresPourArbre(a);
+
+    corps.appendChild(paragraphe(
+      "L'arbre de ton alliance : qui tient quel sceau, et la dernière fois que chacun " +
+      "est passé à la Guilde. Les sièges vides attendent leurs titulaires."
+    ));
+
+    var entete = document.createElement("div");
+    entete.className = "alliance-entete";
+    var nom = document.createElement("strong");
+    nom.textContent = a.nom;
+    entete.appendChild(nom);
+    if (a.citation) {
+      var devise = document.createElement("span");
+      devise.className = "alliance-devise";
+      devise.textContent = "« " + a.citation + " »";
+      entete.appendChild(devise);
+    }
+    var meta = document.createElement("span");
+    meta.className = "alliance-meta";
+    var fondee = a.fondee_le ? new Date(a.fondee_le * 1000).toLocaleDateString("fr-FR") : "—";
+    meta.textContent = "Niveau " + (a.niveau || 1) + " · Renommée " + (a.renommee || 0) +
+      " · Caisse commune : " + (a.tresorerie || 0) + " florins · " + MEMBRES.length +
+      (MEMBRES.length > 1 ? " membres" : " membre") + " · fondée le " + fondee;
+    entete.appendChild(meta);
+    corps.appendChild(entete);
+
+    var defile = document.createElement("div");
+    defile.id = "arbre-alliance";
+    defile.className = "arbre-defile";
+    var plan = document.createElement("div");
+    plan.id = "arbre-plan";
+    plan.className = "arbre-plan";
+    defile.appendChild(plan);
+    corps.appendChild(defile);
+
+    var profil = document.createElement("div");
+    profil.id = "profil-alliance";
+    corps.appendChild(profil);
+
+    corps.appendChild(blocEtages());
+    corps.appendChild(paragraphe(
+      "La Caisse commune dira les achats collectifs, et le Registre des Charges ouvrira " +
+      "les quêtes de chacun, du Compagnon au Grand Maître : les briques suivantes de la v1."
+    ));
+
+    plies = {};
+    dessiner();
+  }
+
   // Ouvre le volet : la même mécanique que les autres volets, en
   // autonome (le module ne dépend ni de Core ni de Commissions).
   function ouvrir() {
@@ -563,7 +864,10 @@
     if ($("voile")) $("voile").classList.remove("cache");
     if ($("volet-alliance")) {
       $("volet-alliance").classList.remove("cache");
-      dessiner();
+      // v0.2.72 : le volet suit la session — membre ou fondateur, il
+      // montre la vraie alliance ; sans compte, l'exemple reste.
+      if (sessionComptes()) charger();
+      else dessiner();
     }
   }
 
@@ -573,6 +877,9 @@
     // la roue des options du mode en ligne (roue.js) ; ce module ne le
     // câble plus. Le volet s'ouvre par window.ALLIANCE.ouvrir(), que la
     // roue appelle sur son rayon « Alliance ».
+    // v0.2.72 : si une session vit déjà (restaurée aux Comptes), le
+    // volet se remplit de la vraie alliance dès le départ.
+    if (sessionComptes()) charger();
   }
 
   if (document.readyState === "loading") {
@@ -586,6 +893,8 @@
     redessiner: dessiner,
     membres: function () { return MEMBRES.slice(); },
     roles: function () { return ROLES; },
-    plis: function () { return plies; }
+    plis: function () { return plies; },
+    rafraichir: charger,                                     // v0.2.72 : après un changement côté serveur
+    alliance: function () { return etatEnLigne.alliance; }    // v0.2.72 : la vraie alliance, ou null
   };
 })();
