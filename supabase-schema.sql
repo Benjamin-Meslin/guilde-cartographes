@@ -3,7 +3,9 @@
    v0.2.67 (la Volière : tables perchoirs et pigeons voyageurs), puis en
    v0.2.72 (les alliances vivantes : la fondation, au nom unique), puis
    en v0.2.73 (le Nuage : la sauvegarde de compte), puis en v0.2.74 (le
-   Comptoir : la Caisse commune et son journal).
+   Comptoir : la Caisse commune et son journal), puis en v0.2.77 (le
+   Registre des Charges : primes versées à la Caisse, don plafonné à
+   1 000 florins).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -732,7 +734,9 @@ begin
   if moi is null then
     return 'hors_session';
   end if;
-  if montant is null or montant < 1 or montant > 10000 then
+  -- v0.2.77 : plafond baissé de 10 000 à 1 000 (arbitré par Benjamin le
+  -- 2026-12-27) ; le Registre des Charges versera des primes plus fines.
+  if montant is null or montant < 1 or montant > 1000 then
     return 'montant_invalide';
   end if;
   select * into ma_ligne from public.membres_alliances where arpenteur = moi;
@@ -745,6 +749,44 @@ begin
   insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
     values (ma_ligne.alliance, moi, 'don', montant, 'don volontaire à la Caisse commune');
   return 'depose';
+end;
+$$;
+
+-- v0.2.77 : le Registre des Charges. La part Caisse d'une Charge
+-- accomplie se verse par ce RPC : la prime est frappée par la quête
+-- (elle ne part PAS de la bourse du joueur, contrairement au don), le
+-- sens 'prime' la distingue au journal. La PROGRESSION des Charges
+-- reste locale au premier étage (mêmes moteurs que les commissions) ;
+-- la validation serveur de la progression viendra avec les Charges
+-- authentifiées côté base (design v1, point (e)).
+create or replace function public.verser_prime_charge(montant integer, libelle text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  -- une prime de Charge est modeste : 500 florins au plus (design (d))
+  if montant is null or montant < 1 or montant > 500 then
+    return 'montant_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  update public.alliances
+    set tresorerie = tresorerie + montant
+    where id = ma_ligne.alliance;
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (ma_ligne.alliance, moi, 'prime', montant,
+      coalesce(nullif(trim(libelle), ''), 'prime du Registre des Charges'));
+  return 'prime_versee';
 end;
 $$;
 

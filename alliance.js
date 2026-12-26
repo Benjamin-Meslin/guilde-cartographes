@@ -32,8 +32,23 @@
    locale (pas de cotisation obligatoire, don de 1 à 10 000 florins),
    chaque écriture rejoint le journal (tenu pour l'Archiviste), et
    JAMAIS de retrait personnel : l'alliance n'est pas une banque, un
-   membre qui part ne récupère rien. Les dépenses collectives et les
-   quêtes de Charges viendront par-dessus. */
+   membre qui part ne récupère rien.
+   v0.2.77 : le REGISTRE DES CHARGES (design « Alliances vivantes »,
+   point (c) arbitré le 2026-12-26, arbitrages de Benjamin du
+   2026-12-27 : les 12 rôles d'un coup ; la récompense se partage,
+   et PLUS LE SIÈGE EST HAUT, PLUS LARGE VA LA CAISSE — Compagnon
+   80/20, étage 3 70/30, conseillers 60/40, Chancelier 50/50,
+   Grand Maître 40/60 ; la jauge de renommée attend les achats
+   collectifs). Membre d'une alliance, le volet ouvre sous le
+   Comptoir le Registre : deux Charges actives au plus, prises à
+   l'état local (mêmes moteurs que les commissions : commissions
+   faites, feuilles dévoilées, repères posés, trouvailles, sac,
+   ajustements, fiches, pigeons, herbier, dons, membres), réclamées
+   quand le compte est bon : la part joueur va à la bourse locale,
+   la part Caisse au RPC verser_prime_charge (sens 'prime' au
+   journal), et l'XP suit. Les 12 sièges se lisent tous, chacun ne
+   prend que les siennes. Le don volontaire du Comptoir passe de
+   10 000 à 1 000 florins (arbitré). */
 (function () {
   "use strict";
 
@@ -810,9 +825,433 @@
     });
   }
 
+  // ---------- v0.2.77 : le Registre des Charges (design « Alliances vivantes », point (c)) ----------
+
+  var CLE_CHARGES = "guilde-cartographes-charges-v1";
+  var CHARGES_ACTIVES_MAX = 2;
+
+  // La part de la récompense qui va à la CAISSE, par siège : plus le siège
+  // est haut dans la hiérarchie, plus large va la Caisse (arbitré par
+  // Benjamin le 2026-12-27 : « plus on monte dans la hiérarchie, moins on
+  // gagne de florins proportionnellement »).
+  var PARTS_CAISSE = {
+    compagnon: 20,
+    eclaireur: 30, intendant: 30, marechal: 35,
+    archiviste: 40, carto: 40, diplomate: 40, naturaliste: 40, ornitho: 40,
+    tresorier: 50, chancelier: 50,
+    gm: 60
+  };
+
+  // Les Charges de chaque siège : deux par siège au premier étage, chacune
+  // branchée sur un moteur LOCAL déjà en jeu (les mêmes que les
+  // commissions). Les moteurs qui n'existent pas encore (expéditions de
+  // groupe, pactes territoriaux, nominations, achats collectifs, BirdNet)
+  // attendront leurs briques : ici, pas de coquille vide, que du vrai.
+  var CHARGES = {
+    compagnon: [
+      { id: "c_releve", nom: "Relevé d'alliance", texte: "Accomplis 3 commissions au nom de l'alliance.", cible: 3, source: "faites", montant: 90, xp: 30 },
+      { id: "c_balise", nom: "Balisage de route", texte: "Pose 2 repères personnels sur la carte.", cible: 2, source: "marqueurs", montant: 60, xp: 20 }
+    ],
+    eclaireur: [
+      { id: "e_vierge", nom: "Zone vierge", texte: "Dévoile 5 feuilles d'atlas.", cible: 5, source: "feuilles", montant: 100, xp: 30 },
+      { id: "e_signal", nom: "Signalement", texte: "Ramasse 3 trouvailles sur les chemins.", cible: 3, source: "trouvailles", montant: 80, xp: 25 }
+    ],
+    intendant: [
+      { id: "i_reserves", nom: "Les réserves", texte: "Verse 50 florins de dons à la Caisse commune.", cible: 50, source: "dons_florins", montant: 80, xp: 25 },
+      { id: "i_sac", nom: "Plein sac", texte: "Réunis 2 objets dans ton sac.", cible: 2, source: "inventaire", montant: 60, xp: 20 }
+    ],
+    marechal: [
+      { id: "m_defi", nom: "Défi des arpenteurs", texte: "Accomplis 4 commissions d'un trait.", cible: 4, source: "faites", montant: 120, xp: 40 },
+      { id: "m_expedition", nom: "Petite expédition", texte: "Dévoile 6 feuilles d'atlas en marchant.", cible: 6, source: "feuilles", montant: 130, xp: 45 }
+    ],
+    archiviste: [
+      { id: "a_cartotheque", nom: "La cartothèque", texte: "Dévoile 4 feuilles d'atlas.", cible: 4, source: "feuilles", montant: 100, xp: 30 },
+      { id: "a_fiches", nom: "Registre des cartographes", texte: "Trouve 1 fiche de cartographe.", cible: 1, source: "fiches", montant: 80, xp: 25 }
+    ],
+    carto: [
+      { id: "cc_mise", nom: "Mise au net", texte: "Ajuste 3 éléments mal posés de la carte.", cible: 3, source: "ajustements", montant: 110, xp: 35 },
+      { id: "cc_tri", nom: "Triangulation d'équipe", texte: "Accomplis 2 commissions.", cible: 2, source: "faites", montant: 90, xp: 30 }
+    ],
+    diplomate: [
+      { id: "d_pigeon", nom: "Pigeon inter-alliances", texte: "Envoie 2 pigeons voyageurs.", cible: 2, source: "pigeons", montant: 100, xp: 30 },
+      { id: "d_parole", nom: "Porte-parole", texte: "Ajuste 2 éléments de la carte.", cible: 2, source: "ajustements", montant: 90, xp: 25 }
+    ],
+    tresorier: [
+      { id: "t_comptes", nom: "Comptes justes", texte: "Verse 2 dons à la Caisse commune.", cible: 2, source: "dons_nombre", montant: 90, xp: 25 },
+      { id: "t_appro", nom: "Approvisionnement", texte: "Verse 100 florins de dons (cumul).", cible: 100, source: "dons_florins", montant: 140, xp: 40 }
+    ],
+    chancelier: [
+      { id: "ch_ordre", nom: "Bon ordre de marche", texte: "Accomplis 3 commissions.", cible: 3, source: "faites", montant: 100, xp: 30 },
+      { id: "ch_noblesse", nom: "Noblesse de fonction", texte: "Verse 1 don à la Caisse commune.", cible: 1, source: "dons_nombre", montant: 70, xp: 20 }
+    ],
+    gm: [
+      { id: "gm_grandeur", nom: "Grandeur de l'alliance", texte: "Verse 150 florins de dons à la Caisse (cumul).", cible: 150, source: "dons_florins", montant: 180, xp: 50 },
+      { id: "gm_fondation", nom: "Fondation élargie", texte: "Accueille 1 nouveau membre dans l'alliance.", cible: 1, source: "membres", montant: 160, xp: 45 }
+    ],
+    naturaliste: [
+      { id: "b_planches", nom: "Planches d'herbier", texte: "Identifie 2 plantes du Cabinet.", cible: 2, source: "referencements", montant: 100, xp: 30 },
+      { id: "b_herbiervivant", nom: "Herbier vivant", texte: "Presse 1 planche dans l'herbier.", cible: 1, source: "planches", montant: 80, xp: 25 }
+    ],
+    ornitho: [
+      { id: "o_airs", nom: "Le savoir des airs", texte: "Envoie 3 pigeons voyageurs.", cible: 3, source: "pigeons", montant: 110, xp: 30 },
+      { id: "o_horizons", nom: "Regard aux horizons", texte: "Dévoile 4 feuilles d'atlas.", cible: 4, source: "feuilles", montant: 100, xp: 30 }
+    ]
+  };
+
+  // Les sièges d'assistance portent les Charges de leur voie d'expertise.
+  var SIEGES_ASSISTANTS = { herboriste: "naturaliste", phyto: "naturaliste", guetteur: "ornitho", compteur: "ornitho" };
+
+  // Les voies d'expertise demandent un livre du récit (design, point (f) :
+  // Botaniste au livre 2, Ornithologue au livre 3 ; au premier étage la
+  // vérification reste locale, la base authentifiera plus tard).
+  var PREREQUIS_LIVRE = { naturaliste: 2, ornitho: 3 };
+
+  function etatCommissions() {
+    try {
+      if (window.Commissions && typeof window.Commissions.etatPourSauvegarde === "function") {
+        return window.Commissions.etatPourSauvegarde() || {};
+      }
+    } catch (e) { /* sans le moteur, les compteurs liés restent à zéro */ }
+    return {};
+  }
+
+  // Chaque source se lit dans l'état public du jeu, toujours défensivement :
+  // le Registre ne doit jamais casser le volet si un moteur manque.
+  function compterSource(source) {
+    var etat = etatCommissions();
+    if (source === "faites") return typeof etat.faites === "number" ? etat.faites : 0;
+    if (source === "trouvailles") return (etat.trouvailles && Array.isArray(etat.trouvailles.ramassees)) ? etat.trouvailles.ramassees.length : 0;
+    if (source === "inventaire") return Array.isArray(etat.inventaire) ? etat.inventaire.length : 0;
+    if (source === "ajustements") return (etat.ajustements && typeof etat.ajustements === "object") ? Object.keys(etat.ajustements).length : 0;
+    if (source === "fiches") return typeof etat.fiches === "number" ? etat.fiches : 0;
+    if (source === "dons_florins") return etatCharges().donsFlorins;
+    if (source === "dons_nombre") return etatCharges().donsNombre;
+    if (source === "membres") return MEMBRES.length;
+    try {
+      if (source === "marqueurs") return (window.Core.data.marqueurs && Array.isArray(window.Core.data.marqueurs.liste)) ? window.Core.data.marqueurs.liste.length : 0;
+      if (source === "feuilles") return Array.isArray(window.Core.data.feuilles) ? window.Core.data.feuilles.length : 0;
+      if (source === "referencements") return (window.Core.data.naturaliste && typeof window.Core.data.naturaliste.referencements === "number") ? window.Core.data.naturaliste.referencements : 0;
+      if (source === "planches") return (window.Core.data.naturaliste && Array.isArray(window.Core.data.naturaliste.herbier)) ? window.Core.data.naturaliste.herbier.length : 0;
+      if (source === "pigeons") {
+        if (window.VOLIERE && typeof window.VOLIERE.pigeons === "function") {
+          var ps = window.VOLIERE.pigeons() || [];
+          var n = 0;
+          for (var i = 0; i < ps.length; i++) if (ps[i] && ps[i].sens === "envoye") n++;
+          return n;
+        }
+      }
+    } catch (e) { /* le jeu n'est pas encore ouvert : la source attend */ }
+    return 0;
+  }
+
+  // L'état des Charges vit dans SON tiroir localStorage (module autonome) :
+  // actives (avec la base de compte posée à la prise), reprises, et les
+  // dons comptés depuis la v0.2.77 (branchés dans verser() au verdict
+  // 'depose' : les dons d'avant ne se comptent pas, la Caisse non plus).
+  function etatCharges() {
+    var etat = { actives: [], reprises: {}, donsNombre: 0, donsFlorins: 0, primesDue: [] };
+    try {
+      var brut = localStorage.getItem(CLE_CHARGES);
+      if (brut) {
+        var lu = JSON.parse(brut);
+        if (lu && typeof lu === "object") {
+          if (Array.isArray(lu.actives)) etat.actives = lu.actives;
+          if (lu.reprises && typeof lu.reprises === "object") etat.reprises = lu.reprises;
+          if (typeof lu.donsNombre === "number") etat.donsNombre = lu.donsNombre;
+          if (typeof lu.donsFlorins === "number") etat.donsFlorins = lu.donsFlorins;
+          if (Array.isArray(lu.primesDue)) etat.primesDue = lu.primesDue;
+        }
+      }
+    } catch (e) { /* Registre vierge : pas de Charges en cours */ }
+    return etat;
+  }
+
+  function sauverEtatCharges(etat) {
+    try { localStorage.setItem(CLE_CHARGES, JSON.stringify(etat)); } catch (e) { /* le Registre attend le stockage */ }
+  }
+
+  function compterDon(n) {
+    var etat = etatCharges();
+    etat.donsNombre += 1;
+    etat.donsFlorins += n;
+    sauverEtatCharges(etat);
+  }
+
+  function monRoleEffectif(a) {
+    var r = (a && typeof a.mon_role === "string") ? a.mon_role : "compagnon";
+    if (!ROLES[r]) r = "compagnon";
+    if (SIEGES_ASSISTANTS[r]) r = SIEGES_ASSISTANTS[r];
+    return r;
+  }
+
+  function chargeParId(id) {
+    for (var role in CHARGES) {
+      var liste = CHARGES[role];
+      for (var i = 0; i < liste.length; i++) {
+        if (liste[i].id === id) return { role: role, charge: liste[i] };
+      }
+    }
+    return null;
+  }
+
+  function livreDuJoueur() {
+    try {
+      if (window.Core && window.Core.data && typeof window.Core.data.livre === "number") return window.Core.data.livre;
+    } catch (e) {}
+    return 1;
+  }
+
+  function prerequisTenu(role) {
+    if (!PREREQUIS_LIVRE[role]) return true;
+    return livreDuJoueur() >= PREREQUIS_LIVRE[role];
+  }
+
+  function prendreCharge(id) {
+    var etat = etatCharges();
+    if (etat.actives.length >= CHARGES_ACTIVES_MAX) return false;
+    for (var i = 0; i < etat.actives.length; i++) {
+      if (etat.actives[i].id === id) return false;
+    }
+    var trouve = chargeParId(id);
+    if (!trouve) return false;
+    etat.actives.push({ id: id, base: compterSource(trouve.charge.source), pris_le: Date.now() });
+    sauverEtatCharges(etat);
+    return true;
+  }
+
+  function abandonnerCharge(id) {
+    var etat = etatCharges();
+    var reste = [];
+    for (var i = 0; i < etat.actives.length; i++) {
+      if (etat.actives[i].id !== id) reste.push(etat.actives[i]);
+    }
+    etat.actives = reste;
+    sauverEtatCharges(etat);
+  }
+
+  // La part Caisse d'une Charge : elle est frappée par la quête (elle ne
+  // part jamais de la bourse du joueur), le RPC la porte à la Caisse et la
+  // grave au journal au sens 'prime'. Si la Caisse est injoignable, la
+  // prime reste due et se ressert à chaque passage au Registre.
+  function verserPrime(montant, libelle, dire) {
+    clientSupabase().then(function (client) {
+      return client.rpc("verser_prime_charge", { montant: montant, libelle: libelle });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "prime_versee") {
+        dire("La Caisse a reçu " + montant + " florins de prime : l'écriture est au journal.");
+        charger();
+      } else {
+        garderPrimeDue(montant, libelle);
+        dire("La Caisse refuse pour l'heure (" + verdict + ") : " + montant + " florins de prime attendent au Registre.");
+      }
+    }).catch(function () {
+      garderPrimeDue(montant, libelle);
+      dire("La Caisse est injoignable : " + montant + " florins de prime attendent au Registre, ils repartiront d'eux-mêmes.");
+    });
+  }
+
+  function garderPrimeDue(montant, libelle) {
+    var etat = etatCharges();
+    etat.primesDue.push({ montant: montant, libelle: libelle });
+    sauverEtatCharges(etat);
+  }
+
+  function resservirPrimesDue(dire) {
+    var etat = etatCharges();
+    if (!etat.primesDue.length) return;
+    var premiere = etat.primesDue[0];
+    var reste = etat.primesDue.slice(1);
+    etat.primesDue = reste;
+    sauverEtatCharges(etat);
+    verserPrime(premiere.montant, premiere.libelle, dire);
+  }
+
+  // La réclamation : le compte est bon, la part joueur va à la bourse
+  // locale et l'XP suit (moteurs locaux), la part Caisse part au RPC.
+  function reclamerCharge(id, dire) {
+    var trouve = chargeParId(id);
+    if (!trouve) return;
+    var charge = trouve.charge;
+    var etat = etatCharges();
+    var maLigne = null;
+    for (var i = 0; i < etat.actives.length; i++) {
+      if (etat.actives[i].id === id) maLigne = etat.actives[i];
+    }
+    if (!maLigne) return;
+    var progres = compterSource(charge.source) - maLigne.base;
+    if (progres < charge.cible) {
+      dire("La Charge n'est pas remplie encore : " + Math.max(0, progres) + " sur " + charge.cible + ".");
+      return;
+    }
+    var reste = [];
+    for (var j = 0; j < etat.actives.length; j++) {
+      if (etat.actives[j].id !== id) reste.push(etat.actives[j]);
+    }
+    etat.actives = reste;
+    etat.reprises[id] = (etat.reprises[id] || 0) + 1;
+    sauverEtatCharges(etat);
+    var partCaisse = PARTS_CAISSE[trouve.role] || 40;
+    var auJoueur = Math.floor(charge.montant * (100 - partCaisse) / 100);
+    var aLaCaisse = charge.montant - auJoueur;
+    try {
+      if (window.Core && typeof window.Core.ajouterFlorins === "function") window.Core.ajouterFlorins(auJoueur);
+      if (window.Core && typeof window.Core.ajouterXp === "function") window.Core.ajouterXp(charge.xp);
+    } catch (e) { /* sans le jeu ouvert, la part locale attend */ }
+    dire("Charge tenue : " + auJoueur + " florins pour ta bourse et " + charge.xp + " XP" +
+      (aLaCaisse > 0 ? ", " + aLaCaisse + " florins pour la Caisse commune." : "."));
+    if (aLaCaisse > 0) {
+      verserPrime(aLaCaisse, charge.nom, dire);
+    } else {
+      charger();
+    }
+  }
+
+  // Le bloc du volet : ton siège, tes Charges en cours, le catalogue de
+  // ton siège, et la lecture des autres sièges (le Registre complet des
+  // 12 rôles se voit, chacun ne prend que les siennes).
+  function blocRegistre(a) {
+    var d = document.createElement("details");
+    d.id = "registre-charges";
+    var s = document.createElement("summary");
+    s.textContent = "Le Registre des Charges";
+    d.appendChild(s);
+
+    d.appendChild(paragraphe(
+      "Chaque siège porte ses Charges, deux en cours au plus, prises contre l'état de ta " +
+      "carte (commissions, feuilles, repères, pigeons, herbier, dons...). La récompense se " +
+      "partage entre ta bourse et la Caisse commune : plus le siège est haut, plus large " +
+      "va la Caisse."
+    ));
+
+    var roleNu = (a && typeof a.mon_role === "string" && ROLES[a.mon_role]) ? a.mon_role : "compagnon";
+    var role = monRoleEffectif(a);
+    var etat = etatCharges();
+    var message = document.createElement("p");
+
+    // Le siège garde son titre propre : la voie d'expertise (le Naturaliste
+    // pour l'Herboriste, l'Ornithologue pour le Guetteur) ne porte que les
+    // Charges, pas le nom du siège.
+    var siegeAffiche = ROLES[roleNu].titre +
+      (roleNu !== role ? ", rattaché à la voie du " + ROLES[role].titre : "");
+    var ligneSiege = paragraphe("Ton siège : " + siegeAffiche + ".");
+    if (!prerequisTenu(role)) {
+      ligneSiege.textContent = "Ton siège : " + siegeAffiche + ", mais il demande le livre " +
+        PREREQUIS_LIVRE[role] + " : avance l'histoire pour en lever le sceau.";
+    }
+    d.appendChild(ligneSiege);
+    d.appendChild(message);
+
+    // Les Charges en cours
+    if (etat.actives.length === 0) {
+      d.appendChild(paragraphe(
+        "Aucune Charge en cours : prends-en une (" + CHARGES_ACTIVES_MAX + " au plus), et le Registre comptera."
+      ));
+    } else {
+      for (var i = 0; i < etat.actives.length; i++) {
+        var active = etat.actives[i];
+        var trouve = chargeParId(active.id);
+        if (!trouve) continue;
+        var charge = trouve.charge;
+        var progres = Math.max(0, compterSource(charge.source) - active.base);
+        var carte = document.createElement("div");
+        carte.appendChild(paragraphe(
+          "« " + charge.nom + " » : " + charge.texte + " " + Math.min(progres, charge.cible) + " / " + charge.cible +
+          ". Prime : " + charge.montant + " fl (" + (100 - (PARTS_CAISSE[trouve.role] || 40)) + " % bourse, " +
+          (PARTS_CAISSE[trouve.role] || 40) + " % Caisse) et " + charge.xp + " XP."
+        ));
+        var boutons = document.createElement("div");
+        (function (activeRef) {
+          var boutonPrendre = document.createElement("button");
+          boutonPrendre.type = "button";
+          boutonPrendre.className = "comptes-action";
+          boutonPrendre.textContent = progres >= charge.cible ? "Réclamer la prime" : "Compter à nouveau";
+          boutonPrendre.addEventListener("click", function () {
+            var trouve2 = chargeParId(activeRef.id);
+            if (!trouve2) return;
+            var progres2 = Math.max(0, compterSource(trouve2.charge.source) - activeRef.base);
+            if (progres2 >= trouve2.charge.cible) {
+              reclamerCharge(activeRef.id, function (t) { message.textContent = t; });
+            } else {
+              message.textContent = "Le Registre recompte : " + progres2 + " sur " + trouve2.charge.cible + ".";
+              if (etatEnLigne.alliance) rendreAlliance(etatEnLigne.alliance);
+            }
+          });
+          var boutonQuitter = document.createElement("button");
+          boutonQuitter.type = "button";
+          boutonQuitter.className = "comptes-action";
+          boutonQuitter.textContent = "Déposer la Charge";
+          boutonQuitter.addEventListener("click", function () {
+            abandonnerCharge(activeRef.id);
+            message.textContent = "Charge déposée : le Registre n'en garde rancune.";
+            if (etatEnLigne.alliance) rendreAlliance(etatEnLigne.alliance);
+          });
+          boutons.appendChild(boutonPrendre);
+          boutons.appendChild(boutonQuitter);
+        })(active);
+        carte.appendChild(boutons);
+        d.appendChild(carte);
+      }
+    }
+
+    // Le catalogue de ton siège
+    var liste = CHARGES[role] || [];
+    for (var k = 0; k < liste.length; k++) {
+      var deja = false;
+      for (var m = 0; m < etat.actives.length; m++) {
+        if (etat.actives[m].id === liste[k].id) deja = true;
+      }
+      if (deja) continue;
+      var bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "comptes-action";
+      bouton.textContent = "Prendre : " + liste[k].nom;
+      if (!prerequisTenu(role)) bouton.disabled = true;
+      bouton.addEventListener("click", (function (id) {
+        return function () {
+          var prises = prendreCharge(id);
+          if (prises) {
+            message.textContent = "Charge prise : le Registre compte à partir de maintenant.";
+          } else {
+            message.textContent = "Le Registre n'ouvre que " + CHARGES_ACTIVES_MAX + " Charges à la fois.";
+          }
+          if (etatEnLigne.alliance) rendreAlliance(etatEnLigne.alliance);
+        };
+      })(liste[k].id));
+      d.appendChild(bouton);
+    }
+
+    // La lecture des autres sièges : le Registre des 12 se lit en entier.
+    var autres = document.createElement("details");
+    var sAutres = document.createElement("summary");
+    sAutres.textContent = "Les Charges des autres sièges";
+    autres.appendChild(sAutres);
+    var sieges = ORDRE_ARBRE.slice();
+    sieges.push("compagnon");
+    for (var w = 0; w < sieges.length; w++) {
+      var rid = sieges[w];
+      var effectif = SIEGES_ASSISTANTS[rid] || rid;
+      var noms = [];
+      var lautre = CHARGES[effectif] || [];
+      for (var x = 0; x < lautre.length; x++) noms.push(lautre[x].nom);
+      autres.appendChild(paragraphe(
+        ROLES[rid].titre + (noms.length ? " : " + noms.join(", ") + "." : " : ses Charges attendent leur brique.")
+      ));
+    }
+    d.appendChild(autres);
+
+    // Les primes restées dues se resservent au passage
+    d.addEventListener("toggle", function () {
+      if (d.open) resservirPrimesDue(function (t) { message.textContent = t; });
+    });
+
+    return d;
+  }
+
   // ---------- v0.2.74 : le Comptoir de la Caisse commune ----------
 
-  var DON_MAX = 10000;   // un don compte de 1 à 10 000 florins : la main large, sans erreur de plume
+  var DON_MAX = 1000;   // v0.2.77 : baissé de 10 000 à 1 000 (arbitré par Benjamin) : la main large, sans vider la bourse
 
   // Le Comptoir : la Caisse de l'alliance, ses dons volontaires et le
   // journal des écritures. Jamais de retrait personnel : l'alliance
@@ -899,6 +1338,7 @@
       if (rep && rep.error) throw new Error("rpc");
       var verdict = rep && rep.data;
       if (verdict === "depose") {
+        compterDon(n); // v0.2.77 : le Registre des Charges compte les dons pour l'Intendant, le Trésorier et le Grand Maître
         if (debiterLocal(n)) {
           dire(n + " florins déposés à la Caisse commune : le journal en garde l'écriture.");
         } else {
@@ -966,10 +1406,12 @@
     corps.appendChild(profil);
 
     corps.appendChild(blocComptoir(a));   // v0.2.74 : dons volontaires et journal des écritures
+    corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)
     corps.appendChild(blocEtages());
     corps.appendChild(paragraphe(
-      "Le Registre des Charges ouvrira les quêtes de chacun, du Compagnon au Grand " +
-      "Maître, et les dépenses collectives viendront au Comptoir : les briques suivantes de la v1."
+      "Les dépenses collectives au Comptoir (achats, primes, prêts de l'Intendant), la jauge " +
+      "de renommée qui fera monter l'alliance de niveau et les nominations des sièges : les " +
+      "briques suivantes de la v1."
     ));
 
     plies = {};
@@ -1010,6 +1452,16 @@
 
   window.ALLIANCE = {
     ouvrir: ouvrir,
+    // v0.2.77 : la roue ouvre le volet directement sur le Registre des
+    // Charges (son rayon « Quêtes », design point (g)).
+    ouvrirRegistre: function () {
+      ouvrir();
+      var d = document.getElementById("registre-charges");
+      if (d) {
+        d.open = true;
+        try { d.scrollIntoView(); } catch (e) { /* le parchemin se suffit d'être ouvert */ }
+      }
+    },
     redessiner: dessiner,
     membres: function () { return MEMBRES.slice(); },
     roles: function () { return ROLES; },

@@ -42,6 +42,20 @@
       }
     },
     {
+      // v0.2.77 : le rayon Quêtes (design « Alliances vivantes », point (g)) :
+      // il ouvre le Registre des Charges du volet Alliance (point (c)).
+      icone: "📜",
+      libelle: "Quêtes",
+      note: "le Registre des Charges",
+      ouvrir: function () {
+        if (window.ALLIANCE && typeof window.ALLIANCE.ouvrirRegistre === "function") {
+          window.ALLIANCE.ouvrirRegistre();
+        } else if (window.ALLIANCE && typeof window.ALLIANCE.ouvrir === "function") {
+          window.ALLIANCE.ouvrir();
+        }
+      }
+    },
+    {
       icone: "🕊",
       libelle: "Volière",
       note: "les pigeons voyageurs",
