@@ -1,7 +1,8 @@
 /* Schéma Supabase de La Guilde des Cartographes - v0.2.64 (comptes),
    complété en v0.2.66 (amis : mes_amis rend aussi id_demande), puis en
    v0.2.67 (la Volière : tables perchoirs et pigeons voyageurs), puis en
-   v0.2.72 (les alliances vivantes : la fondation, au nom unique).
+   v0.2.72 (les alliances vivantes : la fondation, au nom unique), puis
+   en v0.2.73 (le Nuage : la sauvegarde de compte).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -653,7 +654,53 @@ begin
 end;
 $$;
 
--- ---------- 7. Realtime ----------
+-- ---------- 7. Le Nuage : la sauvegarde de compte (v0.2.73) ----------
+-- Incident du 2026-12-26 : « Effacer et réinitialiser » du site emporte
+-- la sauvegarde locale (localStorage) avec le cache. Le Nuage corrige le
+-- fond : chaque arpenteur connecté garde UNE copie de sa sauvegarde
+-- dans la base, écrite par le jeu au plus une fois par minute, relue au
+-- démarrage pour proposer la reprise. Personne d'autre que son
+-- propriétaire ne lit ni n'écrit cette ligne (RLS ci-dessous).
+
+create table if not exists public.sauvegardes (
+  arpenteur uuid primary key references public.profils (id) on delete cascade,
+  contenu jsonb not null,
+  taille integer not null default 0,
+  maj_le timestamptz not null default now()
+);
+
+comment on table public.sauvegardes is
+  'Le Nuage de la Guilde : une copie de sauvegarde par arpenteur, relue pour reprendre après un appareil vidé.';
+
+alter table public.sauvegardes enable row level security;
+
+-- Un coffre de sauvegarde, pas un grenier : 2 Mo au plus. La paire
+-- drop/add garde le schéma rejouable sans risque.
+alter table public.sauvegardes
+  drop constraint if exists taille_coffre;
+
+alter table public.sauvegardes
+  add constraint taille_coffre check (taille <= 2000000);
+
+-- RLS : seul le propriétaire lit et écrit SA ligne ; jamais de delete
+-- client (une sauvegarde dans le nuage ne disparaît pas par accident).
+drop policy if exists sauvegarde_lue_par_son_propre on public.sauvegardes;
+create policy sauvegarde_lue_par_son_propre
+  on public.sauvegardes for select
+  using (arpenteur = auth.uid());
+
+drop policy if exists sauvegarde_ecrite_par_son_propre on public.sauvegardes;
+create policy sauvegarde_ecrite_par_son_propre
+  on public.sauvegardes for insert
+  with check (arpenteur = auth.uid());
+
+drop policy if exists sauvegarde_maj_par_son_propre on public.sauvegardes;
+create policy sauvegarde_maj_par_son_propre
+  on public.sauvegardes for update
+  using (arpenteur = auth.uid())
+  with check (arpenteur = auth.uid());
+
+-- ---------- 8. Realtime ----------
 -- Le mode Rencontre (v0.2.65 et suivantes) utilisera les canaux broadcast
 -- de Supabase (supabase.channel('rencontre-...')) : éphémères, jamais
 -- écrits en base, aucune table de positions à créer ici. La position

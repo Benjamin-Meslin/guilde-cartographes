@@ -28,6 +28,15 @@
  * v0.2.59 : la graineterie de Timothée Sauvage. Le clic sur son
  * marqueur G (second livre seulement) ouvre son dialogue, comme chez
  * Capucine et Barnabé (garde de distance inchangée).
+ * v0.2.73 : le Nuage de la Guilde (nuage.js). Quand une session de compte
+ * vit, chaque sauvegarde locale part aussi dans la base (table
+ * sauvegardes, une ligne par arpenteur, RLS : personne d'autre ne la
+ * lit), au plus une copie par minute ; au démarrage, si le nuage garde
+ * une copie PLUS RÉCENTE que l'appareil (ou que l'appareil repart de
+ * zéro), le jeu propose de la reprendre. Vider les données du site ne
+ * perd plus rien : le compte garde l'avance (incident du 2026-12-26 :
+ * histoire, styles et collectionnables perdus au « Effacer et
+ * réinitialiser », l'export manuel était le seul filet).
  */
 "use strict";
 
@@ -787,10 +796,19 @@
     if (window.CARNET && typeof window.CARNET.etatPourSauvegarde === "function") {
       data.carnet = window.CARNET.etatPourSauvegarde();
     }
+    // v0.2.73 : l'horodatage de l'appareil, pour comparer au Nuage.
+    data.dateMaj = Date.now();
     try {
       localStorage.setItem(CLE_SAUVEGARDE, JSON.stringify(data));
     } catch (err) {
       statut("Impossible de sauvegarder (stockage plein ?)");
+    }
+    // v0.2.73 : le Nuage de la Guilde emporte une copie sur le compte
+    // quand une session vit. window.NUAGE est facultatif : sans lui, le
+    // jeu reste exactement celui d'avant, et le nuage n'est jamais
+    // bloquant (l'appareil reste la source de vérité).
+    if (window.NUAGE && typeof window.NUAGE.enregistrer === "function") {
+      try { window.NUAGE.enregistrer(contenuExport()); } catch (err) { /* le nuage attend */ }
     }
   }
 
@@ -860,6 +878,7 @@
         if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
         if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
         if (typeof lu.livre === "number") data.livre = lu.livre; // v0.2.56 : le second livre ouvert par le tournant du récit
+        if (typeof lu.dateMaj === "number") data.dateMaj = lu.dateMaj; // v0.2.73 : l'horodatage suit la sauvegarde (comparaison au Nuage)
       }
     } catch (err) {
       statut("Sauvegarde illisible, départ à zéro");
@@ -867,6 +886,30 @@
     dernierRang = rangIndex();
     primeFeuillesEnAttente = verserPrimeFeuilles(lu); // le carton s'ouvre une fois la carte prête
     honneursEnAttente = verserHonneurs(lu, true); // v0.2.38 : les rangs d'avant la mise à jour se paient aussi
+  }
+
+  // v0.2.73 : le paquet exporté, un seul artisan pour le parchemin
+  // téléchargé ET la copie du Nuage (mêmes champs, même vérité).
+  function contenuExport() {
+    return {
+      jeu: "guilde-cartographes",
+      version: 4,
+      date: new Date().toISOString(),
+      dateMaj: typeof data.dateMaj === "number" ? data.dateMaj : Date.now(), // v0.2.73
+      xp: data.xp,
+      florins: data.florins,
+      feuilles: data.feuilles,
+      guilde: data.guilde,
+      commissions: data.commissions,
+      naturaliste: data.naturaliste || null, // v0.2.46 : herbier du Cabinet
+      carnet: data.carnet || null, // v0.2.50 : pages du Carnet de croquis
+      triangulation: data.triangulation,
+      marqueurs: data.marqueurs,
+      primeFeuilles: data.primeFeuilles === true,
+      honneurs: data.honneurs || { verses: {}, dons: {} },
+      livre: data.livre || 1, // v0.2.56 : le second livre ouvert par le tournant du récit
+      capteurCapInverse: data.capteurCapInverse === true
+    };
   }
 
   function exporter() {
@@ -883,24 +926,7 @@
     nom = nom.replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
     data.nomSauvegarde = nom;
     sauver(); // le nom survit à la session, proposé au prochain export
-    var contenu = {
-      jeu: "guilde-cartographes",
-      version: 4,
-      date: new Date().toISOString(),
-      xp: data.xp,
-      florins: data.florins,
-      feuilles: data.feuilles,
-      guilde: data.guilde,
-      commissions: data.commissions,
-      naturaliste: data.naturaliste || null, // v0.2.46 : herbier du Cabinet
-      carnet: data.carnet || null, // v0.2.50 : pages du Carnet de croquis
-      triangulation: data.triangulation,
-      marqueurs: data.marqueurs,
-      primeFeuilles: data.primeFeuilles === true,
-      honneurs: data.honneurs || { verses: {}, dons: {} },
-      livre: data.livre || 1, // v0.2.56 : le second livre ouvert par le tournant du récit
-      capteurCapInverse: data.capteurCapInverse === true
-    };
+    var contenu = contenuExport();
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1836,6 +1862,8 @@
     position: function () { return dernierePosition; },
     statut: statut,
     sauver: sauver,
+    restaurerContenu: chargerContenuSauvegarde, // v0.2.73 : le Nuage rend une sauvegarde (même chemin que 📂 Charger)
+    contenuPourNuage: contenuExport, // v0.2.73 : la copie qui part dans le nuage
     distanceMetres: distanceMetres,
     ajouterXp: ajouterXp,
     ajouterFlorins: ajouterFlorins,
