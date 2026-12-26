@@ -93,6 +93,20 @@
  * commissions de botanique). La loupe de campagne reste refusée
  * (arbitrage de Benjamin). Les effets se posent au boot comme à
  * l'achat (l'achat vit dans la sauvegarde boutique).
+ * v0.2.60 : le bouton « Changer de lieu » change vraiment de lieu :
+ * la régénération du rendez-vous, du repère, des jalons de Théodore
+ * et du comptoir exclut le lieu courant (même POI, ou si proche qu'on
+ * y est déjà : 60 m), puis choisit parmi les AUTRES lieux autour de
+ * l'arpenteur ; sans rien d'autre à portée, la Guilde garde son
+ * rendez-vous et le dit, au lieu de replanter au même endroit.
+ * v0.2.61 : la victoire d'une quête ne referme plus le mini-jeu d'une
+ * autre : terminerCommission et terminerChapitre referment tout le
+ * reste mais rendent le volet au mini-jeu en cours ; l'arrivée sur
+ * place d'une autre commission, ou du rendez-vous du chapitre,
+ * n'ouvre plus sa fiche par-dessus (un statut renvoie au Journal).
+ * Et les commissions à mini-jeu du Journal (croquis, grimoire, plan
+ * déchiré, message chiffré) gagnent « Ouvrir la commission » : la
+ * fiche se rouvre même refermée, plus jamais de quête inaccessible.
  */
 "use strict";
 
@@ -237,6 +251,9 @@ window.Commissions = (function () {
   var messageGeneration = null;
   var messageItineraire = null;
   var trace = null; // { ref: id de commission ou "histoire", lat, lon, nom }
+  // v0.2.61 : la commission (ou le chapitre, "histoire") dont le mini-jeu
+  // occupe le volet. Une victoire ailleurs ne le referme plus.
+  var miniJeuOuvertPour = null;
 
   // ------------------------------------------------------------------
   // Utilitaires
@@ -307,12 +324,33 @@ window.Commissions = (function () {
     $("voile").classList.add("cache");
     var volets = document.querySelectorAll(".volet");
     for (var i = 0; i < volets.length; i++) volets[i].classList.add("cache");
+    miniJeuOuvertPour = null; // v0.2.61 : volet refermé, plus personne dedans
   }
 
   function afficherVolet(id) {
     fermerVolets();
     $("voile").classList.remove("cache");
     $(id).classList.remove("cache");
+  }
+
+  // v0.2.61 : un mini-jeu occupe-t-il le volet ?
+  function miniJeuOccupe() {
+    var v = $("volet-mini-jeu");
+    return !!(v && !v.classList.contains("cache"));
+  }
+
+  // v0.2.61 : la victoire d'une autre quête ne referme plus le mini-jeu
+  // en cours. On referme tout le reste (fiches, journal, boutique), puis
+  // on rend le volet au mini-jeu d'une AUTRE quête ; le mini-jeu de la
+  // quête qui se rend, lui, se referme comme avant.
+  function fermerVoletsSaufMiniJeu(idQuete) {
+    var pour = miniJeuOuvertPour;
+    var garder = pour !== null && pour !== idQuete && miniJeuOccupe();
+    fermerVolets();
+    if (!garder) return;
+    $("voile").classList.remove("cache");
+    $("volet-mini-jeu").classList.remove("cache");
+    miniJeuOuvertPour = pour;
   }
 
   // ------------------------------------------------------------------
@@ -416,6 +454,22 @@ window.Commissions = (function () {
       if (d < dMin) { dMin = d; meilleur = pool[i]; }
     }
     return meilleur;
+  }
+
+  // v0.2.60 : le bouton « Changer de lieu » doit changer le lieu. Un
+  // candidat trop proche du rendez-vous courant (même POI, ou à moins
+  // de 60 m : la même place peut changer d'identifiant d'une réponse
+  // Overpass à l'autre) ne se reprend pas : la régénération choisit
+  // parmi les AUTRES lieux, et la Guilde garde son rendez-vous quand
+  // rien d'autre ne s'offre.
+  function horsLieu(pool, lieu) {
+    var v = [];
+    for (var i = 0; i < pool.length; i++) {
+      if (lieu && pool[i].id === lieu.id) continue;
+      if (lieu && Core.distanceMetres(pool[i].lat, pool[i].lon, lieu.lat, lieu.lon) < ECART_PIQUET_M) continue;
+      v.push(pool[i]);
+    }
+    return v;
   }
 
   // ------------------------------------------------------------------
@@ -2557,7 +2611,13 @@ window.Commissions = (function () {
         if (dj <= RAYON_ACTIVATION_M) {
           c.surPlace = true;
           Core.sauver();
-          ouvrirFicheCommission(c);
+          // v0.2.61 : un mini-jeu en cours ne se referme plus : la fiche
+          // attend sagement au Journal (📜), elle s'y rouvre désormais.
+          if (miniJeuOccupe()) {
+            Core.statut("Sur place pour « " + c.titre + " » : achève ton mini-jeu, sa fiche t'attend au Journal (📜).");
+          } else {
+            ouvrirFicheCommission(c);
+          }
           changements = true;
         }
       }
@@ -2589,7 +2649,12 @@ window.Commissions = (function () {
           if (dr <= RAYON_ACTIVATION_M) {
             etat.chapitreSurPlace = true;
             Core.sauver();
-            ouvrirDialogueHistoire();
+            // v0.2.61 : idem côté récit, le dialogue attend au Journal.
+            if (miniJeuOccupe()) {
+              Core.statut("Le rendez-vous du chapitre est atteint : achève ton mini-jeu, le dialogue t'attend au Journal (📜).");
+            } else {
+              ouvrirDialogueHistoire();
+            }
             changements = true;
           }
         }
@@ -2751,6 +2816,7 @@ window.Commissions = (function () {
       conteneur.appendChild(note);
     }
     afficherVolet("volet-mini-jeu");
+    miniJeuOuvertPour = c.id; // v0.2.61 : ce mini-jeu occupe le volet
     var fin = function (reussi, score, capture) {
       if (reussi) {
         collerAuCarnet(c, capture, score); // v0.2.50 : la page réussie rejoint le carnet
@@ -2879,7 +2945,7 @@ window.Commissions = (function () {
     }
     Core.sauver();
     majMarqueurs();
-    fermerVolets();
+    fermerVoletsSaufMiniJeu(c.id); // v0.2.61 : le mini-jeu d'une autre quête garde son volet
     if ($("volet-journal") && !$("volet-journal").classList.contains("cache")) majJournal();
     if (etat.faites === 1) {
       setTimeout(function () {
@@ -2994,7 +3060,15 @@ window.Commissions = (function () {
         .then(function (pools) {
           var pool = pools[ch.cat] || [];
           if (!pool.length) { Core.statut("Aucun repère trouvé autour de toi : déplace-toi et relis la lettre."); return; }
-          etat.rendezVous = plusProche(pool, p[1], p[0]);
+          // v0.2.60 : régénérer doit changer le repère : le rendez-vous
+          // courant ne se reprend pas ; sans autre lieu, la Guilde
+          // garde le sien et le dit.
+          var autre = horsLieu(pool, etat.rendezVous);
+          if (!autre.length) {
+            Core.statut("Aucun autre " + H.CATEGORIES[ch.cat].libelle + " autour de toi : la Guilde garde celui-ci. Éloigne-toi, puis reprends la lettre.");
+            return;
+          }
+          etat.rendezVous = plusProche(autre, p[1], p[0]);
           Core.sauver();
           majMarqueurs();
           fermerVolets();
@@ -3012,8 +3086,16 @@ window.Commissions = (function () {
         .then(function (pools) {
           var fond = (pools.banc || []).concat(pools.fontaine || [], pools.pointDeVue || [], pools.oeuvre || []);
           if (fond.length < ch.etapes) { Core.statut("Pas assez de lieux pour l'itinéraire autour de toi."); return; }
+          // v0.2.60 : replanter doit déplacer les jalons : la première
+          // étape courante ne se reprend pas comme point de départ.
+          var ancienneBase = etat.itineraire ? etat.itineraire.etapes[0] : null;
+          var departs = horsLieu(fond, ancienneBase);
+          if (!departs.length) {
+            Core.statut("Aucun autre départ pour les pas de Théodore : éloigne-toi, puis replante-les.");
+            return;
+          }
           var etapes = [];
-          var base = plusProche(fond, p[1], p[0]);
+          var base = plusProche(departs, p[1], p[0]);
           etapes.push(base);
           var reste = fond.filter(function (f) { return f.id !== base.id; });
           while (etapes.length < ch.etapes && reste.length) {
@@ -3040,10 +3122,16 @@ window.Commissions = (function () {
       overpass(p[1], p[0], ["mairie"], 3000)
         .then(function (pools) {
           var pool = pools.mairie || [];
-          if (pool.length) {
-            etat.rendezVous = plusProche(pool, p[1], p[0]);
-          } else {
+          if (!pool.length) {
             etat.rendezVous = { id: "ici", lat: p[1], lon: p[0], nom: "ici même" };
+          } else {
+            // v0.2.60 : l'épilogue aussi change vraiment de lieu.
+            var autreE = horsLieu(pool, etat.rendezVous);
+            if (!autreE.length) {
+              Core.statut("Aucune autre mairie autour de toi : la Guilde garde son rendez-vous. Éloigne-toi, puis reprends la lettre.");
+              return;
+            }
+            etat.rendezVous = plusProche(autreE, p[1], p[0]);
           }
           Core.sauver();
           majMarqueurs();
@@ -3067,7 +3155,14 @@ window.Commissions = (function () {
         if (!pool.length) {
           etat.rendezVous = { id: "ici", lat: p[1], lon: p[0], nom: "ici même" };
         } else {
-          etat.rendezVous = plusProche(pool, p[1], p[0]);
+          // v0.2.60 : le comptoir change vraiment de lieu : le
+          // rendez-vous courant ne se reprend pas.
+          var autre = horsLieu(pool, etat.rendezVous);
+          if (!autre.length) {
+            Core.statut("Aucun autre comptoir autour de toi : la Guilde garde son rendez-vous. Éloigne-toi, puis reprends la lettre.");
+            return;
+          }
+          etat.rendezVous = plusProche(autre, p[1], p[0]);
         }
         Core.sauver();
         majMarqueurs();
@@ -3138,6 +3233,7 @@ window.Commissions = (function () {
     var ecran = document.createElement("div");
     conteneur.appendChild(ecran);
     afficherVolet("volet-mini-jeu");
+    miniJeuOuvertPour = "histoire"; // v0.2.61 : le mini-jeu du chapitre occupe le volet
     var fin = function (reussi, score, capture) {
       if (reussi) {
         collerAuCarnet(ch, capture, score); // v0.2.50 : le croquis du chapitre se colle aussi
@@ -3217,7 +3313,7 @@ window.Commissions = (function () {
     etat.itineraire = null;
     Core.sauver();
     majMarqueurs();
-    fermerVolets();
+    fermerVoletsSaufMiniJeu("histoire"); // v0.2.61 : le mini-jeu d'une commission garde son volet
     var suivante = chapitreCourant();
     var memeChapitre = !!(suivante && suivante.chap === ch.chap);
     if (memeChapitre) {
@@ -4933,6 +5029,13 @@ window.Commissions = (function () {
         item.appendChild(detail);
         var actions = document.createElement("div");
         actions.className = "mini-jeu-actions";
+        // v0.2.61 : les commissions à mini-jeu se rouvrent du Journal,
+        // même refermées : la fiche (et son jeu) ne se perdent plus.
+        if (cc.type === "croquis" || cc.type === "grimoire" || cc.type === "carteDechiree" || cc.type === "messageChiffre") {
+          actions.appendChild(boutonBloc("📂 Ouvrir la commission", cc.surPlace ? "btn-principal" : "btn-secondaire", function () {
+            ouvrirFicheCommission(cc);
+          }));
+        }
         actions.appendChild(boutonBloc(
           trace && trace.ref === cc.id ? "🧭 Effacer l'itinéraire" : "🧭 Tracer l'itinéraire",
           "btn-secondaire",
