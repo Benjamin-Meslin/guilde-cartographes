@@ -37,6 +37,11 @@
  * perd plus rien : le compte garde l'avance (incident du 2026-12-26 :
  * histoire, styles et collectionnables perdus au « Effacer et
  * réinitialiser », l'export manuel était le seul filet).
+ * v0.2.75 : la Guilde rend ses dons. Un rang déjà versé ne se repaie
+ * jamais, mais un don manquant se réapplique au boot et à l'import
+ * (restitutions) : la rose des vents du rang Arpenteur, perdue au
+ * chargement d'un parchemin qui disait le rang versé sans emporter le
+ * don, revient d'elle-même. Un don de rang versé ne se perd jamais.
  */
 "use strict";
 
@@ -674,9 +679,27 @@
     var promotions = [];
     var donsOfferts = [];
     var remboursements = [];
+    var restitutions = [];
     for (var i = 1; i <= rangMax; i++) {
       var h = HONNEURS_RANGS[i];
-      if (!h || verses[h.cle] === true) continue;
+      if (!h) continue;
+      if (verses[h.cle] === true) {
+        // v0.2.75 : un rang déjà versé ne se repaie JAMAIS, mais la
+        // Guilde REND ses dons : un don manquant (sauvegarde perdue,
+        // parchemin d'import vieilli) se réapplique, sans rien devoir.
+        // Incident du 2026-12-26 : la rose des vents du rang Arpenteur
+        // ne revenait plus après le chargement d'un parchemin qui
+        // disait le rang versé mais n'emportait pas le don.
+        for (var j2 = 0; j2 < h.dons.length; j2++) {
+          var donVieux = h.dons[j2];
+          if (!donsMarques[donVieux.id] && !donDejaPossede(lu, donVieux)) {
+            appliquerDonSurSauvegarde(lu, donVieux);
+            donsMarques[donVieux.id] = true;
+            restitutions.push(donVieux);
+          }
+        }
+        continue;
+      }
       total += h.dotation;
       promotions.push({ rang: i, titre: TITRES[i].titre, dotation: h.dotation });
       for (var j = 0; j < h.dons.length; j++) {
@@ -693,9 +716,9 @@
     }
     hon.verses = verses;
     hon.dons = donsMarques;
-    if (!promotions.length) return null;
+    if (!promotions.length && !restitutions.length) return null;
     data.florins += total;
-    var bilan = { promotions: promotions, florins: total, dons: donsOfferts, remboursements: remboursements };
+    var bilan = { promotions: promotions, florins: total, dons: donsOfferts, remboursements: remboursements, restitutions: restitutions };
     // Le versement s'écrit AUSSITÔT dans la sauvegarde persistée : fermer le
     // jeu avant le premier mouvement ne perd rien, recharger ne re-paie pas.
     // (Relecture du brut courant : la prime des feuilles a pu écrire avant.)
@@ -718,6 +741,17 @@
 
   function annoncerHonneurs(bilan) {
     if (!bilan) return;
+    // v0.2.75 : la restitution seule (rang versé, don manquant rendu)
+    // a sa propre voix : rien à payer, rien à promouvoir.
+    if (!bilan.promotions.length && bilan.restitutions && bilan.restitutions.length) {
+      var nomsRendus = [];
+      for (var r0 = 0; r0 < bilan.restitutions.length; r0++) nomsRendus.push(bilan.restitutions[r0].nom);
+      celebrer("Honneurs de la Guilde",
+        "La Guilde te rend " + nomsRendus.join(", ") +
+        " : un don de rang versé ne se perd jamais.");
+      statut("Honneurs de la Guilde : " + nomsRendus.join(", ") + " rendu(s).");
+      return;
+    }
     var titres = [];
     for (var i = 0; i < bilan.promotions.length; i++) titres.push(bilan.promotions[i].titre);
     var phrase = "L'Atlas reconnaît le chemin déjà parcouru : " + titres.join(", ") + ". " +
@@ -733,6 +767,11 @@
       phrase += " (" + nomsR.join(", ") + " déjà en ta possession : prix remboursé)";
     }
     phrase += ".";
+    if (bilan.restitutions && bilan.restitutions.length) {
+      var nomsR2 = [];
+      for (var k2 = 0; k2 < bilan.restitutions.length; k2++) nomsR2.push(bilan.restitutions[k2].nom);
+      phrase += " La Guilde te rend " + nomsR2.join(", ") + " : un don de rang versé ne se perd jamais.";
+    }
     celebrer("Honneurs de la Guilde", phrase);
     statut("Honneurs de la Guilde : " + bilan.florins + " fl versés pour tes rangs gagnés avant cette mise à jour.");
   }
