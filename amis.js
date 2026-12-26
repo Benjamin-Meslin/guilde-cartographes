@@ -1,10 +1,14 @@
-/* Amis de la Guilde : le carnet d'amitiés par code d'arpeteur (v0.2.66),
+/* Amis de la Guilde : le carnet d'amitiés par code d'arpenteur (v0.2.66),
    brique n° 3 du mode en ligne. Pas d'annuaire public : on ne trouve un
    arpenteur QUE par son code, donné de bouche à oreille (ou par pigeon).
    Le bouton « 🤝 Amis » vit à côté de la roue de l'Alliance : l'amitié
    se demande d'égal à égal, sans passer par l'Alliance, et le mode
    Rencontre (opt-in) s'appuiera sur ce graphe distinct : il montrera
    la position à TOUS les amis acceptés, jamais à la seule alliance.
+   v0.2.82 : la volière des amis NICHE dans ce volet, sous le carnet
+   (le volet volière autonome et le bouton « 🕊 Volière » de la
+   colonne Guilde s'effacent) : le bloc replié vient de
+   window.VOLIERE.blocAmis(), garde défensive si la volière manque.
    Les règles gravées du design v1 (arbitré le 2026-12-26) tiennent
    toujours : la position ne se partage qu'en mode Rencontre,
    volontairement, jamais en continu, jamais en base.
@@ -27,7 +31,7 @@
   var CLE_STOCKEE = "guilde-cle-supabase";
   var CDN_SUPABASE = "https://unpkg.com/@supabase/supabase-js@2";
 
-  // Le code d'arpeteur, même alphabet que le schéma SQL (sans O/0,
+  // Le code d'arpenteur, même alphabet que le schéma SQL (sans O/0,
   // I/1, L/U/V : il se dicte à voix haute sans ambiguïté).
   var ALPHABET_CODE = "ABCDEFGHJKMNPQRSTWXYZ23456789";
   var TAILLE_CODE = 6;
@@ -197,7 +201,7 @@
   function rendreSansSession(corps) {
     var c = carte();
     c.appendChild(titre("Prends rang dans la Guilde"));
-    c.appendChild(paragraphe("L'amitié se scelle entre comptes : ouvre d'abord un compte d'arpeteur (ou reprends ta session) pour échanger les codes, puis reviens ici."));
+    c.appendChild(paragraphe("L'amitié se scelle entre comptes : ouvre d'abord un compte d'arpenteur (ou reprends ta session) pour échanger les codes, puis reviens ici."));
     c.appendChild(bouton("Ouvrir les comptes", function () {
       if (window.COMPTES && typeof window.COMPTES.ouvrir === "function") {
         window.COMPTES.ouvrir();
@@ -212,8 +216,8 @@
     // Inviter : le code, seul chemin vers un arpenteur.
     var c1 = carte();
     c1.appendChild(titre("Inviter un arpenteur"));
-    c1.appendChild(paragraphe("Dicte-lui ta demande par son code d'arpeteur, six caractères reçus de sa bouche (pas d'annuaire : le code est le seul chemin vers lui)."));
-    c1.appendChild(champ("amis-code", "Code d'arpeteur"));
+    c1.appendChild(paragraphe("Dicte-lui ta demande par son code d'arpenteur, six caractères reçus de sa bouche (pas d'annuaire : le code est le seul chemin vers lui)."));
+    c1.appendChild(champ("amis-code", "Code d'arpenteur"));
     c1.appendChild(bouton("Envoyer la demande", function () { envoyerDemande(); }));
     corps.appendChild(c1);
 
@@ -241,7 +245,7 @@
     c3.appendChild(titre("Ton carnet d'amis"));
     var acceptes = liste.filter(function (l) { return l.statut === "accepte"; });
     if (acceptes.length === 0) {
-      c3.appendChild(paragraphe("Ton carnet est vide : échange tes codes d'arpeteur, de bouche à oreille ou par pigeon, pour vous retrouver."));
+      c3.appendChild(paragraphe("Ton carnet est vide : échange tes codes d'arpenteur, de bouche à oreille ou par pigeon, pour vous retrouver."));
     } else {
       for (var j = 0; j < acceptes.length; j++) {
         c3.appendChild(lien(acceptes[j].pseudo, acceptes[j].code_arpenteur, "au carnet", []));
@@ -278,6 +282,12 @@
     if (!cle()) { rendreCle(corps); return; }
     if (!etat.session) { rendreSansSession(corps); return; }
     rendreCarnet(corps);
+    // v0.2.82 : la volière des amis niche sous le carnet (bloc replié,
+    // le volet volière autonome et le bouton de la colonne Guilde
+    // s'effacent) ; garde défensive si le module manque.
+    if (window.VOLIERE && typeof window.VOLIERE.blocAmis === "function") {
+      corps.appendChild(window.VOLIERE.blocAmis());
+    }
   }
 
   function chargerListe(c) {

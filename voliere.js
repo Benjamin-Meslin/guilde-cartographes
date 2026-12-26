@@ -27,6 +27,19 @@
    GRATUITS (aucun péage, jamais, la règle convenue), le colis reste
    permis, et les pigeons reçus et envoyés se lisent sous les deux
    onglets (ils sont partagés : même table, même perchoir).
+   v0.2.82 : la volière NICHE dans les volets (demande de Benjamin du
+   2026-12-27 : « il faut une volière dans l'onglet ami et une
+   volière dans l'onglet alliance »). Fin du volet autonome et du
+   bouton « 🕊 Volière » de la colonne Guilde : le bloc replié « La
+   volière des amis » vit sous le carnet du volet 🤝 Amis
+   (VOLIERE.blocAmis), le bloc « La volière de l'alliance » vit dans
+   le volet 🛡 Alliance, entre l'arbre et le Comptoir
+   (VOLIERE.blocAlliance). Chaque bloc porte ses champs et son
+   message sous son préfixe (voliere-amis-*, voliere-alliance-*), et
+   repeint son hôte à chaque synchronisation. Le rayon 🕊 de la roue
+   reste, comme RACCOURCI (arbitré avec Benjamin) :
+   VOLIERE.ouvrirAlliance pose un drapeau, ouvre le volet Alliance,
+   et le bloc volière y arrive déplié, une fois.
    Module autonome comme les Comptes et les Amis : même projet Supabase,
    même clé publique gravée, bibliothèque chargée à la demande, tout
    l'arbitrage tranché côté serveur par les RPC du schéma
@@ -48,11 +61,12 @@
   var CLE_STOCKEE = "guilde-cle-supabase";
   var CDN_SUPABASE = "https://unpkg.com/@supabase/supabase-js@2";
 
-  var PRIX_PIGEON = 10;   // florins, sur la bourse locale (gratuit entre membres d'une alliance, à venir)
+  var PRIX_PIGEON = 10;   // florins, sur la bourse locale (GRATUIT dans la volière de l'alliance)
   var TAILLE_MESSAGE = 500;
   var JOURS_SANS_PERCHOIR = 3; // miroir du schéma : trois jours au jugé
 
-  var etat = { client: null, session: null, amis: null, pigeons: null, alliance: null, onglet: "amis" };
+  var etat = { client: null, session: null, amis: null, pigeons: null, alliance: null,
+    blocs: [], deplierAlliance: false, charge: false, erreur: null };
 
   // ---------- Clé ----------
 
@@ -213,11 +227,17 @@
     return b;
   }
 
-  function message(texte) {
-    if ($("voliere-message")) $("voliere-message").textContent = texte;
+  // v0.2.82 : plus de zone de message unique : chaque bloc niché porte
+  // la sienne, sous son préfixe. dire(t) résout l'élément COURANT au
+  // moment de l'appel : si la synchronisation a repeint le bloc entre-
+  // temps, le message tombe dans la zone neuve, jamais dans une zone
+  // détachée du volet.
+  function faireDire(prefixe) {
+    return function (t) {
+      var z = $(prefixe + "message");
+      if (z) z.textContent = t;
+    };
   }
-
-  function vider(corps) { corps.textContent = ""; }
 
   function valeur(id) {
     var el = $(id);
@@ -243,7 +263,10 @@
     return !isNaN(temps) && temps <= Date.now();
   }
 
-  // ---------- Les visages du volet ----------
+  // ---------- Les faces propres à un bloc ----------
+  // (hors ligne, clé manquante, session refermée : elles restent
+  // atteignables si le réseau ou la session meurt pendant qu'un bloc
+  // est déjà niché dans son volet)
 
   function rendreHorsLigne(corps) {
     var c = carte();
@@ -252,18 +275,18 @@
     corps.appendChild(c);
   }
 
-  function rendreCle(corps) {
+  function rendreCle(corps, prefixe, dire) {
     var c = carte();
     c.appendChild(titre("Sceller la clé publique"));
     c.appendChild(paragraphe("Ouvre le projet Supabase de la Guilde, Settings puis API : copie la clé « anon public ». C'est une clé publique par design (ce sont les règles RLS du schéma supabase-schema.sql qui protègent la base), elle peut vivre sur ton appareil."));
-    var bloc = champTexte("voliere-cle", "Clé publique (anon)");
+    var bloc = champTexte(prefixe + "cle", "Clé publique (anon)");
     c.appendChild(bloc);
     c.appendChild(bouton("Sceller cette clé", function () {
-      var v = valeur("voliere-cle");
-      if (!v) { message("Colle d'abord la clé publique, arpenteur."); return; }
+      var v = valeur(prefixe + "cle");
+      if (!v) { dire("Colle d'abord la clé publique, arpenteur."); return; }
       configurer(v);
-      rafraichir().then(function () {
-        message("Clé scellée sur ton appareil.");
+      synchroniser().then(function () {
+        dire("Clé scellée sur ton appareil.");
         return null;
       });
     }));
@@ -273,7 +296,7 @@
   function rendreSansSession(corps) {
     var c = carte();
     c.appendChild(titre("Prends rang dans la Guilde"));
-    c.appendChild(paragraphe("Les pigeons ne volent qu'entre arpenteurs inscrits : ouvre un compte d'arpeteur (ou reprends ta session), puis reviens à la volière."));
+    c.appendChild(paragraphe("Les pigeons ne volent qu'entre arpenteurs inscrits : ouvre un compte d'arpenteur (ou reprends ta session), puis reviens à la volière."));
     c.appendChild(bouton("Ouvrir les comptes", function () {
       if (window.COMPTES && typeof window.COMPTES.ouvrir === "function") {
         window.COMPTES.ouvrir();
@@ -282,9 +305,121 @@
     corps.appendChild(c);
   }
 
-  // ---------- L'onglet des amis : lâcher, recevoir, suivre ----------
+  function rendreEnAttente(corps) {
+    var c = carte();
+    c.appendChild(titre("La volière ouvre ses cages..."));
+    corps.appendChild(c);
+  }
 
-  function rendreOngletAmis(corps) {
+  function rendreErreur(corps, e) {
+    var c = carte();
+    c.appendChild(titre("La volière hésite"));
+    c.appendChild(paragraphe(erreurTexte(e)));
+    corps.appendChild(c);
+  }
+
+  // ---------- Les blocs nichés (v0.2.82) ----------
+  // Chaque volière vit dans SON volet : le bloc des amis sous le
+  // carnet du volet 🤝 Amis, le bloc de l'alliance dans le volet
+  // 🛡 Alliance. Un bloc = un details replié : summary, zone de
+  // message (id préfixé), puis les cartes. Les repeints reconstruisent
+  // tout le bloc : seuls les champs au préfixe du bloc vivent dans le
+  // DOM (les deux blocs peuvent coexister).
+
+  function blocAmis() {
+    var d = document.createElement("details");
+    d.id = "voliere-amis";
+    d.className = "voliere-bloc";
+    garderBloc(d);
+    peindreAmis(d);
+    synchroniser();
+    return d;
+  }
+
+  function blocAlliance() {
+    var d = document.createElement("details");
+    d.id = "voliere-alliance";
+    d.className = "voliere-bloc";
+    // le rayon 🕊 de la roue est un raccourci : le drapeau posé par
+    // ouvrirAlliance() fait arriver ce bloc DÉPLIÉ, une fois.
+    if (etat.deplierAlliance) {
+      d.open = true;
+      etat.deplierAlliance = false;
+      if (typeof d.scrollIntoView === "function") d.scrollIntoView();
+    }
+    garderBloc(d);
+    peindreAlliance(d);
+    synchroniser();
+    return d;
+  }
+
+  // Un seul bloc vivant par volière : quand son volet se repeint, le
+  // bloc précédent (détaché) cède sa place au dernier niché.
+  function garderBloc(d) {
+    var restants = [];
+    for (var i = 0; i < etat.blocs.length; i++) {
+      if (etat.blocs[i].id !== d.id) restants.push(etat.blocs[i]);
+    }
+    restants.push(d);
+    etat.blocs = restants;
+  }
+
+  function peindreLesBlocs() {
+    for (var i = 0; i < etat.blocs.length; i++) {
+      if (etat.blocs[i].id === "voliere-amis") peindreAmis(etat.blocs[i]);
+      else if (etat.blocs[i].id === "voliere-alliance") peindreAlliance(etat.blocs[i]);
+    }
+  }
+
+  function peindreAmis(d) {
+    var dire = faireDire("voliere-amis-");
+    d.textContent = "";
+    var s = document.createElement("summary");
+    s.textContent = "La volière des amis";
+    d.appendChild(s);
+    var zone = document.createElement("p");
+    zone.id = "voliere-amis-message";
+    zone.className = "comptes-message";
+    zone.setAttribute("role", "status");
+    d.appendChild(zone);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      rendreHorsLigne(d);
+      return;
+    }
+    if (etat.erreur) { rendreErreur(d, etat.erreur); return; }
+    if (!cle()) { rendreCle(d, "voliere-amis-", dire); return; }
+    if (!etat.charge) { rendreEnAttente(d); return; }
+    if (!etat.session) { rendreSansSession(d); return; }
+    rendreFormulaireAmis(d, dire);
+    rendrePigeons(d, dire);
+  }
+
+  function peindreAlliance(d) {
+    var dire = faireDire("voliere-alliance-");
+    d.textContent = "";
+    var s = document.createElement("summary");
+    s.textContent = "La volière de l'alliance";
+    d.appendChild(s);
+    var zone = document.createElement("p");
+    zone.id = "voliere-alliance-message";
+    zone.className = "comptes-message";
+    zone.setAttribute("role", "status");
+    d.appendChild(zone);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      rendreHorsLigne(d);
+      return;
+    }
+    if (etat.erreur) { rendreErreur(d, etat.erreur); return; }
+    if (!cle()) { rendreCle(d, "voliere-alliance-", dire); return; }
+    if (!etat.charge) { rendreEnAttente(d); return; }
+    if (!etat.session) { rendreSansSession(d); return; }
+    rendreFormulaireAlliance(d, dire);
+    rendrePigeons(d, dire);
+  }
+
+  // ---------- La volière des amis : lâcher, recevoir, suivre ----------
+
+  function rendreFormulaireAmis(corps, dire) {
     var amis = (etat.amis || []).filter(function (l) { return l.statut === "accepte"; });
 
     // Lâcher un pigeon.
@@ -296,28 +431,28 @@
       var options = amis.map(function (l) {
         return { valeur: l.id, libelle: l.pseudo + " (" + l.code_arpenteur + ")" };
       });
-      c1.appendChild(champChoix("voliere-ami", "Destinataire", options));
-      c1.appendChild(champMessage("voliere-texte", "Message (500 caractères au plus)"));
-      c1.appendChild(champTexte("voliere-florins", "Joindre des florins (facultatif)"));
+      c1.appendChild(champChoix("voliere-amis-ami", "Destinataire", options));
+      c1.appendChild(champMessage("voliere-amis-texte", "Message (500 caractères au plus)"));
+      c1.appendChild(champTexte("voliere-amis-florins", "Joindre des florins (facultatif)"));
       var types = typesDuSac();
       var optionsObjet = [{ valeur: "", libelle: "aucun objet" }].concat(
         types.map(function (t) {
           return { valeur: t.nom, libelle: t.nom + " " + t.emoji + " (" + t.valeur + " fl)" };
         })
       );
-      c1.appendChild(champChoix("voliere-objet", "Joindre un objet du sac (facultatif)", optionsObjet));
+      c1.appendChild(champChoix("voliere-amis-objet", "Joindre un objet du sac (facultatif)", optionsObjet));
       c1.appendChild(paragraphe("Le pigeon coûte " + PRIX_PIGEON + " fl, pris sur ta bourse locale" +
         (bourse() === null ? "" : " (tu portes " + bourse() + " fl)") +
-        ". Entre membres d'une même alliance, il vole GRATUIT : c'est l'onglet « Volière de l'alliance »."));
-      c1.appendChild(bouton("Lâcher le pigeon", function () { envoyer(); }));
+        ". Entre membres d'une même alliance, il vole GRATUIT : c'est la volière de l'alliance, dans le volet 🛡 Alliance."));
+      c1.appendChild(bouton("Lâcher le pigeon", function () { envoyer("voliere-amis-", false, dire); }));
     }
     corps.appendChild(c1);
   }
 
   // v0.2.80 : les pigeons reçus et envoyés sont PARTAGÉS par les deux
-  // volières (même table, même perchoir) : ils se peignent sous
-  // l'onglet ouvert, quel qu'il soit.
-  function rendrePigeons(corps) {
+  // volières (même table, même perchoir) : ils se peignent dans les
+  // DEUX blocs nichés, quel que soit le volet ouvert.
+  function rendrePigeons(corps, dire) {
     // Les pigeons reçus : arrivés se lisent, en vol se devinent.
     var c2 = carte();
     c2.appendChild(titre("Pigeons reçus"));
@@ -326,7 +461,7 @@
       c2.appendChild(paragraphe("Aucun pigeon au perchoir pour l'heure."));
     } else {
       for (var i = 0; i < recus.length; i++) {
-        c2.appendChild(peindrePigeon(recus[i], true));
+        c2.appendChild(peindrePigeon(recus[i], true, dire));
       }
     }
     corps.appendChild(c2);
@@ -339,13 +474,13 @@
       c3.appendChild(paragraphe("Aucun pigeon en vol de ton côté."));
     } else {
       for (var j = 0; j < envoyes.length; j++) {
-        c3.appendChild(peindrePigeon(envoyes[j], false));
+        c3.appendChild(peindrePigeon(envoyes[j], false, dire));
       }
     }
     corps.appendChild(c3);
   }
 
-  function peindrePigeon(p, recu) {
+  function peindrePigeon(p, recu, dire) {
     var ligne = document.createElement("div");
     ligne.className = "voliere-pigeon";
     var entete = document.createElement("div");
@@ -375,14 +510,14 @@
       ligne.appendChild(paragraphe("colis : " + colis.nom + " " + (colis.emoji || "") + (p.lu ? " (pris)" : "")));
     }
     if (recu && colis && !p.lu) {
-      ligne.appendChild(bouton("Prendre le colis", function () { prendreColis(p); }));
+      ligne.appendChild(bouton("Prendre le colis", function () { prendreColis(p, dire); }));
     }
     return ligne;
   }
 
-  // ---------- L'onglet de l'alliance : la volière réelle (v0.2.80) ----------
+  // ---------- La volière de l'alliance : la volière réelle (v0.2.80) ----------
 
-  function rendreOngletAlliance(corps) {
+  function rendreFormulaireAlliance(corps, dire) {
     var c1 = carte();
     c1.appendChild(titre("La volière de l'alliance"));
     var a = etat.alliance;
@@ -411,58 +546,69 @@
     var options = membres.map(function (m) {
       return { valeur: m.id, libelle: m.pseudo + " (" + (m.rang || "Compagnon") + ")" };
     });
-    c1.appendChild(champChoix("voliere-ami", "Destinataire", options));
-    c1.appendChild(champMessage("voliere-texte", "Message (500 caractères au plus)"));
-    c1.appendChild(champTexte("voliere-florins", "Joindre des florins (facultatif)"));
+    c1.appendChild(champChoix("voliere-alliance-ami", "Destinataire", options));
+    c1.appendChild(champMessage("voliere-alliance-texte", "Message (500 caractères au plus)"));
+    c1.appendChild(champTexte("voliere-alliance-florins", "Joindre des florins (facultatif)"));
     var types = typesDuSac();
     var optionsObjet = [{ valeur: "", libelle: "aucun objet" }].concat(
       types.map(function (t) {
         return { valeur: t.nom, libelle: t.nom + " " + t.emoji + " (" + t.valeur + " fl)" };
       })
     );
-    c1.appendChild(champChoix("voliere-objet", "Joindre un objet du sac (facultatif)", optionsObjet));
-    c1.appendChild(bouton("Lâcher le pigeon", function () { envoyer(); }));
+    c1.appendChild(champChoix("voliere-alliance-objet", "Joindre un objet du sac (facultatif)", optionsObjet));
+    c1.appendChild(bouton("Lâcher le pigeon", function () { envoyer("voliere-alliance-", true, dire); }));
     corps.appendChild(c1);
   }
 
-  // ---------- Le rendu du volet ----------
-  // dessiner : peint le volet depuis l'état courant, sans réseau.
-  // rafraichir : pose le perchoir, va chercher amis et pigeons, puis dessine.
+  // ---------- La synchronisation (v0.2.82) ----------
+  // synchroniser : repeint les blocs nichés, pose le perchoir, va
+  // chercher amis, pigeons et alliance, puis repeint encore. La
+  // chaîne est RENDUE : les messages de l'appelant (pigeon lâché,
+  // colis pris, clé scellée) se posent APRÈS le rechargement, dans la
+  // zone de message du bloc repeint.
 
-  function dessiner() {
-    var corps = $("corps-voliere");
-    if (!corps) return;
-    vider(corps);
-    message("");
+  function synchroniser() {
+    etat.erreur = null;
+    peindreLesBlocs();
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      rendreHorsLigne(corps);
-      return;
+      return Promise.resolve(null);
     }
-    if (!cle()) { rendreCle(corps); return; }
-    if (!etat.session) { rendreSansSession(corps); return; }
-
-    // Les deux volières, en onglets.
-    var barre = document.createElement("div");
-    barre.className = "voliere-onglets";
-    barre.appendChild(onglet("Volière des amis", "amis"));
-    barre.appendChild(onglet("Volière de l'alliance", "alliance"));
-    corps.appendChild(barre);
-
-    if (etat.onglet === "alliance") rendreOngletAlliance(corps);
-    else rendreOngletAmis(corps);
-    rendrePigeons(corps);   // v0.2.80 : reçus et envoyés, partagés par les deux volières
-  }
-
-  function onglet(libelle, nom) {
-    var b = document.createElement("button");
-    b.type = "button";
-    b.className = "voliere-onglet" + (etat.onglet === nom ? " voliere-onglet-actif" : "");
-    b.textContent = libelle;
-    b.addEventListener("click", function () {
-      etat.onglet = nom;
-      dessiner();
+    if (!cle()) return Promise.resolve(null);
+    return clientSupabase().then(function (c) {
+      return c.auth.getSession().then(function (rep) {
+        etat.session = rep && rep.data && rep.data.session ? rep.data.session : null;
+        if (!etat.session) {
+          etat.amis = null;
+          etat.pigeons = null;
+          etat.alliance = null;
+          etat.charge = true;
+          peindreLesBlocs();
+          return null;
+        }
+        // Poser son perchoir : l'adresse du dernier séjour, pour que les
+        // pigeons des amis sachent où voler (exception arbitrée, voir
+        // l'en-tête : jamais le trajet, jamais l'historique).
+        var pose = Promise.resolve(null);
+        var pos = positionLocale();
+        if (pos) {
+          pose = c.rpc("poser_perchoir", { latitude: pos.lat, longitude: pos.lon })
+            .then(function () { return null; })
+            .catch(function () { return null; }); // le perchoir reste le dernier connu
+        }
+        return pose.then(function () {
+          return chargerDonnees(c).then(function () {
+            etat.charge = true;
+            peindreLesBlocs();
+            return null;
+          });
+        });
+      });
+    }).catch(function (e) {
+      etat.erreur = e;
+      etat.charge = true;
+      peindreLesBlocs();
+      return null;
     });
-    return b;
   }
 
   function chargerDonnees(c) {
@@ -483,73 +629,30 @@
     });
   }
 
-  function rafraichir() {
-    var corps = $("corps-voliere");
-    if (!corps) return Promise.resolve(null);
-    vider(corps);
-    message("");
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      rendreHorsLigne(corps);
-      return Promise.resolve(null);
-    }
-    if (!cle()) { rendreCle(corps); return Promise.resolve(null); }
-    corps.appendChild(paragraphe("La volière ouvre ses cages..."));
-    // La chaîne est RENDUE : les messages de l'appelant (pigeon lâché,
-    // colis pris, clé scellée) se posent APRÈS le rechargement.
-    return clientSupabase().then(function (c) {
-      return c.auth.getSession().then(function (rep) {
-        etat.session = rep && rep.data && rep.data.session ? rep.data.session : null;
-        if (!etat.session) {
-          etat.amis = null;
-          etat.pigeons = null;
-          dessiner();
-          return null;
-        }
-        // Poser son perchoir : l'adresse du dernier séjour, pour que les
-        // pigeons des amis sachent où voler (exception arbitrée, voir
-        // l'en-tête : jamais le trajet, jamais l'historique).
-        var pose = Promise.resolve(null);
-        var pos = positionLocale();
-        if (pos) {
-          pose = c.rpc("poser_perchoir", { latitude: pos.lat, longitude: pos.lon })
-            .then(function () { return null; })
-            .catch(function () { return null; }); // le perchoir reste le dernier connu
-        }
-        return pose.then(function () {
-          return chargerDonnees(c).then(function () {
-            dessiner();
-            return null;
-          });
-        });
-      });
-    }).catch(function (e) {
-      vider(corps);
-      corps.appendChild(paragraphe(erreurTexte(e)));
-      return null;
-    });
-  }
-
   // ---------- Lâcher un pigeon ----------
+  // envoyer(prefixe, gratuit, dire) : le bloc appelant passe son
+  // préfixe de champs, son régime de péage (GRATUIT dans la volière
+  // de l'alliance, v0.2.80) et sa fonction dire.
 
-  function envoyer() {
-    var idAmi = valeur("voliere-ami");
-    var texte = valeur("voliere-texte").trim();
-    var montant = parseInt(valeur("voliere-florins"), 10) || 0;
-    var nomObjet = valeur("voliere-objet");
-    // v0.2.80 : la volière de l'alliance ne connaît pas le péage : le
-    // prix ne vit que dans l'onglet des amis (le serveur, lui, accepte
-    // amis ET membres de l'alliance).
-    var prix = etat.onglet === "alliance" ? 0 : PRIX_PIGEON;
+  function envoyer(prefixe, gratuit, dire) {
+    var idAmi = valeur(prefixe + "ami");
+    var texte = valeur(prefixe + "texte").trim();
+    var montant = parseInt(valeur(prefixe + "florins"), 10) || 0;
+    var nomObjet = valeur(prefixe + "objet");
+    // la volière de l'alliance ne connaît pas le péage : le prix ne
+    // vit que dans la volière des amis (le serveur, lui, accepte amis
+    // ET membres de l'alliance, la gratuité reste côté client).
+    var prix = gratuit ? 0 : PRIX_PIGEON;
 
-    if (!idAmi) { message("Choisis d'abord un destinataire."); return; }
-    if (!texte) { message("Un pigeon sans message ne sait pas où se poser : écris-lui quelques mots."); return; }
-    if (texte.length > TAILLE_MESSAGE) { message("Le message se borne à " + TAILLE_MESSAGE + " caractères."); return; }
-    if (montant < 0) { message("Le colis de florins ne se remplit pas de dettes."); return; }
-    if (montant > 0 && nomObjet) { message("Un seul colis par pigeon : des florins OU un objet, pas les deux."); return; }
+    if (!idAmi) { dire("Choisis d'abord un destinataire."); return; }
+    if (!texte) { dire("Un pigeon sans message ne sait pas où se poser : écris-lui quelques mots."); return; }
+    if (texte.length > TAILLE_MESSAGE) { dire("Le message se borne à " + TAILLE_MESSAGE + " caractères."); return; }
+    if (montant < 0) { dire("Le colis de florins ne se remplit pas de dettes."); return; }
+    if (montant > 0 && nomObjet) { dire("Un seul colis par pigeon : des florins OU un objet, pas les deux."); return; }
 
     var laBourse = bourse();
     if (laBourse !== null && laBourse < prix + montant) {
-      message("Ta bourse est trop légère : " +
+      dire("Ta bourse est trop légère : " +
         (prix > 0
           ? "le pigeon coûte " + prix + " fl" + (montant > 0 ? ", plus les " + montant + " fl du colis" : "")
           : "les " + montant + " fl du colis ne tiennent pas") + ".");
@@ -562,12 +665,12 @@
       colis = { type: "florins", montant: montant };
     } else if (nomObjet) {
       if (!window.Commissions || typeof window.Commissions.prendrePourVoliere !== "function") {
-        message("Le sac ne répond pas : impossible de joindre l'objet.");
+        dire("Le sac ne répond pas : impossible de joindre l'objet.");
         return;
       }
       objetPris = window.Commissions.prendrePourVoliere(nomObjet);
       if (!objetPris) {
-        message("L'objet a quitté le sac entre-temps : choisis-en un autre.");
+        dire("L'objet a quitté le sac entre-temps : choisis-en un autre.");
         return;
       }
       colis = { type: "objet", nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur };
@@ -576,7 +679,7 @@
     // v0.2.78 : le vol se juge entre les DEUX perchoirs (les dernières
     // adresses déclarées) : la position vivante ne part plus avec la
     // demande, le serveur relit le perchoir de chacun.
-    message("Le pigeon prend son envol...");
+    dire("Le pigeon prend son envol...");
     clientSupabase().then(function (c) {
       return c.rpc("envoyer_pigeon", {
         destinataire: idAmi,
@@ -597,43 +700,43 @@
           // jamais dans la volière de l'alliance : aucun péage, jamais
           var du = prix + (montant > 0 ? montant : 0);
           if (du > 0) debiter(du);
-          return rafraichir().then(function () {
-            message("Le pigeon s'envole : il atteindra son destinataire dans " + jours + " jour" + (jours > 1 ? "s" : "") + ".");
+          return synchroniser().then(function () {
+            dire("Le pigeon s'envole : il atteindra son destinataire dans " + jours + " jour" + (jours > 1 ? "s" : "") + ".");
             return null;
           });
         }
-        if (verdict === "pas_ami") { restaure(); message("Ce destinataire n'est plus lié à toi (ami ou membre de ton alliance) : le pigeon refuse le vol."); return null; }
-        if (verdict === "soi_meme") { restaure(); message("C'est ton propre perchoir : on ne s'envoie pas de pigeon à soi-même."); return null; }
-        if (verdict === "inconnu") { restaure(); message("Ce destinataire est inconnu du grand livre."); return null; }
-        if (verdict === "texte_vide") { restaure(); message("Le message s'est perdu en route : réécris-le."); return null; }
-        if (verdict === "hors_session") { restaure(); message("Session refermée : reprends-la aux Comptes, puis reviens."); return null; }
+        if (verdict === "pas_ami") { restaure(); dire("Ce destinataire n'est plus lié à toi (ami ou membre de ton alliance) : le pigeon refuse le vol."); return null; }
+        if (verdict === "soi_meme") { restaure(); dire("C'est ton propre perchoir : on ne s'envoie pas de pigeon à soi-même."); return null; }
+        if (verdict === "inconnu") { restaure(); dire("Ce destinataire est inconnu du grand livre."); return null; }
+        if (verdict === "texte_vide") { restaure(); dire("Le message s'est perdu en route : réécris-le."); return null; }
+        if (verdict === "hors_session") { restaure(); dire("Session refermée : reprends-la aux Comptes, puis reviens."); return null; }
         restaure();
-        message("La Guilde hésite sur ce verdict : " + (verdict || "silence du grand livre") + ".");
+        dire("La Guilde hésite sur ce verdict : " + (verdict || "silence du grand livre") + ".");
         return null;
       });
     }).catch(function (e) {
       if (objetPris && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
         window.Commissions.recevoirPourVoliere(objetPris); // l'objet retourne au sac
       }
-      message(erreurTexte(e));
+      dire(erreurTexte(e));
     });
   }
 
   // ---------- Prendre le colis d'un pigeon arrivé ----------
 
-  function prendreColis(p) {
+  function prendreColis(p, dire) {
     var colis = p.colis;
     if (!colis) return;
     if (colis.type === "florins") {
       var montant = parseInt(colis.montant, 10) || 0;
-      if (montant <= 0) { message("Le colis est vide : la Guilde s'excuse."); return; }
-      message("Le colis s'ouvre...");
+      if (montant <= 0) { dire("Le colis est vide : la Guilde s'excuse."); return; }
+      dire("Le colis s'ouvre...");
       clientSupabase().then(function (c) {
         return c.rpc("lire_pigeon", { id_pigeon: p.id }).then(function (rep) {
           if (rep && rep.error) throw rep.error;
           var verdict = rep && rep.data ? rep.data : "";
           if (verdict !== "lu") {
-            message(verdict === "introuvable" ? "Ce pigeon n'est plus sur le perchoir." : "La Guilde hésite sur ce verdict : " + (verdict || "silence") + ".");
+            dire(verdict === "introuvable" ? "Ce pigeon n'est plus sur le perchoir." : "La Guilde hésite sur ce verdict : " + (verdict || "silence") + ".");
             return null;
           }
           try {
@@ -641,81 +744,59 @@
               window.Core.ajouterFlorins(montant);
             }
           } catch (e) { /* sans Core, les florins restent une promesse */ }
-          return rafraichir().then(function () {
-            message("+" + montant + " fl : le pigeon livre !");
+          return synchroniser().then(function () {
+            dire("+" + montant + " fl : le pigeon livre !");
             return null;
           });
         });
-      }).catch(function (e) { message(erreurTexte(e)); });
+      }).catch(function (e) { dire(erreurTexte(e)); });
       return;
     }
     if (colis.type === "objet") {
       if (!window.Commissions || typeof window.Commissions.recevoirPourVoliere !== "function") {
-        message("Le sac ne répond pas : le colis attendra ton retour.");
+        dire("Le sac ne répond pas : le colis attendra ton retour.");
         return;
       }
       var depose = window.Commissions.recevoirPourVoliere({ nom: colis.nom, emoji: colis.emoji, valeur: colis.valeur });
       if (!depose) {
-        message("Ton sac est plein : vide-le (vends, ou étends-le chez Capucine), puis prends le colis.");
+        dire("Ton sac est plein : vide-le (vends, ou étends-le chez Capucine), puis prends le colis.");
         return;
       }
-      message("Le colis s'ouvre...");
+      dire("Le colis s'ouvre...");
       clientSupabase().then(function (c) {
         return c.rpc("lire_pigeon", { id_pigeon: p.id }).then(function (rep) {
           if (rep && rep.error) throw rep.error;
-          return rafraichir().then(function () {
-            message("L'objet rejoint ton sac : le pigeon repart.");
+          return synchroniser().then(function () {
+            dire("L'objet rejoint ton sac : le pigeon repart.");
             return null;
           });
         });
-      }).catch(function (e) { message(erreurTexte(e)); });
+      }).catch(function (e) { dire(erreurTexte(e)); });
       return;
     }
   }
 
-  // ---------- Ouvrir le volet (mécanique des autres volets, en autonome) ----------
+  // ---------- Le raccourci du rayon 🕊 (v0.2.82) ----------
+  // La volière niche dans le volet Alliance : le rayon de la roue reste
+  // un RACCOURCI (arbitré avec Benjamin). Il pose un drapeau, ouvre le
+  // volet Alliance, et le bloc volière y arrive DÉPLIÉ, une fois.
 
-  function ouvrir() {
-    var volets = document.querySelectorAll(".volet");
-    for (var i = 0; i < volets.length; i++) volets[i].classList.add("cache");
-    if ($("voile")) $("voile").classList.remove("cache");
-    if ($("volet-voliere")) {
-      $("volet-voliere").classList.remove("cache");
-      rafraichir();
+  function ouvrirAlliance() {
+    etat.deplierAlliance = true;
+    if (window.ALLIANCE && typeof window.ALLIANCE.ouvrir === "function") {
+      window.ALLIANCE.ouvrir();
     }
   }
 
-  // v0.2.80 : la volière des amis vit désormais avec les amis (bouton
-  // « 🕊 Volière » de la colonne Guilde), le rayon de la roue n'ouvre
-  // plus que la volière de l'alliance.
-  function ouvrirSur(onglet) {
-    etat.onglet = onglet;
-    ouvrir();
-  }
-
-  function demarrer() {
-    // v0.2.80 : le bouton « 🕊 Volière » de la colonne Guilde ouvre la
-    // volière des amis (le rayon de la roue, lui, vise l'alliance).
-    var b = $("btn-voliere");
-    if (b) b.addEventListener("click", function () { ouvrirSur("amis"); });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", demarrer);
-  } else {
-    demarrer();
-  }
-
   window.VOLIERE = {
-    ouvrir: ouvrir,
-    ouvrirAmis: function () { ouvrirSur("amis"); },
-    ouvrirAlliance: function () { ouvrirSur("alliance"); },
-    rendre: dessiner,
-    rafraichir: rafraichir,
+    blocAmis: blocAmis,
+    blocAlliance: blocAlliance,
+    ouvrirAlliance: ouvrirAlliance,
+    synchroniser: synchroniser,
+    rafraichir: synchroniser, // l'ancien nom reste, pour les habitudes
     configurer: configurer,
     session: function () { return etat.session; },
     pigeons: function () { return etat.pigeons; },
-    onglet: function () { return etat.onglet; },
     url: function () { return SUPABASE_URL; }
   };
 })();

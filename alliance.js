@@ -82,7 +82,12 @@
    droits, mêmes quotas, journal gravé). CORRECTIF v0.2.79 : le
    client appelait nommer_membre avec un paramètre role alors que le
    serveur l'appelle nouveau : la nomination échouait en ligne, le
-   volet parle désormais la langue du serveur. */
+   volet parle désormais la langue du serveur.
+   v0.2.82 : la volière de l'alliance NICHE dans ce volet, entre
+   l'arbre et le Comptoir (bloc replié de window.VOLIERE.blocAlliance,
+   garde défensive si la volière manque) ; le rayon 🕊 de la roue reste
+   un raccourci : VOLIERE.ouvrirAlliance ouvre ce volet et le bloc
+   volière y arrive déplié, une fois. */
 (function () {
   "use strict";
 
@@ -1767,6 +1772,13 @@
     var profil = document.createElement("div");
     profil.id = "profil-alliance";
     corps.appendChild(profil);
+
+    // v0.2.82 : la volière de l'alliance niche dans le volet, entre
+    // l'arbre et le Comptoir (le rayon 🕊 de la roue vient la déplier :
+    // raccourci arbitré) ; garde défensive si le module manque.
+    if (window.VOLIERE && typeof window.VOLIERE.blocAlliance === "function") {
+      corps.appendChild(window.VOLIERE.blocAlliance());
+    }
 
     corps.appendChild(blocComptoir(a));   // v0.2.74 : dons volontaires et journal des écritures
     corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)

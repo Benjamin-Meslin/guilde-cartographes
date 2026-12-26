@@ -1502,9 +1502,25 @@ html, body {
 }
 
 /* ---------- Volière de la Guilde (v0.2.67, voliere.js) ---------- */
-/* Les cages de la volière : deux onglets (amis, alliance), des pigeons
-   en lignes parchemin, le colis à prendre d'un clic. L'atelier des
-   Comptes fournit cartes, champs et actions. */
+/* Les cages de la volière : depuis la v0.2.82 elle niche dans les
+   volets, en blocs repliés (amis sous le carnet du volet Amis,
+   alliance dans le volet Alliance) ; les onglets de la v0.2.80
+   restent en héritage, comme les pigeons en lignes parchemin et le
+   colis à prendre d'un clic. L'atelier des Comptes fournit cartes,
+   champs et actions. */
+.voliere-bloc {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(46, 38, 24, 0.55);
+  border-radius: 8px;
+  background: rgba(243, 234, 216, 0.9);
+}
+.voliere-bloc > summary {
+  cursor: pointer;
+  font-family: "Cinzel", serif;
+  letter-spacing: 0.05em;
+  color: #2E2618;
+}
 .voliere-onglets {
   display: flex;
   gap: 8px;

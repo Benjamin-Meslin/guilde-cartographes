@@ -3,9 +3,10 @@
    de la Guilde en ligne : le bouton « 🛡 Alliance » déploie une roue
    circulaire, à la façon du menu d'armes, où chaque rayon est une
    option. Trois rayons aujourd'hui (la hiérarchie de l'alliance, les
-   Quêtes de la v0.2.77, la volière de l'ALLIANCE depuis la v0.2.80 :
-   la volière des amis vit désormais avec les amis, bouton « 🕊
-   Volière » de la colonne Guilde, hors de cette roue) ; la roue est
+   Quêtes de la v0.2.77, la volière de l'ALLIANCE) ; depuis la v0.2.82
+   la volière NICHE dans les volets (plus de volet autonome) : le
+   rayon 🕊 reste un RACCOURCI, il ouvre le volet Alliance et déplie
+   la volière de l'alliance qui y vit. La roue est
    prête à en prendre d'autres (Rencontre...) sans rien casser : il
    suffit d'allonger la liste OPTIONS.
    La roue ne connaît personne : elle n'appelle que les API publiques
@@ -57,17 +58,18 @@
       }
     },
     {
-      // v0.2.80 : le rayon ne vise plus que la volière de l'ALLIANCE
-      // (gratuite entre membres) ; la volière des amis vit désormais
-      // avec les amis, bouton « 🕊 Volière » de la colonne Guilde.
+      // v0.2.82 : le rayon devient un RACCOURCI : la volière de
+      // l'alliance niche dans le volet Alliance, le rayon l'ouvre et
+      // la déplie (VOLIERE.ouvrirAlliance) ; sans la volière chargée,
+      // le volet Alliance reste.
       icone: "🕊",
       libelle: "Volière",
       note: "la volière de l'alliance, gratuite",
       ouvrir: function () {
         if (window.VOLIERE && typeof window.VOLIERE.ouvrirAlliance === "function") {
           window.VOLIERE.ouvrirAlliance();
-        } else if (window.VOLIERE && typeof window.VOLIERE.ouvrir === "function") {
-          window.VOLIERE.ouvrir();
+        } else if (window.ALLIANCE && typeof window.ALLIANCE.ouvrir === "function") {
+          window.ALLIANCE.ouvrir();
         }
       }
     }
