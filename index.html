@@ -45,6 +45,8 @@
     <button id="btn-herbier" type="button" title="Herbier de la Guilde : le Cabinet du naturaliste, tes planches pressées et la lettre de créance Pl@ntNet qui fait nommer les plantes">🌿 Herbier</button>
     <button id="btn-boussoles" type="button" title="Boussoles de la Guilde : changer de rose sans retourner chez l'opticien (les instruments non possédés se vendent chez Barnabé Rouquin)">◆ Boussoles</button>
     <button id="btn-carnet" type="button" title="Carnet de croquis : tes croquis et fresques réussis s'y collent, la photo sous le tracé, en trois onglets (botaniste, paysagiste, street-artiste)">📕 Carnet</button>
+    <button id="btn-alliance" type="button" title="Alliance de la Guilde : déplie la roue des options du mode en ligne, à la façon du menu d'armes (hiérarchie de l'alliance en arbre, compte d'arpenteur ; et demain la Rencontre, le pigeon...)" aria-expanded="false" aria-haspopup="menu">🛡 Alliance</button>
+    <button id="btn-amis" type="button" title="Amis de la Guilde : échanger les codes d'arpenteur pour se lier d'amitié (demandes, réponses, carnet d'amis), sans annuaire public ; le mode Rencontre, opt-in, montrera ta position à tous tes amis le temps de l'activation, jamais en continu ni enregistrée">🤝 Amis</button>
     <button id="btn-loc" type="button" title="Centrer sur ma position">📍 Localiser</button>
     <button id="btn-cap" type="button" title="Vue subjective : la carte tourne dans le sens où tu regardes (boussole du téléphone, ou direction de marche en secours)" aria-pressed="false">🧭 Regard</button>
     <button id="btn-visee" type="button" title="Triangulation : l'instrument se vend chez Barnabé Rouquin, l'opticien de la Guilde ; puis photographie le paysage dans le sens de ton regard, la visée se trace au cap de ta photo, et trois visées dessinent un triangle dont le cœur rejoint la carte (la portée augmente avec l'altitude ; les jumelles et la longue-vue l'étendent)">🔭 Visée</button>
@@ -140,6 +142,24 @@
     <h2>📕 Carnet de croquis</h2>
     <div id="corps-carnet"></div>
   </section>
+  <section id="volet-alliance" class="volet volet-large cache" aria-label="Alliance de la Guilde">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>🛡 Alliance de la Guilde</h2>
+    <div id="corps-alliance"></div>
+  </section>
+  <section id="volet-comptes" class="volet cache" aria-label="Comptes de la Guilde">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>🪪 Comptes de la Guilde</h2>
+    <div id="comptes-message" class="comptes-message" role="status"></div>
+    <div id="corps-comptes"></div>
+  </section>
+
+  <section id="volet-amis" class="volet cache" aria-label="Amis de la Guilde">
+    <button type="button" class="fermer" data-fermer>✕</button>
+    <h2>🤝 Amis de la Guilde</h2>
+    <div id="amis-message" class="comptes-message" role="status"></div>
+    <div id="corps-amis"></div>
+  </section>
 
   <section id="volet-lettre" class="volet cache" aria-label="Lettre de la guilde">
     <button type="button" class="fermer" data-fermer>✕</button>
@@ -163,6 +183,10 @@
     <div id="mini-jeu-conteneur"></div>
   </section>
 
+  <!-- La roue de l'Alliance (v0.2.66) : le volant des options du mode en
+       ligne, déplié par le bouton 🛡 ; son contenu est peint par roue.js -->
+  <div id="roue-alliance" class="cache" role="menu" aria-label="Roue de l'Alliance"></div>
+
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {
@@ -176,6 +200,10 @@
   <script defer src="almanach.js"></script>
   <script defer src="naturaliste.js"></script>
   <script defer src="carnet.js"></script>
+  <script defer src="alliance.js"></script>
+  <script defer src="comptes.js"></script>
+  <script defer src="amis.js"></script>
+  <script defer src="roue.js"></script>
   <script defer src="commissions.js"></script>
   <script defer src="script.js"></script>
 </body>

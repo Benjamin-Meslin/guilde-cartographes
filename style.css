@@ -1053,3 +1053,428 @@ html, body {
   border-radius: 4px;
   background: #F3EAD8;
 }
+
+/* ---------- Alliance de la Guilde (v0.2.63, alliance.js) ---------- */
+/* L'arbre hiérarchique à la Total War : parchemin et encre, sceaux
+   gravés à la place des portraits, liens d'encre courbes, branches
+   repliables, Compagnons en rangées. Le conteneur défile en largeur
+   sur téléphone (branches horizontales scrollables). */
+.alliance-entete {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(46, 38, 24, 0.55);
+  border-radius: 6px;
+  background: rgba(239, 230, 208, 0.7);
+}
+.alliance-entete strong {
+  font-family: "Cinzel", serif;
+  letter-spacing: 0.06em;
+}
+.alliance-devise {
+  font-style: italic;
+  color: rgba(46, 38, 24, 0.85);
+}
+.alliance-meta {
+  font-size: 12px;
+  color: rgba(46, 38, 24, 0.7);
+}
+.arbre-defile {
+  overflow-x: auto;
+  border: 1px solid rgba(46, 38, 24, 0.35);
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(0deg, transparent, transparent 27px, rgba(46, 38, 24, 0.045) 28px),
+    rgba(243, 234, 216, 0.85);
+}
+.arbre-plan {
+  position: relative;
+  min-width: 100%;
+}
+.arbre-liens {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.arbre-noeud {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 96px;
+  padding: 7px 9px 20px;
+  box-sizing: border-box;
+  border: 1px solid rgba(46, 38, 24, 0.65);
+  border-radius: 6px;
+  background: #F3EAD8;
+  box-shadow: 2px 2px 0 rgba(46, 38, 24, 0.18);
+  cursor: pointer;
+}
+.arbre-noeud:hover {
+  border-color: #A03027;
+}
+.noeud-maitre {
+  border-color: #A03027;
+  border-width: 2px;
+  box-shadow: 3px 3px 0 rgba(160, 48, 39, 0.25);
+}
+.noeud-sceau {
+  width: 34px;
+  height: 34px;
+  display: inline-block;
+}
+.noeud-sceau svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.noeud-nom {
+  font-weight: 700;
+  font-size: 12.5px;
+  line-height: 1.15;
+  color: #2E2618;
+}
+.noeud-role {
+  font-size: 10.5px;
+  font-variant: small-caps;
+  letter-spacing: 0.04em;
+  color: #A03027;
+}
+.noeud-niveau {
+  font-size: 10.5px;
+  color: rgba(46, 38, 24, 0.8);
+}
+.noeud-statut {
+  font-size: 10px;
+  font-weight: 600;
+}
+.noeud-statut.en-ligne { color: #3E7A3E; }
+.noeud-statut.en-ligne::before,
+.profil-statut.en-ligne::before {
+  content: "● ";
+  color: #3E7A3E;
+}
+.noeud-statut.hors-ligne,
+.profil-statut.hors-ligne { color: #8A7A5B; }
+.noeud-statut.hors-ligne::before,
+.profil-statut.hors-ligne::before {
+  content: "○ ";
+  color: #8A7A5B;
+}
+.noeud-toi {
+  position: absolute;
+  top: -7px;
+  right: 8px;
+  padding: 1px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #F3EAD8;
+  background: #A03027;
+  border-radius: 8px;
+}
+.noeud-pli {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  width: 20px;
+  height: 16px;
+  line-height: 1;
+  padding: 0;
+  font-size: 11px;
+  color: #2E2618;
+  background: transparent;
+  border: 1px solid rgba(46, 38, 24, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.noeud-pli:hover {
+  background: rgba(46, 38, 24, 0.12);
+}
+.compagnons-bande {
+  position: absolute;
+  border-top: 2px solid rgba(46, 38, 24, 0.5);
+}
+.compagnons-titre {
+  font-size: 11px;
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  color: rgba(46, 38, 24, 0.75);
+  margin: 8px 0;
+}
+.compagnons-rangees {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.compagnons-rangees .arbre-noeud {
+  position: relative;
+  left: 0;
+  top: 0;
+}
+#profil-alliance {
+  margin-top: 12px;
+}
+.profil-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(46, 38, 24, 0.55);
+  border-radius: 6px;
+  background: rgba(239, 230, 208, 0.85);
+}
+.profil-tete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.profil-identite {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.profil-role {
+  font-size: 12px;
+  font-variant: small-caps;
+  color: #A03027;
+  letter-spacing: 0.04em;
+}
+.profil-ligne {
+  font-size: 12.5px;
+  color: rgba(46, 38, 24, 0.9);
+}
+.profil-statut {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.profil-devoir {
+  font-style: italic;
+  font-size: 12px;
+  color: rgba(46, 38, 24, 0.75);
+  margin-top: 2px;
+}
+.profil-fermer {
+  margin-top: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #F3EAD8;
+  background: #2E2618;
+  border: 1px solid #2E2618;
+  border-radius: 5px;
+  cursor: pointer;
+  align-self: flex-start;
+}
+.profil-fermer:hover {
+  background: #A03027;
+  border-color: #A03027;
+}
+#corps-alliance details {
+  margin: 8px 0;
+}
+#corps-alliance summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .arbre-defile {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ---------- Comptes de la Guilde (v0.2.64, comptes.js) ---------- */
+/* L'annuaire des arpenteurs : cartes parchemin, code d'arpenteur gravé
+   en grandes capitales (l'identité que l'on partage), actions en encre.
+   Le volet vit sans réseau : la carte hors ligne le dit et le solo continue. */
+.comptes-message {
+  min-height: 18px;
+  margin: 6px 0;
+  font-size: 13px;
+  font-style: italic;
+  color: rgba(46, 38, 24, 0.85);
+}
+.comptes-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(46, 38, 24, 0.55);
+  border-radius: 8px;
+  background: rgba(243, 234, 216, 0.9);
+}
+.comptes-carte h3 {
+  margin: 0;
+  font-family: "Cinzel", serif;
+  letter-spacing: 0.05em;
+  font-size: 15px;
+}
+.comptes-carte p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(46, 38, 24, 0.9);
+}
+.comptes-champ {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(46, 38, 24, 0.85);
+}
+.comptes-champ input {
+  padding: 7px 9px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #2E2618;
+  background: #FBF6E9;
+  border: 1px solid rgba(46, 38, 24, 0.45);
+  border-radius: 5px;
+}
+.comptes-champ input:focus {
+  outline: none;
+  border-color: #A03027;
+}
+.comptes-code {
+  align-self: center;
+  margin: 6px 0;
+  padding: 8px 18px;
+  font-family: "Cinzel", serif;
+  font-size: 26px;
+  letter-spacing: 0.28em;
+  color: #2E2618;
+  background: #FBF6E9;
+  border: 1px solid rgba(46, 38, 24, 0.55);
+  border-radius: 6px;
+}
+.comptes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.comptes-action {
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #F3EAD8;
+  background: #2E2618;
+  border: 1px solid #2E2618;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.comptes-action:hover {
+  background: #A03027;
+  border-color: #A03027;
+}
+
+/* ---------- Roue de l'Alliance (v0.2.66, roue.js) ---------- */
+/* Le volant des options du mode en ligne, à la façon du menu d'armes :
+   le bouton 🛡 de la barre déploie la roue, chaque rayon est une option,
+   le moyeu porte le nom du rayon éclairé. Fond sombre, parchemin en encre. */
+#roue-alliance {
+  position: fixed;
+  inset: 0;
+  z-index: 30; /* au-dessus du voile et des volets : la roue se déploie seule */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#roue-fond {
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 18, 10, 0.45);
+}
+#roue-svg {
+  position: relative;
+  width: min(78vw, 320px);
+  height: min(78vw, 320px);
+  filter: drop-shadow(0 6px 20px rgba(0, 0, 0, 0.5));
+}
+#roue-svg g.roue-rayon {
+  cursor: pointer;
+}
+#roue-svg path.roue-secteur {
+  fill: rgba(243, 234, 216, 0.97);
+  stroke: #2E2618;
+  stroke-width: 2;
+}
+#roue-svg g.roue-rayon:hover path.roue-secteur,
+#roue-svg g.roue-eclaire path.roue-secteur {
+  fill: #A03027;
+}
+#roue-svg g.roue-rayon:hover text.roue-libelle,
+#roue-svg g.roue-eclaire text.roue-libelle {
+  fill: #F3EAD8;
+}
+#roue-svg text.roue-icone {
+  font-size: 36px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+#roue-svg text.roue-libelle {
+  font-family: "Cinzel", serif;
+  font-size: 13px;
+  font-weight: 700;
+  fill: #2E2618;
+  text-anchor: middle;
+  pointer-events: none;
+}
+#roue-svg circle.roue-moyeu {
+  fill: rgba(243, 234, 216, 0.98);
+  stroke: #2E2618;
+  stroke-width: 2;
+}
+#roue-svg text.roue-hub-titre {
+  font-family: "Cinzel", serif;
+  font-size: 15px;
+  font-weight: 700;
+  fill: #2E2618;
+  text-anchor: middle;
+  pointer-events: none;
+}
+#roue-svg text.roue-hub-note {
+  font-size: 10px;
+  font-style: italic;
+  fill: rgba(46, 38, 24, 0.8);
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* ---------- Amis de la Guilde (v0.2.66, amis.js) ---------- */
+/* Le carnet d'amitiés réutilise l'atelier des Comptes (cartes, champs,
+   actions : même encre, même parchemin) ; seules les lignes d'un lien
+   (pseudo, code, verdict) ont leur mise en page propre. */
+#amis-code {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-family: "Cinzel", serif;
+}
+.amis-lien {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  border: 1px solid rgba(46, 38, 24, 0.3);
+  border-radius: 6px;
+  background: rgba(251, 246, 233, 0.6);
+}
+.amis-lien .amis-code {
+  font-family: "Cinzel", serif;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.amis-lien .comptes-action {
+  padding: 4px 10px;
+  font-size: 12px;
+}
