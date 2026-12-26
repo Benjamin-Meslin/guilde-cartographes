@@ -2,9 +2,8 @@
    du mode en ligne. Deux volières, comme arbitré avec Benjamin : la
    volière des AMIS (pigeons entre arpenteurs liés, 10 florins le
    message, pris sur la bourse locale) et la volière de l'ALLIANCE
-   (les pigeons y voleront GRATUITS entre membres d'une même alliance,
-   mais l'alliance est encore celle d'exemple : l'onglet explique et
-   promet, en attendant les vraies données).
+   (les pigeons y volent GRATUITS entre membres d'une même alliance,
+   depuis la v0.2.80).
    Le pigeon porte un message (500 caractères au plus) et un colis
    FACULTATIF : des florins ou un objet du sac, jamais les deux. Son
    temps de vol, 1 à 5 jours, se juge entre les DEUX DERNIÈRES ADRESSES
@@ -16,6 +15,18 @@
    en base », arbitrée par Benjamin le 2026-12-26, jamais le trajet,
    jamais l'historique, jamais de lecture publique). Sans perchoir
    connu d'un côté ou de l'autre, trois jours de vol au jugé.
+   v0.2.80 : les deux volières se SÉPARENT (demande de Benjamin du
+   2026-12-27 : « un onglet volière pour les amis et un onglet
+   volière pour l'alliance, pas que la volière pour les deux soit
+   dans alliance »). La volière des AMIS quitte la roue de
+   l'Alliance : elle vit désormais avec les amis, bouton « 🕊
+   Volière » de la colonne Guilde, qui ouvre le volet sur l'onglet
+   des amis. Le rayon 🕊 de la roue n'ouvre plus que la VOLIÈRE DE
+   L'ALLIANCE, et elle devient RÉELLE : les membres de l'alliance
+   (mon_alliance) y sont destinataires, les pigeons y volent
+   GRATUITS (aucun péage, jamais, la règle convenue), le colis reste
+   permis, et les pigeons reçus et envoyés se lisent sous les deux
+   onglets (ils sont partagés : même table, même perchoir).
    Module autonome comme les Comptes et les Amis : même projet Supabase,
    même clé publique gravée, bibliothèque chargée à la demande, tout
    l'arbitrage tranché côté serveur par les RPC du schéma
@@ -41,7 +52,7 @@
   var TAILLE_MESSAGE = 500;
   var JOURS_SANS_PERCHOIR = 3; // miroir du schéma : trois jours au jugé
 
-  var etat = { client: null, session: null, amis: null, pigeons: null, onglet: "amis" };
+  var etat = { client: null, session: null, amis: null, pigeons: null, alliance: null, onglet: "amis" };
 
   // ---------- Clé ----------
 
@@ -297,11 +308,16 @@
       c1.appendChild(champChoix("voliere-objet", "Joindre un objet du sac (facultatif)", optionsObjet));
       c1.appendChild(paragraphe("Le pigeon coûte " + PRIX_PIGEON + " fl, pris sur ta bourse locale" +
         (bourse() === null ? "" : " (tu portes " + bourse() + " fl)") +
-        ". Il volera GRATUIT entre membres d'une même alliance, quand l'alliance aura ses vrais membres."));
+        ". Entre membres d'une même alliance, il vole GRATUIT : c'est l'onglet « Volière de l'alliance »."));
       c1.appendChild(bouton("Lâcher le pigeon", function () { envoyer(); }));
     }
     corps.appendChild(c1);
+  }
 
+  // v0.2.80 : les pigeons reçus et envoyés sont PARTAGÉS par les deux
+  // volières (même table, même perchoir) : ils se peignent sous
+  // l'onglet ouvert, quel qu'il soit.
+  function rendrePigeons(corps) {
     // Les pigeons reçus : arrivés se lisent, en vol se devinent.
     var c2 = carte();
     c2.appendChild(titre("Pigeons reçus"));
@@ -364,14 +380,49 @@
     return ligne;
   }
 
-  // ---------- L'onglet de l'alliance : la promesse gratuite ----------
+  // ---------- L'onglet de l'alliance : la volière réelle (v0.2.80) ----------
 
   function rendreOngletAlliance(corps) {
-    var c = carte();
-    c.appendChild(titre("La volière de l'alliance"));
-    c.appendChild(paragraphe("Les pigeons voleront GRATUITS entre membres d'une même alliance, c'est la règle convenue : aucun péage, jamais."));
-    c.appendChild(paragraphe("Mais l'alliance est encore celle d'exemple (l'arbre 🛡 montre des membres de bois). Quand les vraies données la peupleront, ses membres peupleront cette volière : même mécanique que la volière des amis, sans les " + PRIX_PIGEON + " fl."));
-    corps.appendChild(c);
+    var c1 = carte();
+    c1.appendChild(titre("La volière de l'alliance"));
+    var a = etat.alliance;
+    if (!a || !Array.isArray(a.membres) || a.membres.length === 0) {
+      c1.appendChild(paragraphe(
+        "Tu n'as pas encore d'alliance : fonde-la (volet 🛡 Alliance) ou attends qu'on t'y nomme, " +
+        "et ses membres peupleront cette volière."
+      ));
+      corps.appendChild(c1);
+      return;
+    }
+    var maSession = etat.session;
+    var monId = maSession && maSession.user ? maSession.user.id : null;
+    var membres = a.membres.filter(function (m) { return m.id !== monId; });
+    if (membres.length === 0) {
+      c1.appendChild(paragraphe(
+        "Tu es seul dans ton alliance pour l'heure : les pigeons attendent d'autres sceaux."
+      ));
+      corps.appendChild(c1);
+      return;
+    }
+    c1.appendChild(paragraphe(
+      "Les pigeons volent GRATUITS entre membres de l'alliance, c'est la règle convenue : " +
+      "aucun péage, jamais. Le colis reste permis (des florins ou un objet du sac)."
+    ));
+    var options = membres.map(function (m) {
+      return { valeur: m.id, libelle: m.pseudo + " (" + (m.rang || "Compagnon") + ")" };
+    });
+    c1.appendChild(champChoix("voliere-ami", "Destinataire", options));
+    c1.appendChild(champMessage("voliere-texte", "Message (500 caractères au plus)"));
+    c1.appendChild(champTexte("voliere-florins", "Joindre des florins (facultatif)"));
+    var types = typesDuSac();
+    var optionsObjet = [{ valeur: "", libelle: "aucun objet" }].concat(
+      types.map(function (t) {
+        return { valeur: t.nom, libelle: t.nom + " " + t.emoji + " (" + t.valeur + " fl)" };
+      })
+    );
+    c1.appendChild(champChoix("voliere-objet", "Joindre un objet du sac (facultatif)", optionsObjet));
+    c1.appendChild(bouton("Lâcher le pigeon", function () { envoyer(); }));
+    corps.appendChild(c1);
   }
 
   // ---------- Le rendu du volet ----------
@@ -399,6 +450,7 @@
 
     if (etat.onglet === "alliance") rendreOngletAlliance(corps);
     else rendreOngletAmis(corps);
+    rendrePigeons(corps);   // v0.2.80 : reçus et envoyés, partagés par les deux volières
   }
 
   function onglet(libelle, nom) {
@@ -421,6 +473,12 @@
     }).then(function (rep) {
       if (rep && rep.error) throw rep.error;
       etat.pigeons = (rep && rep.data) || [];
+      // v0.2.80 : la volière de l'alliance devient réelle, elle charge
+      // l'alliance à chaque passage (membres destinataires, gratuit).
+      return c.rpc("mon_alliance");
+    }).then(function (rep) {
+      if (rep && rep.error) throw rep.error;
+      etat.alliance = rep && rep.data ? rep.data : null;
       return null;
     });
   }
@@ -478,6 +536,10 @@
     var texte = valeur("voliere-texte").trim();
     var montant = parseInt(valeur("voliere-florins"), 10) || 0;
     var nomObjet = valeur("voliere-objet");
+    // v0.2.80 : la volière de l'alliance ne connaît pas le péage : le
+    // prix ne vit que dans l'onglet des amis (le serveur, lui, accepte
+    // amis ET membres de l'alliance).
+    var prix = etat.onglet === "alliance" ? 0 : PRIX_PIGEON;
 
     if (!idAmi) { message("Choisis d'abord un destinataire."); return; }
     if (!texte) { message("Un pigeon sans message ne sait pas où se poser : écris-lui quelques mots."); return; }
@@ -486,8 +548,11 @@
     if (montant > 0 && nomObjet) { message("Un seul colis par pigeon : des florins OU un objet, pas les deux."); return; }
 
     var laBourse = bourse();
-    if (laBourse !== null && laBourse < PRIX_PIGEON + montant) {
-      message("Ta bourse est trop légère : le pigeon coûte " + PRIX_PIGEON + " fl" + (montant > 0 ? ", plus les " + montant + " fl du colis" : "") + ".");
+    if (laBourse !== null && laBourse < prix + montant) {
+      message("Ta bourse est trop légère : " +
+        (prix > 0
+          ? "le pigeon coûte " + prix + " fl" + (montant > 0 ? ", plus les " + montant + " fl du colis" : "")
+          : "les " + montant + " fl du colis ne tiennent pas") + ".");
       return;
     }
 
@@ -528,14 +593,16 @@
         };
         if (verdict.indexOf("envoye_") === 0) {
           var jours = parseInt(verdict.substring(7), 10) || JOURS_SANS_PERCHOIR;
-          // les florins ne quittent la bourse QUE si le vol part
-          debiter(PRIX_PIGEON + (montant > 0 ? montant : 0));
+          // les florins ne quittent la bourse QUE si le vol part, et
+          // jamais dans la volière de l'alliance : aucun péage, jamais
+          var du = prix + (montant > 0 ? montant : 0);
+          if (du > 0) debiter(du);
           return rafraichir().then(function () {
             message("Le pigeon s'envole : il atteindra son destinataire dans " + jours + " jour" + (jours > 1 ? "s" : "") + ".");
             return null;
           });
         }
-        if (verdict === "pas_ami") { restaure(); message("Cet arpenteur n'est pas (encore) ton ami : le pigeon refuse le vol."); return null; }
+        if (verdict === "pas_ami") { restaure(); message("Ce destinataire n'est plus lié à toi (ami ou membre de ton alliance) : le pigeon refuse le vol."); return null; }
         if (verdict === "soi_meme") { restaure(); message("C'est ton propre perchoir : on ne s'envoie pas de pigeon à soi-même."); return null; }
         if (verdict === "inconnu") { restaure(); message("Ce destinataire est inconnu du grand livre."); return null; }
         if (verdict === "texte_vide") { restaure(); message("Le message s'est perdu en route : réécris-le."); return null; }
@@ -618,9 +685,19 @@
     }
   }
 
+  // v0.2.80 : la volière des amis vit désormais avec les amis (bouton
+  // « 🕊 Volière » de la colonne Guilde), le rayon de la roue n'ouvre
+  // plus que la volière de l'alliance.
+  function ouvrirSur(onglet) {
+    etat.onglet = onglet;
+    ouvrir();
+  }
+
   function demarrer() {
-    // La volière ne se porte pas en barre : elle vit dans la roue de
-    // l'Alliance (roue.js l'appelle sur son rayon 🕊).
+    // v0.2.80 : le bouton « 🕊 Volière » de la colonne Guilde ouvre la
+    // volière des amis (le rayon de la roue, lui, vise l'alliance).
+    var b = $("btn-voliere");
+    if (b) b.addEventListener("click", function () { ouvrirSur("amis"); });
   }
 
   if (document.readyState === "loading") {
@@ -631,6 +708,8 @@
 
   window.VOLIERE = {
     ouvrir: ouvrir,
+    ouvrirAmis: function () { ouvrirSur("amis"); },
+    ouvrirAlliance: function () { ouvrirSur("alliance"); },
     rendre: dessiner,
     rafraichir: rafraichir,
     configurer: configurer,

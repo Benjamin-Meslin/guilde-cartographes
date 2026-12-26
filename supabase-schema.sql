@@ -9,7 +9,9 @@
    juge entre les DEUX perchoirs, les dernières adresses déclarées,
    plus la position vivante de l'expéditeur), puis en v0.2.79 (les
    nominations : le Grand Maître et le Chancelier nomment, journal de
-   la Cour, tout tranché côté serveur).
+   la Cour, tout tranché côté serveur), puis en v0.2.80 (la volière de
+   l'alliance devient réelle : pigeons gratuits entre membres d'une
+   même alliance, la volière des amis quitte la roue).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -373,8 +375,10 @@ begin
 end;
 $$;
 
--- Lâcher un pigeon : entre amis acceptés seulement (l'alliance en
--- ligne viendra plus tard, elle volera GRATUIT). v0.2.78 (arbitré par
+-- Lâcher un pigeon : entre amis acceptés OU entre membres d'une même
+-- alliance (v0.2.80 : la volière de l'alliance devient réelle, les
+-- pigeons y volent GRATUITS, la règle convenue ; le prix de 10 fl ne
+-- vit que côté client, dans l'onglet des amis). v0.2.78 (arbitré par
 -- Benjamin le 2026-12-27 : le temps de trajet à vol d'oiseau se
 -- calcule « par rapport à la dernière adresse enregistrée ») : le vol
 -- se juge entre les DEUX PERCHOIRS, la dernière adresse déclarée de
@@ -416,6 +420,12 @@ begin
     where a.statut = 'accepte'
       and ((a.demandeur = auth.uid() and a.destinataire = destinataire)
         or (a.demandeur = destinataire and a.destinataire = auth.uid()))
+  ) or exists (
+    select 1 from public.membres_alliances moi
+    join public.membres_alliances lui
+      on lui.alliance = moi.alliance
+    where moi.arpenteur = auth.uid()
+      and lui.arpenteur = destinataire
   ) into lies;
   if not lies then
     return 'pas_ami';

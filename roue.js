@@ -2,11 +2,12 @@
    Pour gagner de la place, la barre d'outils ne porte plus chaque option
    de la Guilde en ligne : le bouton « 🛡 Alliance » déploie une roue
    circulaire, à la façon du menu d'armes, où chaque rayon est une
-   option. Deux rayons aujourd'hui (la hiérarchie de l'alliance, la
-   volière des pigeons ; en v0.2.69, le compte d'arpenteur est revenu
-   en barre, à côté de la roue : c'est la porte du mode en ligne) ;
-   la roue est prête à en prendre d'autres (Rencontre...) sans rien
-   casser : il suffit d'allonger la liste OPTIONS.
+   option. Trois rayons aujourd'hui (la hiérarchie de l'alliance, les
+   Quêtes de la v0.2.77, la volière de l'ALLIANCE depuis la v0.2.80 :
+   la volière des amis vit désormais avec les amis, bouton « 🕊
+   Volière » de la colonne Guilde, hors de cette roue) ; la roue est
+   prête à en prendre d'autres (Rencontre...) sans rien casser : il
+   suffit d'allonger la liste OPTIONS.
    La roue ne connaît personne : elle n'appelle que les API publiques
    (window.ALLIANCE, window.VOLIERE), jamais l'intérieur des modules,
    et elle referme la roue avant d'ouvrir le volet choisi.
@@ -56,11 +57,16 @@
       }
     },
     {
+      // v0.2.80 : le rayon ne vise plus que la volière de l'ALLIANCE
+      // (gratuite entre membres) ; la volière des amis vit désormais
+      // avec les amis, bouton « 🕊 Volière » de la colonne Guilde.
       icone: "🕊",
       libelle: "Volière",
-      note: "les pigeons voyageurs",
+      note: "la volière de l'alliance, gratuite",
       ouvrir: function () {
-        if (window.VOLIERE && typeof window.VOLIERE.ouvrir === "function") {
+        if (window.VOLIERE && typeof window.VOLIERE.ouvrirAlliance === "function") {
+          window.VOLIERE.ouvrirAlliance();
+        } else if (window.VOLIERE && typeof window.VOLIERE.ouvrir === "function") {
           window.VOLIERE.ouvrir();
         }
       }
