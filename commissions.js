@@ -77,6 +77,10 @@
  * ouvreLivre de la quête (chapitre 8 de l'histoire, quête 17) et
  * déclenche Core.ouvrirLivre : le second livre ouvre le Cabinet, et la
  * légende des rangs montre alors la voie des naturalistes (sceaux).
+ * v0.2.57 : trois fiches naturalistes rejoignent la collection :
+ * Humboldt, Merian, Wallace (champ livre: 2). Elles restent scellées
+ * au premier livre : ficheCellule n'en sème aucune et la collection
+ * (journal, volet, coffre) n'en montre que depuis le second livre.
  */
 "use strict";
 
@@ -624,11 +628,14 @@ window.Commissions = (function () {
   var DENSITE_TROUVAILLES = 6; // une cellule sur six, en moyenne
 
   // ------------------------------------------------------------------
-  // Fiches de cartographes : la mémoire du métier. Dix grands noms de
-  // la cartographie, une fiche chacun, semée sur les terres déjà
+  // Fiches de cartographes : la mémoire du métier. Treize grands noms
+  // de la cartographie, une fiche chacun, semée sur les terres déjà
   // cartographiées comme les trouvailles (pastille d'encre à initiale
   // claire). À l'approche, la Guilde consigne l'histoire du
-  // cartographe et accorde son XP : le savoir ne se vend pas.
+  // cartographe et accorde son XP : le savoir ne se vend pas. Les
+  // trois naturalistes (v0.2.57, champ livre: 2) attendent le second
+  // livre : scellées au premier, la collection les révèle au
+  // tournant.
   // ------------------------------------------------------------------
   var FICHES_CARTOGRAPHES = [
     {
@@ -690,10 +697,43 @@ window.Commissions = (function () {
       epoque: "1920-2006", lieu: "New York",
       titre: "La cartographe du fond des océans",
       texte: "Tandis que les navires de Bruce Heezen enregistraient les profondeurs de l'Atlantique, elle traça le plancher océanique ligne à ligne et y vit ce que personne ne voulait voir : une vallée médiane qui court sur des milliers de kilomètres, cicatrice des plaques qui s'écartent. Sa carte du plancher des océans de 1977 décore encore les murs des laboratoires."
+    },
+    {
+      id: "humboldt", nom: "Alexander von Humboldt", lettre: "H", couleur: "#2E2618",
+      epoque: "1769-1859", lieu: "Berlin · Andes", livre: 2,
+      titre: "Le tableau de la nature",
+      texte: "Naturaliste et géographe, il gravit le Chimborazo jusqu'où l'air se raréfie et en rapporta le Tableau de la nature : sur une seule planche, la montagne entière, ses roches et ses plantes rangées par étages d'altitude, de la forêt torride des piémonts aux lichens du sommet. Il traça les isothermes pour relier les climats des continents et fonda la géographie des plantes : la carte et le monde vivant dressés d'un même trait."
+    },
+    {
+      id: "merian", nom: "Maria Sibylla Merian", lettre: "M", couleur: "#2E2618",
+      epoque: "1647-1717", lieu: "Amsterdam · Surinam", livre: 2,
+      titre: "La métamorphose peinte",
+      texte: "Graveuse sur le cuivre et peintre des insectes, elle partit en 1699, à cinquante-deux ans, étudier les chenilles du Surinam : élevées une à une sur leur plante hôte, suivies de la chrysalide au papillon. Ses planches fixent la métamorphose entière, l'insecte et son hôte peints ensemble, la vie d'un continent saisie de bout en bout. Les naturalistes y apprirent qu'un pays se cartographie aussi feuille à feuille."
+    },
+    {
+      id: "wallace", nom: "Alfred Russel Wallace", lettre: "W", couleur: "#2E2618",
+      epoque: "1823-1913", lieu: "Londres · Indes orientales", livre: 2,
+      titre: "La ligne entre deux mondes",
+      texte: "Huit ans d'arpentage dans les Indes orientales, de Singapour aux Moluques, des milliers de spécimens notés lieu par lieu : en dressant la géographie de la vie, il vit qu'un détroit sépare deux mondes vivants et traça la ligne qui porte son nom. C'est en observant où chaque espèce refuse de passer qu'il toucha, seul, à l'autre bout du monde, l'idée de la sélection naturelle."
     }
   ];
   var FICHE_XP = 15;
   var DENSITE_FICHES = 10; // une cellule sur dix, en moyenne
+
+  // v0.2.57 : le livre lu dans la sauvegarde (le tournant v0.2.56 y
+  // bascule), et la part de la collection visible au livre courant :
+  // au premier livre, les fiches naturalistes restent scellées.
+  function livreOuvert(n) {
+    return !!(Core && Core.data && typeof Core.data.livre === "number" && Core.data.livre >= n);
+  }
+
+  function fichesRendues() {
+    var garde = [];
+    for (var fi = 0; fi < FICHES_CARTOGRAPHES.length; fi++) {
+      if (!FICHES_CARTOGRAPHES[fi].livre || livreOuvert(FICHES_CARTOGRAPHES[fi].livre)) garde.push(FICHES_CARTOGRAPHES[fi]);
+    }
+    return garde;
+  }
 
   function hashTrouvaille(iLat, iLon, graine) {
     var s = iLat + "|" + iLon + "|" + graine;
@@ -938,6 +978,9 @@ window.Commissions = (function () {
     var h = hashTrouvaille(iLat * 5 + 13, iLon * 7 + 11, etat.trouvailles.graine + 909);
     if (h % DENSITE_FICHES !== 0) return null;
     var fiche = FICHES_CARTOGRAPHES[(h >>> 8) % FICHES_CARTOGRAPHES.length];
+    // v0.2.57 : une fiche naturaliste (livre 2) reste scellée au
+    // premier livre : la cellule ne porte pas encore de fiche.
+    if (fiche.livre && !livreOuvert(fiche.livre)) return null;
     if (etat.fiches.trouvees.indexOf(fiche.id) !== -1) return null; // ce cartographe est déjà dans la collection
     var lat = (iLat + 0.1 + ((h >>> 16) % 100) / 125) * TROUVAILLE_DLAT;
     var lon = (iLon + 0.1 + ((h >>> 24) % 100) / 125) * TROUVAILLE_DLON;
@@ -4434,7 +4477,7 @@ window.Commissions = (function () {
     corps.appendChild(histoire);
     var collection = document.createElement("p");
     collection.className = "mini-jeu-note";
-    collection.textContent = "Collection de la Guilde : " + etat.fiches.trouvees.length + " / " + FICHES_CARTOGRAPHES.length + " fiches. Chaque fiche retrouvée vaut " + FICHE_XP + " XP : le savoir ne se vend pas.";
+    collection.textContent = "Collection de la Guilde : " + etat.fiches.trouvees.length + " / " + fichesRendues().length + " fiches. Chaque fiche retrouvée vaut " + FICHE_XP + " XP : le savoir ne se vend pas."; // v0.2.57 : la collection ne compte que les fiches du livre courant
     corps.appendChild(collection);
     afficherVolet("volet-fiche");
   }
@@ -4808,8 +4851,9 @@ window.Commissions = (function () {
     corps.appendChild(ambBloc);
 
     // ----- Fiches de cartographes : la mémoire du métier -----
-    var ficheBloc = blocDeplie("📇 Fiches de cartographes (" + etat.fiches.trouvees.length + "/" + FICHES_CARTOGRAPHES.length + ")", false, "quetes-fiches");
-    for (var nf = 0; nf < FICHES_CARTOGRAPHES.length; nf++) {
+    var fichesJour = fichesRendues(); // v0.2.57 : les naturalistes attendent le second livre
+    var ficheBloc = blocDeplie("📇 Fiches de cartographes (" + etat.fiches.trouvees.length + "/" + fichesJour.length + ")", false, "quetes-fiches");
+    for (var nf = 0; nf < fichesJour.length; nf++) {
       (function (fiche, numero) {
         var ligne = document.createElement("div");
         ligne.className = "quete";
@@ -4828,9 +4872,9 @@ window.Commissions = (function () {
           ligne.appendChild(titreF);
         }
         ficheBloc.appendChild(ligne);
-      })(FICHES_CARTOGRAPHES[nf], nf + 1);
+      })(fichesJour[nf], nf + 1);
     }
-    ficheBloc.appendChild(texteBloc("Sur les terres que tu as déjà cartographiées gisent des fiches d'encre : pastilles sombres portant l'initiale d'un grand cartographe, semées comme les trouvailles et accostées sur les chemins. Ramasse-les en marchant (30 m à l'approche) : la Guilde consigne l'histoire du cartographe, +" + FICHE_XP + " XP par fiche."));
+    ficheBloc.appendChild(texteBloc("Sur les terres que tu as déjà cartographiées gisent des fiches d'encre : pastilles sombres portant l'initiale d'un grand cartographe, semées comme les trouvailles et accostées sur les chemins. Ramasse-les en marchant (30 m à l'approche) : la Guilde consigne l'histoire du cartographe, +" + FICHE_XP + " XP par fiche." + (fichesJour.length === FICHES_CARTOGRAPHES.length ? " Le second livre a semé trois fiches naturalistes : Humboldt, Merian, Wallace, les voies nouvelles de la Guilde." : "")));
     corps.appendChild(ficheBloc);
 
     // ----- Quêtes accomplies (historique) -----
@@ -5192,7 +5236,7 @@ window.Commissions = (function () {
   function afficherCoffre(corps) {
     var intro = document.createElement("p");
     intro.className = "sac-places";
-    intro.textContent = "Coffre aux trésors : " + etat.trouvailles.ramassees.length + "/" + TROUVAILLES.length + " trouvailles · " + etat.fiches.trouvees.length + "/" + FICHES_CARTOGRAPHES.length + " fiches. Illimité : rien ici ne prend de place dans le sac.";
+    intro.textContent = "Coffre aux trésors : " + etat.trouvailles.ramassees.length + "/" + TROUVAILLES.length + " trouvailles · " + etat.fiches.trouvees.length + "/" + fichesRendues().length + " fiches. Illimité : rien ici ne prend de place dans le sac."; // v0.2.57 : la collection compte au livre courant
     corps.appendChild(intro);
 
     var grille = document.createElement("div");
@@ -5216,7 +5260,8 @@ window.Commissions = (function () {
         grille.appendChild(c);
       })(TROUVAILLES[ti]);
     }
-    for (var nf = 0; nf < FICHES_CARTOGRAPHES.length; nf++) {
+    var fichesCoffre = fichesRendues(); // v0.2.57 : les naturalistes attendent le second livre
+    for (var nf = 0; nf < fichesCoffre.length; nf++) {
       (function (fiche) {
         var prise = etat.fiches.trouvees.indexOf(fiche.id) !== -1;
         var c = document.createElement("div");
@@ -5238,7 +5283,7 @@ window.Commissions = (function () {
           c.className += " coffre-consultable";
         }
         grille.appendChild(c);
-      })(FICHES_CARTOGRAPHES[nf]);
+      })(fichesCoffre[nf]);
     }
     corps.appendChild(grille);
 
@@ -5616,6 +5661,7 @@ window.Commissions = (function () {
       ramasserTrouvailles: ramasserTrouvailles,
       ficheCellule: ficheCellule,
       fichesCartographes: function () { return FICHES_CARTOGRAPHES; },
+      fichesRendues: fichesRendues, // v0.2.57 : la part de la collection visible au livre courant
       ouvrirFicheCartographe: ouvrirFicheCartographe,
       butinCellule: butinCellule,
       ramasserButinCellule: ramasserButinCellule,
