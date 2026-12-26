@@ -16,6 +16,11 @@
  * v0.2.55 : Agaléon raconte aussi le lien entre la carte et la plante :
  * huit faits de géographie botanique rejoignent sa banque (Humboldt,
  * Wallace, Merian, les herbiers géolocalisés... trente au total).
+ * v0.2.56 : le tournant du récit. Le chapitre 8 « Le Second livre »
+ * (quête 17) convoque l'arpenteur au pupitre du Grand Maître : son
+ * champ ouvreLivre bascule le jeu au second livre (Cabinet, herbier,
+ * croquis botanique, onglet Botaniste, rangs naturalistes). TEXTE
+ * PROVISOIRE, Benjamin remplacera la lettre et les dialogues.
  */
 "use strict";
 
@@ -158,7 +163,7 @@ window.HISTOIRE = (function () {
     "Chaque plante d'un herbier moderne porte sa latitude et sa longitude : pressée dans le papier, elle reste un point sur la carte, et des siècles d'herbiers dessinent la répartition du vivant."
   ];
 
-  // ---------- Titres des chapitres (1 à 7) ----------
+  // ---------- Titres des chapitres (1 à 8) ----------
   var TITRES_CHAPITRES = {
     1: "L'Apprentissage",
     2: "La Page déchirée",
@@ -166,12 +171,18 @@ window.HISTOIRE = (function () {
     4: "Le Point de vue",
     5: "Les Pas de Théodore",
     6: "Le Grimoire de Théodore",
-    7: "L'Atlas réuni"
+    7: "L'Atlas réuni",
+    8: "Le Second livre"
   };
 
   // ---------- Histoire principale : l'Atlas aux pages manquantes ----------
-  // 16 quêtes (ids 1 à 16, contigus, == positions dans la liste), champ chap : chapitre 1 à 7.
+  // 16 quêtes au livre 1 (ids 1 à 16, contigus, == positions dans la liste), champ chap : chapitre 1 à 7.
   // requisRang : index dans TITRES (0 Apprenti, 1 Compagnon, 2 Arpenteur, 3 Cartographe...)
+  // v0.2.56 : le chapitre 8 (id 17) est le tournant du récit : la quête
+  // qui porte ouvreLivre: 2 bascule le jeu au second livre (Cabinet du
+  // naturaliste, herbier, croquis botanique, onglet Botaniste du carnet,
+  // voie des rangs naturalistes). TEXTE PROVISOIRE : Benjamin remplacera
+  // la lettre, le dialogue et les formules par sa propre plume.
   var CHAPITRES = [
     // ----- Chapitre 1 : L'Apprentissage -----
     {
@@ -418,6 +429,22 @@ window.HISTOIRE = (function () {
       surPlace: "Le registre porte désormais votre nom, et à côté une devise que vous choisirez vous-même. Vous n'êtes plus apprenti : vous êtes arpenteur.",
       succes: "L'histoire est à vous. Le monde reste à faire.",
       consigne: "Rejoins le Grand Maître pour la cérémonie du registre."
+    },
+    // ----- Chapitre 8 : Le Second livre (v0.2.56, le tournant du récit) -----
+    {
+      id: 17,
+      chap: 8,
+      titre: "La Convocation du second livre",
+      pnj: "aurel",
+      type: "epilogue",
+      xp: 100,
+      florins: 150,
+      requisRang: 3,
+      ouvreLivre: 2,
+      lettre: "Arpenteur,\n\nL'Atlas aux pages manquantes est réuni, et le registre porte votre nom. Mais j'ai relu vos cartes, et j'y ai vu autre chose que des routes : des arbres notés en marge, des fleuves suivis de trop près, des fleurs comptées entre deux courbes de niveau.\n\nUn cartographe qui regarde la terre de si près finit toujours naturaliste. La Guilde ouvre son second livre : celui des explorateurs-naturalistes. Le Cabinet vous attend, l'herbier aussi, et par-dessus le Grand Maître, une échelle de rangs que vous seul pouvez commencer à gravir.\n\nRejoignez-moi au pupitre, arpenteur. Le monde vert garde ses cartes à faire.\n\nM.A.V.",
+      surPlace: "Aurel referme le registre et pose une main sur votre épaule : « Les cartes ont fait de vous un arpenteur. Les plantes feront de vous un naturaliste. Le second livre de la Guilde s'ouvre à votre nom. »",
+      succes: "Le second livre est ouvert : le Cabinet du naturaliste vous attend, l'herbier, le croquis botanique, et l'échelle des naturalistes par-dessus le Grand Maître.",
+      consigne: "Rejoins le Grand Maître pour la cérémonie du second livre."
     }
   ];
 

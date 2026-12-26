@@ -24,7 +24,10 @@
    espèce = 1 florin (la Guilde dresse ainsi la carte mondiale de la
    végétation, station par station). Sans lettre de créance, la planche
    se presse sur parole mais la station ne se référence pas. Le volet
-   🌿 offre aussi la photographie libre, sans commission. */
+   🌿 offre aussi la photographie libre, sans commission.
+   v0.2.56 : le tournant du récit. Le Cabinet lit la bascule du second
+   livre dans la sauvegarde (Core.data.livre, posée par la quête qui
+   clôt le premier) : la voie naturaliste s'ouvre avec lui. */
 (function () {
   "use strict";
 
@@ -35,7 +38,15 @@
   var LIVRE_DEBLOCAGE = 2;
   var LIVRE_ACTUEL = 1;
 
-  function debloque() { return LIVRE_ACTUEL >= LIVRE_DEBLOCAGE; }
+  // v0.2.56 : le tournant du récit. La quête qui clôt le premier livre
+  // pose la bascule dans la sauvegarde (Core.data.livre, via
+  // Core.ouvrirLivre) ; le Cabinet la lit ici. LIVRE_ACTUEL reste le
+  // déverrouillage de test (_test.forcerLivre) : le jeu réel passe par
+  // la sauvegarde, rien d'autre.
+  function debloque() {
+    if (LIVRE_ACTUEL >= LIVRE_DEBLOCAGE) return true;
+    return !!(Core && Core.data && typeof Core.data.livre === "number" && Core.data.livre >= LIVRE_DEBLOCAGE);
+  }
 
   function $(id) { return document.getElementById(id); }
 

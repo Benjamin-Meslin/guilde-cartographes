@@ -89,7 +89,7 @@
       intro: "Le colporteur des chemins en vend quatre, bonus d'exception dont le prix du jour se joue entre 80 et 140 florins à chaque rencontre, l'encre révélatrice la plus chère. Chacun s'utilise depuis le Sac de l'arpenteur, et n'y tient qu'une place par type, empilée ×N.",
       listes: CONSOMMABLES },
     { titre: "Les rangs de la Guilde",
-      intro: "Chaque mission rendue et chaque page d'histoire écrite rapporte de l'expérience. Les titres montent à 100, 300, 700, 1500 puis 3000 XP. Chaque franchissement verse sa dotation et son don, une seule fois : les rangs gagnés avant les honneurs sont rattrapés au chargement de la sauvegarde, et l'article du don déjà possédé se rembourse à son prix.",
+      intro: "Chaque mission rendue et chaque page d'histoire écrite rapporte de l'expérience. Les titres montent à 100, 300, 700, 1500 puis 3000 XP. Chaque franchissement verse sa dotation et son don, une seule fois : les rangs gagnés avant les honneurs sont rattrapés au chargement de la sauvegarde, et l'article du don déjà possédé se rembourse à son prix. Le second livre de la Guilde ouvre ensuite, par-dessus le Grand Maître, la voie des naturalistes : Cueilleur des chemins, Herboriste, Botaniste de terrain, Phytogéographe, Explorateur-naturaliste, Maître botaniste, puis Grand Maître naturaliste, chacun verse sa dotation.",
       rangs: true },
     { titre: "Les marchands et leurs échoppes",
       intro: "Quatre adresses pour les florins de l'arpenteur, et aucune n'attend le même jour.",

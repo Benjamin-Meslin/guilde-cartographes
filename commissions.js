@@ -73,6 +73,10 @@
  * cartographie par rencontre (banque AGALEON_FAITS, jamais deux fois le
  * même avant le tour complet) et confie jusqu'à deux énigmes de savoir,
  * jouées depuis le Journal (sans marqueur, trophée Encre d'étude).
+ * v0.2.56 : le tournant du récit. terminerChapitre lit le champ
+ * ouvreLivre de la quête (chapitre 8 de l'histoire, quête 17) et
+ * déclenche Core.ouvrirLivre : le second livre ouvre le Cabinet, et la
+ * légende des rangs montre alors la voie des naturalistes (sceaux).
  */
 "use strict";
 
@@ -3069,6 +3073,12 @@ window.Commissions = (function () {
   }
 
   function terminerChapitre(ch, score) {
+    // v0.2.56 : le tournant du récit. La quête qui clôt le premier livre
+    // porte ouvreLivre : la bascule précède l'XP de la quête, la
+    // rétrocharge des honneurs naturalistes suit (Core.ouvrirLivre).
+    if (ch.ouvreLivre && Core && typeof Core.ouvrirLivre === "function") {
+      Core.ouvrirLivre(ch.ouvreLivre);
+    }
     var pnj = H.PNJ[ch.pnj];
     if (trace && trace.ref === "histoire") {
       effacerItineraire();
@@ -4533,7 +4543,12 @@ window.Commissions = (function () {
       hist.appendChild(quete);
     }
     if (!courant) {
-      hist.appendChild(texteBloc("L'Atlas aux pages manquantes est une histoire finie. Le monde, lui, reste à cartographier : les commissions continuent."));
+      // v0.2.56 : le second livre ouvert, le journal le dit : la suite
+      // s'écrit du côté du Cabinet, planche à planche.
+      var secondLivre = !!(Core && Core.data && typeof Core.data.livre === "number" && Core.data.livre >= 2);
+      hist.appendChild(texteBloc(secondLivre ?
+        "L'Atlas aux pages manquantes est une histoire finie, et le second livre de la Guilde est ouvert : la suite s'écrit en marchant, du côté du Cabinet du naturaliste, planche à planche." :
+        "L'Atlas aux pages manquantes est une histoire finie. Le monde, lui, reste à cartographier : les commissions continuent."));
     }
     if (trace && trace.ref === "histoire" && messageItineraire) {
       var msgHist = document.createElement("p");
@@ -5012,11 +5027,11 @@ window.Commissions = (function () {
     var rangs = blocDeplie("◆ Rangs de la Guilde", false, "leg-rangs");
     var titres = Core.TITRES();
     // v0.2.38 : chaque rang porte son sceau, gravé dans la légende
-    var SCEAUX_RANGS = ["de l'Apprenti", "du Compagnon", "de l'Arpenteur", "du Cartographe", "du Maître cartographe", "du Grand Maître"];
+    var SCEAUX_RANGS = ["de l'Apprenti", "du Compagnon", "de l'Arpenteur", "du Cartographe", "du Maître cartographe", "du Grand Maître", "du Cueilleur des chemins", "de l'Herboriste", "du Botaniste de terrain", "du Phytogéographe", "de l'Explorateur-naturaliste", "du Maître botaniste", "du Grand Maître naturaliste"];
     for (var r = 0; r < titres.length; r++) {
       rangs.appendChild(ligneLegendePastille(String(r), "", titres[r].titre, "à partir de " + titres[r].xp + " XP · Sceau " + (SCEAUX_RANGS[r] || ("de " + titres[r].titre))));
     }
-    rangs.appendChild(texteBloc("Ton rang fixe la difficulté des commissions : palier 1 pour Apprenti, jusqu'au palier 4 pour Cartographe et au-delà. L'itinéraire paie double. Chaque rang franchi verse en outre sa dotation en florins et son don de la Guilde (marqueurs, rose des vents, jumelles, longue-vue, puis la Lunette d'approche et l'Atlas du Grand Maître doré) ; le Grand Maître porte une cinquième commission et voit naître plus d'objets vivants, le Cartographe une quatrième, le Maître cartographe cire ses bottes une heure."));
+    rangs.appendChild(texteBloc("Ton rang fixe la difficulté des commissions : palier 1 pour Apprenti, jusqu'au palier 4 pour Cartographe et au-delà. L'itinéraire paie double. Chaque rang franchi verse en outre sa dotation en florins et son don de la Guilde (marqueurs, rose des vents, jumelles, longue-vue, puis la Lunette d'approche et l'Atlas du Grand Maître doré) ; le Grand Maître porte une cinquième commission et voit naître plus d'objets vivants, le Cartographe une quatrième, le Maître cartographe cire ses bottes une heure. Le second livre de la Guilde ouvre ensuite la voie des naturalistes par-dessus le Grand Maître : Cueilleur des chemins, Herboriste, Botaniste de terrain, Phytogéographe, Explorateur-naturaliste, Maître botaniste, puis Grand Maître naturaliste, chacun verse sa dotation."));
     corps.appendChild(rangs);
 
     afficherVolet("volet-legende");

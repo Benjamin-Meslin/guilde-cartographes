@@ -20,6 +20,11 @@
  * v0.2.50 : le Carnet de croquis (carnet.js) persiste ses pages (photo
  * et tracé des croquis réussis) dans le champ carnet de la sauvegarde
  * et des exports (champ additif, comme naturaliste).
+ * v0.2.56 : le tournant du récit. La quête qui clôt le premier livre
+ * appelle Core.ouvrirLivre(2) : la bascule voyage dans la sauvegarde
+ * (champ livre), la voie des naturalistes prolonge l'échelle des rangs
+ * par-dessus le Grand Maître (Cueilleur des chemins à Grand Maître
+ * naturaliste, dotations versées, XP déjà gagnée rattrapée d'un coup).
  */
 "use strict";
 
@@ -320,8 +325,32 @@
     { titre: "Arpenteur", xp: 300 },
     { titre: "Cartographe", xp: 700 },
     { titre: "Maître cartographe", xp: 1500 },
-    { titre: "Grand Maître", xp: 3000 }
+    { titre: "Grand Maître", xp: 3000 },
+    // v0.2.56 : le tournant du récit. La voie des naturalistes prolonge
+    // l'échelle PAR-DESSUS le Grand Maître : Cueilleur des chemins est
+    // supérieur au dernier rang de cartographe. Elle ne se lit qu'une
+    // fois le second livre ouvert (chapitre 8 de l'histoire) ; avant la
+    // bascule, le plafond reste le Grand Maître et l'XP s'accumule en
+    // silence, prête à être rattrapée.
+    { titre: "Cueilleur des chemins", xp: 4500 },
+    { titre: "Herboriste", xp: 6000 },
+    { titre: "Botaniste de terrain", xp: 8000 },
+    { titre: "Phytogéographe", xp: 10500 },
+    { titre: "Explorateur-naturaliste", xp: 13500 },
+    { titre: "Maître botaniste", xp: 17000 },
+    { titre: "Grand Maître naturaliste", xp: 21000 }
   ];
+
+  // v0.2.56 : le second livre. La bascule vit dans la sauvegarde
+  // (data.livre, posée par la quête qui clôt le premier livre) ; tant
+  // qu'elle n'a pas eu lieu, les rangs naturalistes restent sous l'encre.
+  function livreOuvert() {
+    return typeof data.livre === "number" && data.livre >= 2;
+  }
+
+  function titresRendus() {
+    return livreOuvert() ? TITRES : TITRES.slice(0, 6);
+  }
 
   // v0.2.38 : les honneurs de la Guilde. Chaque rang franchi verse sa
   // dotation en florins ET un don (optique de Barnabé, atlas pour le
@@ -338,11 +367,22 @@
     { cle: "grandmaitre", dotation: 300, dons: [
       { type: "optique", id: "lunette", nom: "Lunette d'approche", prix: 0, exclusif: true },
       { type: "style", id: "grandmaitre", nom: "Atlas du Grand Maître", prix: 0, exclusif: true }
-    ] }
+    ] },
+    // v0.2.56 : la voie des naturalistes verse elle aussi sa dotation à
+    // chaque franchissement ; les dons d'objets botaniques attendent le
+    // vendeur d'herbes et de graines (la réserve d'exclusifs naturelle
+    // viendra avec lui, pas avant).
+    { cle: "cueilleur", dotation: 400, dons: [] },
+    { cle: "herboriste", dotation: 500, dons: [] },
+    { cle: "botaniste", dotation: 600, dons: [] },
+    { cle: "phytogeographe", dotation: 750, dons: [] },
+    { cle: "explorateur", dotation: 900, dons: [] },
+    { cle: "maitrebotaniste", dotation: 1100, dons: [] },
+    { cle: "grandmaitrenaturaliste", dotation: 1500, dons: [] }
   ];
 
   // ---------- État ----------
-  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, honneurs: { verses: {}, dons: {} } };
+  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, livre: 1, honneurs: { verses: {}, dons: {} } };
   var feuilles = new Set();
   var guilde = new Set();
   var carte = null;
@@ -458,14 +498,15 @@
   // ---------- HUD ----------
   function rangIndex() {
     var idx = 0;
-    for (var i = 0; i < TITRES.length; i++) {
-      if (data.xp >= TITRES[i].xp) idx = i;
+    var rendus = titresRendus(); // v0.2.56 : la voie des naturalistes n'existe qu'au second livre
+    for (var i = 0; i < rendus.length; i++) {
+      if (data.xp >= rendus[i].xp) idx = i;
     }
     return idx;
   }
 
   function rangTitre() {
-    return TITRES[rangIndex()].titre;
+    return titresRendus()[rangIndex()].titre;
   }
 
   function palier() {
@@ -474,8 +515,9 @@
 
   function majHud() {
     var idx = rangIndex();
-    var t = TITRES[idx];
-    var suivant = TITRES[idx + 1] || null;
+    var rendus = titresRendus();
+    var t = rendus[idx];
+    var suivant = rendus[idx + 1] || null;
     $("rang-titre").textContent = t.titre;
     if (suivant) {
       var pct = Math.max(0, Math.min(100, Math.round(((data.xp - t.xp) / (suivant.xp - t.xp)) * 100)));
@@ -544,6 +586,23 @@
     }
     statut("La Guilde te nomme " + TITRES[dernierRang].titre + " !");
     majHud();
+    return franchis;
+  }
+
+  // v0.2.56 : le tournant du récit. La quête qui clôt le premier livre
+  // appelle Core.ouvrirLivre(2) : la bascule s'écrit dans la sauvegarde,
+  // la voie des naturalistes s'ouvre dans l'échelle des rangs, et les
+  // honneurs rattrapent l'XP déjà gagnée au-dessus du Grand Maître (le
+  // Cabinet du naturaliste, l'herbier, le croquis botanique et l'onglet
+  // Botaniste du carnet suivent, chacun lit NATURALISTE.disponible()).
+  function ouvrirLivre(n) {
+    if (typeof n !== "number" || n < 2) return null;
+    if (typeof data.livre === "number" && data.livre >= n) return null;
+    data.livre = n;
+    majHud();
+    sauver();
+    var franchis = franchirHonneurs();
+    statut("Le second livre de la Guilde s'ouvre : la voie des explorateurs-naturalistes est à toi, le Cabinet du naturaliste t'attend.");
     return franchis;
   }
 
@@ -797,6 +856,7 @@
         if (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) marqueursPerso = lu.marqueurs.liste.slice();
         if (typeof lu.nomSauvegarde === "string") data.nomSauvegarde = lu.nomSauvegarde;
         if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
+        if (typeof lu.livre === "number") data.livre = lu.livre; // v0.2.56 : le second livre ouvert par le tournant du récit
       }
     } catch (err) {
       statut("Sauvegarde illisible, départ à zéro");
@@ -835,6 +895,7 @@
       marqueurs: data.marqueurs,
       primeFeuilles: data.primeFeuilles === true,
       honneurs: data.honneurs || { verses: {}, dons: {} },
+      livre: data.livre || 1, // v0.2.56 : le second livre ouvert par le tournant du récit
       capteurCapInverse: data.capteurCapInverse === true
     };
     var blob = new Blob([JSON.stringify(contenu)], { type: "application/json" });
@@ -1221,6 +1282,7 @@
     visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
     marqueursPerso = (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) ? lu.marqueurs.liste.slice() : [];
     if (typeof lu.capteurCapInverse === "boolean") data.capteurCapInverse = lu.capteurCapInverse;
+    if (typeof lu.livre === "number") data.livre = lu.livre; // v0.2.56 : le second livre suit l'import
     dernierRang = rangIndex();
     var primeImport = verserPrimeFeuilles(lu); // un parchemin d'avant la prime la touche aussi
     var honneursImport = verserHonneurs(lu, false); // v0.2.38 : les rangs gagnés ailleurs paient aussi ici
@@ -1777,7 +1839,8 @@
     rangIndex: rangIndex,
     rangTitre: rangTitre,
     palier: palier,
-    TITRES: function () { return TITRES; },
+    TITRES: function () { return titresRendus(); }, // v0.2.56 : la légende ne montre la voie des naturalistes qu'au second livre
+    ouvrirLivre: ouvrirLivre,
     HONNEURS: function () { return HONNEURS_RANGS; }, // v0.2.38 : dotations et dons par rang
     // v0.2.31 : la légende lit la palette du style en usage, pas la base
     couleurs: function () { return dernierePalette; },
