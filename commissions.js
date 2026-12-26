@@ -81,6 +81,10 @@
  * Humboldt, Merian, Wallace (champ livre: 2). Elles restent scellées
  * au premier livre : ficheCellule n'en sème aucune et la collection
  * (journal, volet, coffre) n'en montre que depuis le second livre.
+ * v0.2.58 : la fin du second livre (chapitre 16, quête 33, champ
+ * offreStyle) OFFRE l'Atlas du Cabinet, le style du naturaliste :
+ * jamais en vente (champ offre de chaque exclusif : la vitrine et
+ * les refus d'achat nomment son offreur), il s'applique en arrivant.
  */
 "use strict";
 
@@ -3122,6 +3126,13 @@ window.Commissions = (function () {
     if (ch.ouvreLivre && Core && typeof Core.ouvrirLivre === "function") {
       Core.ouvrirLivre(ch.ouvreLivre);
     }
+    // v0.2.58 : la quête qui referme le second livre offre l'Atlas du
+    // Cabinet, le style du naturaliste (jamais en vente : seule la fin
+    // du second livre l'offre, il s'applique en arrivant).
+    if (ch.offreStyle && STYLES_CARTO[ch.offreStyle] && !possedeArticle(ch.offreStyle)) {
+      appliquerDonHonneur({ type: "style", id: ch.offreStyle, nom: STYLES_CARTO[ch.offreStyle].nom, prix: 0, exclusif: true });
+      Core.statut("La Guilde t'offre l'Atlas du Cabinet : le style du naturaliste habille tes cartes.");
+    }
     var pnj = H.PNJ[ch.pnj];
     if (trace && trace.ref === "histoire") {
       effacerItineraire();
@@ -3315,6 +3326,30 @@ window.Commissions = (function () {
         foret: "#6E7A3A", herbe: "#B8B060", parc: "#A8A050", ferme: "#E8D088", residentiel: "#EADFC0",
         eau: "#8FA8C9", route: "#B08A2E", chemin: "#A08A50", routeMajeure: "#8A6A1E", autoroute: "#6A5212",
         rail: "#9A8248", batiment: "#E8D8A8", accent: "#8A6A1E", trace: "#241C08" },
+      icones: true
+    },
+    // v0.2.58 : l'Atlas du Cabinet, style du naturaliste, offert à la
+    // fin du second livre (jamais en vente : seule la clôture du récit
+    // l'offre, et il s'applique en arrivant). Papier ivoire de planche
+    // d'herbier, encre vert profond, eaux d'étang : la carte se lit
+    // comme une planche du Cabinet.
+    cabinet: {
+      nom: "Atlas du Cabinet", prix: 0, exclusif: true, offre: "à la fin du second livre",
+      rendu: {
+        "chemins": { "line-dasharray": [2.5, 1.2] },
+        "rails": { "line-dasharray": [2.5, 2] },
+        "frontieres": { "line-dasharray": [1.5, 2] },
+        "noms-lieux": { "text-letter-spacing": 0.09, "text-halo-width": 1.5, "text-transform": "none", "text-size": 12 },
+        "foret": { "fill-opacity": 0.68 },
+        "eau": { "fill-outline-color": "#2A5A4A" },
+        "ombrage": { "hillshade-shadow-color": "#3A4A38", "hillshade-highlight-color": "#F4F8EA", "hillshade-accent-color": "#7A9A60" },
+        "contour-lines": { "line-color": "rgba(42,74,58,0.45)" },
+        "grille": { "line-color": "rgba(42,74,58,0.3)" }
+      },
+      palette: { papier: "#F2EEDC", papierVierge: "#EAE6D0", viergeTrait: "#CCC8A8", encre: "#2A3A2A",
+        foret: "#4A7A4E", herbe: "#9AB86A", parc: "#7AA054", ferme: "#DCD494", residentiel: "#E4E8D0",
+        eau: "#4A8A7A", route: "#A89A58", chemin: "#96884A", routeMajeure: "#7A6E3C", autoroute: "#5A5228",
+        rail: "#8A8460", batiment: "#D8DCC0", accent: "#3A7A4A", trace: "#16241A" },
       icones: true
     }
   };
@@ -3550,7 +3585,7 @@ window.Commissions = (function () {
       return false;
     }
     if (article.exclusif) {
-      Core.statut("Capucine Rey : « " + article.nom + " ne se vend pas : la Guilde l'offre à ses Grand Maîtres. »");
+      Core.statut("Capucine Rey : « " + article.nom + " ne se vend pas : la Guilde l'offre " + (article.offre || "à ses Grand Maîtres") + ". »"); // v0.2.58 : chaque exclusif nomme son offreur
       return false;
     }
     if (Core.data.florins < article.prix) {
@@ -3771,7 +3806,7 @@ window.Commissions = (function () {
       return false;
     }
     if (article.exclusif) {
-      Core.statut("Barnabé Rouquin : « " + article.nom + " ne se vend pas : la Guilde l'offre à ses Grand Maîtres. »");
+      Core.statut("Barnabé Rouquin : « " + article.nom + " ne se vend pas : la Guilde l'offre " + (article.offre || "à ses Grand Maîtres") + ". »"); // v0.2.58 : chaque exclusif nomme son offreur
       return false;
     }
     if (Core.data.florins < article.prix) {
@@ -4001,9 +4036,10 @@ window.Commissions = (function () {
         var possede = possedeArticle(idStyle);
         var enUsage = etat.boutique.style === idStyle;
         // v0.2.38 : l'exclusif d'honneur ne s'affiche jamais avec un prix,
-        // l'article à rang requis ne montre le sien qu'au rang atteint
+        // l'article à rang requis ne montre le sien qu'au rang atteint ;
+        // v0.2.58 : chaque exclusif nomme son offreur (Grand Maître, fin du second livre)
         var texte = st.nom + (possede ? "" :
-          (st.exclusif ? " · jamais en vente : la Guilde l'offre au rang de Grand Maître" :
+          (st.exclusif ? " · jamais en vente : la Guilde l'offre " + (st.offre || "au rang de Grand Maître") :
           (st.rangMinimum && rangArpenteur() < st.rangMinimum ? " · réservé au rang de " + titreDeRang(st.rangMinimum) :
           " · " + st.prix + " fl")));
         var boutons = [];

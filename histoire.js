@@ -21,6 +21,16 @@
  * champ ouvreLivre bascule le jeu au second livre (Cabinet, herbier,
  * croquis botanique, onglet Botaniste, rangs naturalistes). TEXTE
  * PROVISOIRE, Benjamin remplacera la lettre et les dialogues.
+ * v0.2.58 : LE SECOND LIVRE ENTIER (chapitres 9 à 16, quêtes 18 à 33) :
+ * l'herbier de terrain de Marcheval, planche à planche, jusqu'au Jardin
+ * d'avant ; Hortense mène la voie naturaliste, Agaléon pose deux
+ * énigmes, la quête 33 referme le second livre et OFFRE L'ATLAS DU
+ * CABINET (champ offreStyle, jamais en vente). TEXTE PROVISOIRE :
+ * Benjamin a demandé « toute l'histoire du livre 2 avec les indications
+ * que je t'ai données, j'adapterai peut-être par la suite » (brief du
+ * Livre 2 au KNOWLEDGE : botaniste en chef, Agaléon donne une ou deux
+ * quêtes, Humboldt/Merian/Wallace en toile de fond, la fin du livre 2
+ * offre le style du naturaliste).
  */
 "use strict";
 
@@ -172,7 +182,16 @@ window.HISTOIRE = (function () {
     5: "Les Pas de Théodore",
     6: "Le Grimoire de Théodore",
     7: "L'Atlas réuni",
-    8: "Le Second livre"
+    8: "Le Second livre",
+    // v0.2.58 : le second livre, l'herbier de terrain de Marcheval.
+    9: "Le Catalogue d'Hortense",
+    10: "Les Planches du disparu",
+    11: "Le Sentier des presses",
+    12: "Le Pupitre d'Agaléon",
+    13: "La Ligne du monde vivant",
+    14: "La Grille du naturaliste",
+    15: "Le Jardin d'avant",
+    16: "L'Atlas du Cabinet"
   };
 
   // ---------- Histoire principale : l'Atlas aux pages manquantes ----------
@@ -445,6 +464,253 @@ window.HISTOIRE = (function () {
       surPlace: "Aurel referme le registre et pose une main sur votre épaule : « Les cartes ont fait de vous un arpenteur. Les plantes feront de vous un naturaliste. Le second livre de la Guilde s'ouvre à votre nom. »",
       succes: "Le second livre est ouvert : le Cabinet du naturaliste vous attend, l'herbier, le croquis botanique, et l'échelle des naturalistes par-dessus le Grand Maître.",
       consigne: "Rejoins le Grand Maître pour la cérémonie du second livre."
+    },
+    // ----- Chapitre 9 : Le Catalogue d'Hortense (v0.2.58, le second livre) -----
+    {
+      id: 18,
+      chap: 9,
+      titre: "La Leçon du Cabinet",
+      pnj: "hortense",
+      type: "epilogue",
+      xp: 50,
+      florins: 40,
+      requisRang: 3,
+      lettre: "Arpenteur,\n\nAnselme a retrouvé, au fond des archives, un registre que personne n'osait ouvrir : le catalogue de l'herbier de Marcheval. Vingt ans d'absence, vingt ans de planches : le disparu ne cartographiait pas seulement les routes, il pressait la terre feuille à feuille, et chaque planche portait un lieu.\n\nLe Cabinet t'attend. Le catalogue est à moi, désormais, et l'herbier sera à toi.\n\nHortense, Botaniste en chef de la Guilde",
+      surPlace: "Hortense dépose le catalogue sur la table du Cabinet : « Chaque page nomme une plante et un lieu. Marcheval a laissé son herbier en plan dispersé, sur les terres mêmes que tu arpentes. Le second livre commence ici : planche à planche, tu vas réveiller son herbier. »",
+      succes: "La leçon est donnée : le catalogue est ouvert à ton nom. La première planche attend, quelque part près d'un arbre.",
+      consigne: "Retourne au journal pour la première planche de l'herbier de Marcheval."
+    },
+    {
+      id: 19,
+      chap: 9,
+      titre: "Le Premier spécimen",
+      pnj: "hortense",
+      type: "reperage",
+      cat: "arbre",
+      xp: 55,
+      florins: 45,
+      requisRang: 3,
+      lettre: "La première planche du catalogue est un arbre, ça ne m'étonne pas : Marcheval commençait toujours par le plus grand. Il notait l'écorce, l'âge, l'ombre portée sur la carte.\n\nTrouve un arbre remarquable et tiens-lui compagnie le temps d'une planche. S'il bouge, c'est du vent ; si la planche est bonne, c'est du métier.\n\nHortense",
+      surPlace: "Le voilà. Mesure-le du regard : c'est ainsi qu'on commence un herbier de terrain.",
+      succes: "Belle station. Le catalogue porte sa première planche, et le second livre son premier spécimen.",
+      consigne: "Rejoins le repère indiqué sur la carte (arbre remarquable). L'arrivée sur place confirme le repère."
+    },
+    {
+      id: 20,
+      chap: 9,
+      titre: "L'Énigme du catalogue",
+      pnj: "agaleon",
+      type: "messageChiffre",
+      palier: 3,
+      xp: 55,
+      florins: 45,
+      requisRang: 3,
+      lettre: "On me dit que le second livre est ouvert, et que ses pages sentent la sève. Ça tombe bien : j'ai lu le catalogue de Marcheval, et le disparu avait une manie d'érudit : il chiffrait ses dédicaces.\n\nEn voici une, choisie entre cent. Les grands naturalistes ont séché sur pire.\n\nAgaléon le jeune, érudit de la Guilde",
+      surPlace: "La dédicace chiffrée du catalogue. Réfléchis, puis écris : les planches n'attendent que toi.",
+      succes: "Vu d'un coup d'œil ! La dédicace disait : « Que celui qui lit les plantes lise la terre. » Marcheval annote mieux que la moitié des archives.",
+      consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
+    },
+    // ----- Chapitre 10 : Les Planches du disparu -----
+    {
+      id: 21,
+      chap: 10,
+      titre: "La Planche en seize morceaux",
+      pnj: "hortense",
+      type: "carteDechiree",
+      taille: 4,
+      xp: 65,
+      florins: 55,
+      requisRang: 3,
+      lettre: "Arpenteur,\n\nUne planche de l'herbier nous est revenue par le colporteur : seize morceaux, emportés par le vent d'un arbre secrétaire à l'autre. C'est la planche d'un coteau entier, fleurs, roches et courbes de niveau ensemble.\n\nLa presse du Cabinet l'attend. Reconstitue-la : la patience est une encre qui ne sèche jamais, dit Aurel, et il a raison une fois sur deux.\n\nHortense",
+      surPlace: "Seize morceaux d'un coteau. Remets la planche entière, et le Cabinet la pressera.",
+      succes: "La planche est entière. Regarde : la fleur y est notée par son lieu, comme une ville sur une carte. Marcheval cartographiait le vivant.",
+      consigne: "Reconstitue la planche en échangeant les fragments : touche une pièce puis une autre pour les permuter. Utilise la vignette comme modèle."
+    },
+    {
+      id: 22,
+      chap: 10,
+      titre: "Le Tableau de la nature",
+      pnj: "ysolt",
+      type: "croquis",
+      seuil: 60,
+      xp: 65,
+      florins: 55,
+      requisRang: 3,
+      lettre: "Salut, arpenteur-naturaliste !\n\nLa planche reconstituée m'a rappelé une histoire d'Agaléon : Humboldt, le grand Humboldt, dressait ses montagnes comme des tableaux, la flore par étages, du torride des vallées au lichen des neiges. Une carte à la verticale, rien moins.\n\nFais pareil : trouve un pays qui se lit par étages et rapporte-moi un croquis à la Humboldt.\n\nYsolt",
+      surPlace: "Le pays ne pose jamais, mais il ne ment jamais. Lis-le par étages, et croque.",
+      succes: "Ça, c'est un tableau de la nature ! Le Cabinet pourra l'accrocher à côté des planches du disparu.",
+      consigne: "Prends une photo du paysage, puis reproduis ses contours au doigt. Un croquis fidèle (score 60 % exigé) valide la mission."
+    },
+    // ----- Chapitre 11 : Le Sentier des presses -----
+    {
+      id: 23,
+      chap: 11,
+      titre: "Le Sentier des planches",
+      pnj: "hortense",
+      type: "itineraire",
+      etapes: 3,
+      xp: 70,
+      florins: 65,
+      requisRang: 4,
+      lettre: "Le catalogue nomme un sentier : trois lieux, trois planches, pressées au retour de chaque marche. Marcheval appelait ça son sentier des presses, et le sentier existe encore, sous tes propres pas.\n\nReprends-le. Trois étapes, comme trois planches d'un même herbier.\n\nHortense",
+      surPlace: "Trois étapes, trois planches. Marche comme on presse : sans se presser.",
+      succes: "Le sentier des presses est retrouvé. Trois planches de plus au catalogue, et le sentier continue : Agaléon marmonne quelque chose au pupitre.",
+      consigne: "Suis l'itinéraire : trois étapes autour de toi, validées en arrivant sur place."
+    },
+    {
+      id: 24,
+      chap: 11,
+      titre: "L'Eau des racines",
+      pnj: "hortense",
+      type: "reperage",
+      cat: "fontaine",
+      xp: 60,
+      florins: 50,
+      requisRang: 4,
+      lettre: "Le catalogue a une page que je n'arrête pas de relire : Marcheval rinçait ses racines d'étude aux fontaines, disait-il, parce que « l'eau qui chante apprend aux plantes où vivre ».\n\nLes botanistes savent : pas de carte du vivant sans l'eau dessus. Trouve une fontaine, et écoute ce qu'elle enseigne.\n\nHortense",
+      surPlace: "L'eau chante, les plantes écoutent, et toi tu notes. Le métier tient dans l'ordre.",
+      succes: "Une fontaine, un bassin, des feuilles autour : voilà une page de la carte du vivant, bien vivante.",
+      consigne: "Rejoins le repère indiqué sur la carte (fontaine). L'arrivée sur place confirme le repère."
+    },
+    // ----- Chapitre 12 : Le Pupitre d'Agaléon -----
+    {
+      id: 25,
+      chap: 12,
+      titre: "Le Savoir du pupitre",
+      pnj: "agaleon",
+      type: "messageChiffre",
+      palier: 4,
+      xp: 75,
+      florins: 60,
+      requisRang: 4,
+      lettre: "J'ai relu le catalogue en entier, dans le sens des époques et dans l'autre. Il reste une marge que Marcheval gardait pour lui : une question, pas une énigme, une question de celles qui font marcher les arpenteurs vingt ans.\n\nJe te la donne parce que tu marches. Réponds mieux que les archives.\n\nAgaléon",
+      surPlace: "La question de la marge. Les érudits y sont tous restés ; à toi de marcher.",
+      succes: "Ah ! La marge dit : « Le monde vert garde ses cartes à faire. » Ce n'était pas une énigme, c'était un plan de marche. Anselme veut te voir : le registre des planches attend des chiffres.",
+      consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
+    },
+    {
+      id: 26,
+      chap: 12,
+      titre: "L'Herbier en chiffres",
+      pnj: "anselme",
+      type: "grimoire",
+      taille: 6,
+      xp: 70,
+      florins: 60,
+      requisRang: 4,
+      lettre: "Bonjour.\n\nLe registre du Cabinet, c'est moi qui le tiens, et je vous préviens : une planche sans chiffres est une planche perdue. Lieu, date, altitude, distance : tout se note, tout se croise.\n\nAvant de confier le registre à vos doigts d'arpenteur, exercez-les sur une grille de six. Les archives exigent de l'ordre ; l'herbier, de la méthode.\n\nF.A., archiviste",
+      surPlace: "Six rangées, six colonnes, six carrés. Une loi : chaque chiffre, une seule fois. L'herbier aime l'ordre.",
+      succes: "Bien. Le registre vous est ouvert, et le Cabinet compte ses planches comme des archives : avec vos doigts.",
+      consigne: "Complète la grille : chaque chiffre, une seule fois par ligne, colonne et carré."
+    },
+    // ----- Chapitre 13 : La Ligne du monde vivant -----
+    {
+      id: 27,
+      chap: 13,
+      titre: "Le Belvédère de la ligne",
+      pnj: "ysolt",
+      type: "reperage",
+      cat: "pointDeVue",
+      xp: 75,
+      florins: 65,
+      requisRang: 5,
+      lettre: "Agaléon m'a raconté Wallace, l'autre soir : un naturaliste qui a tracé une ligne invisible entre deux mondes vivants, à l'ouest des singes, à l'est des oiseaux de paradis. Une ligne que seules les cartes savent dessiner.\n\nMonte à un point de vue et regarde ton pays comme Wallace : où commence un monde, où finit l'autre ?\n\nYsolt",
+      surPlace: "Monte, respire, et trace des yeux : la ligne de ton pays vivant est quelque part là.",
+      succes: "Tu as vu la ligne. Elle ne sépare pas deux pays : elle sépare deux façons d'être vivant. Marche-la, à présent.",
+      consigne: "Rejoins le repère indiqué sur la carte (point de vue). L'arrivée sur place confirme le repère."
+    },
+    {
+      id: 28,
+      chap: 13,
+      titre: "Tracer sa ligne",
+      pnj: "hortense",
+      type: "itineraire",
+      etapes: 4,
+      xp: 85,
+      florins: 80,
+      requisRang: 5,
+      lettre: "Arpenteur,\n\nWallace a tracé sa ligne en bateau ; tu traceras la tienne en marchant. Quatre étapes, quatre lieux, et entre eux, observe : chaque pas change ce qui pousse.\n\nC'est ça, la cartographie du vivant : la ligne ne sépare pas seulement, elle raconte.\n\nHortense",
+      surPlace: "Quatre étapes, une ligne à toi. Marche droit, on te regarde, et le vivant aussi.",
+      succes: "Ta ligne est tracée. Le catalogue en garde le tracé, et moi, je garde l'idée : Marcheval cherchait exactement ça.",
+      consigne: "Suis l'itinéraire : quatre étapes autour de toi, validées en arrivant sur place."
+    },
+    // ----- Chapitre 14 : La Grille du naturaliste -----
+    {
+      id: 29,
+      chap: 14,
+      titre: "La Serrure du Cabinet",
+      pnj: "anselme",
+      type: "grimoire",
+      taille: 9,
+      xp: 90,
+      florins: 75,
+      requisRang: 5,
+      lettre: "Le Cabinet garde un meuble que je n'ai jamais su ouvrir : le petit coffre de Marcheval, fermé par une grille de neuf fois neuf cases. Le déclic n'accepte que les grilles justes, et mes doigts d'archiviste, vous le savez, sont trop poussiéreux pour compter.\n\nSa serrure garde, à ce qu'on murmure, la dernière page du catalogue.\n\nF.A.",
+      surPlace: "Chaque ligne, chaque colonne, chaque carré : un chiffre, une seule fois. C'est la loi des archives comme celle des grilles.",
+      succes: "Clic. Le coffre s'ouvre... et voilà sa dernière page : « Le Jardin d'avant n'est pas un lieu. Cherche l'arbre qui le garde. »",
+      consigne: "Complète la grille : chaque chiffre de 1 à 9, une seule fois par ligne, colonne et carré."
+    },
+    {
+      id: 30,
+      chap: 14,
+      titre: "La Planche du maître",
+      pnj: "ysolt",
+      type: "croquis",
+      seuil: 70,
+      xp: 90,
+      florins: 80,
+      requisRang: 5,
+      lettre: "La dernière page dit que le Jardin d'avant se cherche. Alors préparons la planche qui va avec : Merian, encore elle, peignait la métamorphose entière, la chenille et son hôte ensemble, la vie saisie de bout en bout.\n\nUne planche de maître, arpenteur : le paysage le plus vivant que tu connaisses, croqué comme si le Cabinet devait l'encadrer.\n\nYsolt",
+      surPlace: "Le paysage ne pose jamais. Tant mieux : les planches de maître sont toujours prises sur le vif.",
+      succes: "Voilà une planche de maître ! Le Cabinet l'épinglera au centre de l'herbier. Reste l'arbre du Jardin d'avant.",
+      consigne: "Prends une photo du paysage, puis reproduis ses contours au doigt. Un croquis fidèle (score 70 % exigé) valide la mission."
+    },
+    // ----- Chapitre 15 : Le Jardin d'avant -----
+    {
+      id: 31,
+      chap: 15,
+      titre: "L'Arbre du Jardin d'avant",
+      pnj: "hortense",
+      type: "reperage",
+      cat: "arbre",
+      xp: 95,
+      florins: 85,
+      requisRang: 5,
+      lettre: "Arpenteur,\n\nLe Jardin d'avant n'est pas un lieu, disait la dernière page. Alors cherche ce qui garde un lieu : Marcheval, sur la dernière planche du catalogue, a noté un arbre, un seul, celui où il écrivit la phrase que la Guilde connaît : « Je marchais simplement devant mes cartes. »\n\nTrouve l'arbre qui te fait penser au sien, et reste un moment dessous.\n\nHortense",
+      surPlace: "Le voilà, ou un de ses cousins. Assieds-toi : les arbres secrétaires notent tout, et celui-ci garde un jardin.",
+      succes: "L'ombre est épaisse, l'écorce est lisible. C'est ici que le second livre se referme : Agaléon t'attend, il ne l'a jamais dit mais il a préparé une question.",
+      consigne: "Rejoins le repère indiqué sur la carte (arbre remarquable). L'arrivée sur place confirme le repère."
+    },
+    {
+      id: 32,
+      chap: 15,
+      titre: "La Question du disparu",
+      pnj: "agaleon",
+      type: "messageChiffre",
+      palier: 4,
+      xp: 100,
+      florins: 90,
+      requisRang: 5,
+      lettre: "Il me reste une question, la dernière du catalogue, celle que Marcheval posa à la Guilde en partant. Vingt ans que les érudits la retournent, vingt ans qu'elle garde son silence.\n\nTu as pressé les planches, tracé ta ligne, lu la terre par étages : réponds-lui à ton tour.\n\nAgaléon le jeune",
+      surPlace: "La question du disparu. Les érudits ont séché ; l'arpenteur, lui, a marché. Écris.",
+      succes: "Ah, arpenteur ! La réponse dit : « Le monde vert garde ses cartes à faire, et celui qui les fait garde le monde. » Va la porter au Grand Maître : le second livre attend sa dernière page.",
+      consigne: "Déchiffre l'énigme et tape ta réponse. Trois essais, un indice après deux échecs."
+    },
+    // ----- Chapitre 16 : L'Atlas du Cabinet (la fin du second livre) -----
+    {
+      id: 33,
+      chap: 16,
+      titre: "La Remise de l'Atlas du Cabinet",
+      pnj: "aurel",
+      type: "epilogue",
+      xp: 150,
+      florins: 300,
+      requisRang: 5,
+      offreStyle: "cabinet",
+      lettre: "Arpenteur,\n\nL'herbier de Marcheval est réuni, planche à planche, et le catalogue refermé dit une chose que je vous livre en confidence : le disparu n'a jamais cherché un lieu. Il cherchait un regard, celui qui lit la carte et le vivant d'un même trait.\n\nVous avez ce regard. La Guilde l'a vu naître au fil de vos planches.\n\nRejoignez-moi au pupitre : le second livre se referme, et la Guilde ne laisse jamais refermer un livre sans offrande.\n\nM.A.V.",
+      surPlace: "Aurel referme le catalogue et pose une main sur votre épaule : « Les cartes avaient fait de vous un arpenteur, les planches ont fait de vous un naturaliste. Voici l'Atlas du Cabinet : le style de ceux qui cartographient le monde vivant. »",
+      succes: "L'Atlas du Cabinet est à vous, et il habille déjà vos cartes. Le second livre est refermé : la Guilde tient son herbier, et le monde vert garde ses cartes à faire.",
+      consigne: "Rejoins le Grand Maître pour la cérémonie de l'Atlas du Cabinet."
     }
   ];
 
