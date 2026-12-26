@@ -2,12 +2,13 @@
    Pour gagner de la place, la barre d'outils ne porte plus chaque option
    de la Guilde en ligne : le bouton « 🛡 Alliance » déploie une roue
    circulaire, à la façon du menu d'armes, où chaque rayon est une
-   option. Deux rayons aujourd'hui (la hiérarchie de l'alliance, le
-   compte d'arpenteur) ; la roue est prête à en prendre d'autres
-   (Rencontre, pigeon...) sans rien casser : il suffit d'allonger la
-   liste OPTIONS.
+   option. Deux rayons aujourd'hui (la hiérarchie de l'alliance, la
+   volière des pigeons ; en v0.2.69, le compte d'arpenteur est revenu
+   en barre, à côté de la roue : c'est la porte du mode en ligne) ;
+   la roue est prête à en prendre d'autres (Rencontre...) sans rien
+   casser : il suffit d'allonger la liste OPTIONS.
    La roue ne connaît personne : elle n'appelle que les API publiques
-   (window.ALLIANCE, window.COMPTES), jamais l'intérieur des modules,
+   (window.ALLIANCE, window.VOLIERE), jamais l'intérieur des modules,
    et elle referme la roue avant d'ouvrir le volet choisi.
    Le bouton « 🤝 Amis » reste à côté, visible hors de la roue :
    l'amitié se demande d'égal à égal, sans passer par l'Alliance.
@@ -41,12 +42,12 @@
       }
     },
     {
-      icone: "🪪",
-      libelle: "Comptes",
-      note: "le grand livre",
+      icone: "🕊",
+      libelle: "Volière",
+      note: "les pigeons voyageurs",
       ouvrir: function () {
-        if (window.COMPTES && typeof window.COMPTES.ouvrir === "function") {
-          window.COMPTES.ouvrir();
+        if (window.VOLIERE && typeof window.VOLIERE.ouvrir === "function") {
+          window.VOLIERE.ouvrir();
         }
       }
     }
