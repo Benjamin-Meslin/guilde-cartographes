@@ -16,7 +16,9 @@
    assistants, et les Compagnons demandent un siège que la main qui
    le nomme accepte ou refuse), puis en v0.2.88 (le Marché : troc et
    ventes sous scellé entre amis, par pigeon porteur ou de la main à
-   la main).
+   la main), puis en v0.2.89 (le Mode Rencontre : les policies des
+   canaux privés sur realtime.messages, sans aucune table de
+   positions).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -2426,36 +2428,59 @@ $$;
 -- ICI, AUCUNE TABLE DE POSITIONS : le jeu diffuse la position par un
 -- canal Realtime broadcast ÉPHÉMÈRE, rien ne s'écrit en table. Chaque
 -- arpenteur diffuse sur SON canal « rencontre:<son uuid> » (canal
--- PRIVATE : Supabase vérifie la policy ci-dessous à l'abonnement,
--- avec le JWT de la session ; sans session, rien ne passe).
--- realtime.messages est une table SYSTÈME gérée par Supabase
--- (l'infrastructure du broadcast, jamais lue par le jeu) : on n'y
--- touche QUE par une policy de LECTURE à l'abonnement. Le topic se
--- reconnait par son SUFFIXE (« %rencontre:<uuid> »), robuste au
--- préfixe interne que Realtime donne à ses canaux. Je m'abonne à MON
--- canal (obligatoire pour pouvoir y diffuser), ou au canal d'un AMI
--- ACCEPTÉ, dans les deux sens de la ligne d'amitié. Le payload
--- broadcast ne porte QUE lat/lon : le pseudo se résout localement
--- chez le receveur, depuis son propre carnet d'amis.
+-- PRIVATE : Supabase vérifie les policies ci-dessous à l'abonnement
+-- et à la diffusion, avec le JWT de la session ; sans session, rien
+-- ne passe).
+-- INCIDENT 42501 (2026-12-27, premier recollage de la v0.2.89) :
+-- « must be owner of table messages ». realtime.messages est une
+-- table SYSTÈME possédée par supabase_realtime_admin : le rôle
+-- postgres du SQL Editor n'y peut JAMAIS « alter table » (Postgres
+-- vérifie la propriété AVANT de vérifier si le réglage changerait,
+-- et la RLS y est DÉJÀ active : aucun alter, ici). supautils lui
+-- permet en revanche create / alter / drop policy sans en être
+-- propriétaire : cette section ne touche à la table QUE par des
+-- policies, avec le helper realtime.topic(), qui rend le topic
+-- exact du canal rejoint (le client ouvre « rencontre:<uuid> » avec
+-- config { private: true }). On s'abonne à MON canal (obligatoire
+-- pour pouvoir y diffuser), ou au canal d'un AMI ACCEPTÉ, dans les
+-- deux sens de la ligne d'amitié. Le payload broadcast ne porte QUE
+-- lat/lon : le pseudo se résout localement chez le receveur, depuis
+-- son propre carnet d'amis. Deux policies : LIRE (rejoindre un
+-- canal, recevoir les positions) et DIFFUSER (émettre : seul le
+-- propriétaire du canal, jamais l'ami qui écoute). RÉGLAGE DASHBOARD
+-- EXIGÉ pour que les canaux privés soient réellement protégés :
+-- Realtime Settings, désactiver « Allow public access » (la
+-- Rencontre est le SEUL canal du jeu, rien d'autre ne bouge).
 
-alter table realtime.messages enable row level security;
-
+-- LIRE : rejoindre et recevoir les diffusions d'un canal Rencontre.
 drop policy if exists rencontre_amis_visibles on realtime.messages;
 create policy rencontre_amis_visibles
   on realtime.messages for select
+  to authenticated
   using (
-    auth.uid() is not null
+    realtime.messages.extension in ('broadcast')
     and (
-      topic like '%' || 'rencontre:' || auth.uid()::text
+      (select realtime.topic()) = 'rencontre:' || auth.uid()::text
       or exists (
         select 1 from public.amis a
         where a.statut = 'accepte'
           and ((a.demandeur = auth.uid()
-                  and topic like '%' || 'rencontre:' || a.destinataire::text)
+                  and (select realtime.topic()) = 'rencontre:' || a.destinataire::text)
             or (a.destinataire = auth.uid()
-                  and topic like '%' || 'rencontre:' || a.demandeur::text))
+                  and (select realtime.topic()) = 'rencontre:' || a.demandeur::text))
       )
     )
+  );
+
+-- DIFFUSER : émettre sur SON canal (positions et départ) ; l'ami qui
+-- écoute n'y parle jamais.
+drop policy if exists rencontre_diffuse_par_son_proprietaire on realtime.messages;
+create policy rencontre_diffuse_par_son_proprietaire
+  on realtime.messages for insert
+  to authenticated
+  with check (
+    realtime.messages.extension in ('broadcast')
+    and (select realtime.topic()) = 'rencontre:' || auth.uid()::text
   );
 
 -- ---------- 7. Le Nuage : la sauvegarde de compte (v0.2.73) ----------

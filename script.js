@@ -425,7 +425,7 @@
   ];
 
   // ---------- État ----------
-  var data = { feuilles: [], guilde: [], feuillesAlliance: [], atlasCurseur: 0, xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, livre: 1, honneurs: { verses: {}, dons: {} } };
+  var data = { feuilles: [], guilde: [], feuillesAlliance: [], feuillesFragmentees: [], atlasCurseur: 0, xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, livre: 1, honneurs: { verses: {}, dons: {} } };
   var feuilles = new Set();
   var guilde = new Set();
   // v0.2.85 : l'Atlas de l'alliance, troisième ensemble : les feuilles
@@ -503,6 +503,217 @@
     var cles = [];
     revelerEnsemble(lat, lon, RAYON_REVELATION_M, feuilles, cles);
     return cles;
+  }
+
+  // ---------- v0.2.90 : Les Fragments de carte, la connaissance marchande ----------
+  // Arbitré avec Benjamin le 2026-12-27 : un fragment n'est PAS un
+  // butin, c'est une PARTIE DE SA CONNAISSANCE. Chaque feuille
+  // révélée EN MARCHANT est vendable d'office ; l'arpenteur trace au
+  // doigt les feuilles à certifier, le fragment détaché rejoint le
+  // sac et se vend ou s'échange au Marché (pigeon porteur ou main à
+  // la main, florins ou troc) ; chez le receveur qui l'applique, la
+  // zone s'ouvre COMME S'IL Y AVAIT MARCHÉ (atlas, brouillard, part
+  // d'alliance), et ces feuilles redeviennent vendables, une fois,
+  // par lui. Une feuille ne se certifie qu'UNE FOIS par arpenteur :
+  // data.feuillesFragmentees garde les clés détachées (le certificat
+  // vendu ne se réimprime pas). Détacher ne referme JAMAIS la carte
+  // de l'arpenteur : on vend une copie de sa connaissance, jamais on
+  // ne s'efface soi-même de la carte.
+
+  var FRAGMENT_SEUIL_M = 60;        // le doigt cueille les feuilles marchées à 60 m du trait
+  var FRAGMENT_MAX_FEUILLES = 300;  // borne d'un certificat (le colis reste léger)
+  var FRAGMENT_PRIX_MIN_FL = 5;     // prix minimum entre arpenteurs (arbitré avec Benjamin) : la vente, jamais le troc
+  var decoupage = null;             // { selection: {cle: true}, points: [[lon, lat],...], enTrace: bool, hud: {racine, compte} }
+
+  function fragmentaires() {
+    if (!Array.isArray(data.feuillesFragmentees)) data.feuillesFragmentees = [];
+    return data.feuillesFragmentees;
+  }
+
+  function feuilleDetachee(k) {
+    return fragmentaires().indexOf(k) !== -1;
+  }
+
+  function fragmentSelectionN() {
+    var n = 0, k;
+    if (!decoupage) return 0;
+    for (k in decoupage.selection) {
+      if (Object.prototype.hasOwnProperty.call(decoupage.selection, k)) n++;
+    }
+    return n;
+  }
+
+  // Le trait cueille les feuilles ARPENTÉES autour du point (patron
+  // de revelerEnsemble, mais on ne fait que CHOISIR des feuilles déjà
+  // marchées, jamais détachées : rien ne se révèle ici).
+  function cueillirAutour(lat, lon) {
+    var pas = GRAVIER_FIN;
+    var dLat = FRAGMENT_SEUIL_M / 111320;
+    var dLon = FRAGMENT_SEUIL_M / (111320 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
+    for (var lat2 = lat - dLat; lat2 <= lat + dLat + 1e-9; lat2 += pas) {
+      for (var lon2 = lon - dLon; lon2 <= lon + dLon + 1e-9; lon2 += pas) {
+        if (distanceMetres(lat, lon, lat2, lon2) <= FRAGMENT_SEUIL_M) {
+          var k = cleFeuille(lat2, lon2);
+          if (feuilles.has(k) && !feuilleDetachee(k)) decoupage.selection[k] = true;
+        }
+      }
+    }
+  }
+
+  function majTraceFragment() {
+    if (!decoupage) return;
+    var src = carte.getSource("fragment-trace-src");
+    if (!src) return;
+    var n = fragmentSelectionN();
+    src.setData({
+      type: "FeatureCollection",
+      features: decoupage.points.length >= 2
+        ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: decoupage.points } }]
+        : []
+    });
+    if (decoupage.hud) {
+      decoupage.hud.compte.textContent = "Fragment : " + n + " feuille" + (n > 1 ? "s" : "") + " sélectionnée" + (n > 1 ? "s" : "");
+    }
+  }
+
+  function ajouterPointFragment(ll) {
+    if (!ll || typeof ll.lat !== "number" || typeof ll.lng !== "number") return;
+    decoupage.points.push([ll.lng, ll.lat]);
+    cueillirAutour(ll.lat, ll.lng);
+    majTraceFragment();
+  }
+
+  function surTraceFragmentDebut(e) {
+    if (!decoupage) return;
+    decoupage.enTrace = true;
+    ajouterPointFragment(e.lngLat);
+  }
+
+  function surTraceFragmentMove(e) {
+    if (!decoupage || !decoupage.enTrace) return;
+    ajouterPointFragment(e.lngLat);
+  }
+
+  function surTraceFragmentFin() {
+    if (decoupage) decoupage.enTrace = false;
+  }
+
+  function batisseurHudFragment() {
+    var racine = document.createElement("div");
+    racine.className = "fragment-hud";
+    var compte = document.createElement("span");
+    compte.className = "fragment-hud-compte";
+    racine.appendChild(compte);
+    var bDetacher = document.createElement("button");
+    bDetacher.type = "button";
+    bDetacher.className = "btn-principal";
+    bDetacher.textContent = "Détacher";
+    bDetacher.addEventListener("click", detacherFragment);
+    racine.appendChild(bDetacher);
+    var bAnnuler = document.createElement("button");
+    bAnnuler.type = "button";
+    bAnnuler.className = "btn-secondaire";
+    bAnnuler.textContent = "Annuler";
+    bAnnuler.addEventListener("click", quitterDecoupage);
+    racine.appendChild(bAnnuler);
+    return { racine: racine, compte: compte };
+  }
+
+  function demarrerDecoupage() {
+    if (decoupage) return;
+    if (!carte) { statut("La carte ne répond pas : le découpage attendra."); return; }
+    if (!feuilles.size) { statut("Rien à détacher : marche d'abord, ta carte se couvrira de feuilles."); return; }
+    fragmentaires();
+    decoupage = { selection: {}, points: [], enTrace: false, hud: null };
+    if (!carte.getSource("fragment-trace-src")) {
+      carte.addSource("fragment-trace-src", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    }
+    if (!carte.getLayer("fragment-trace")) {
+      carte.addLayer({
+        id: "fragment-trace",
+        type: "line",
+        source: "fragment-trace-src",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#B5652E", "line-width": 3, "line-opacity": 0.9 }
+      });
+    }
+    decoupage.hud = batisseurHudFragment();
+    document.body.appendChild(decoupage.hud.racine);
+    // la main trace, la carte ne panique plus : le doigt règne
+    if (carte.dragPan && carte.dragPan.disable) carte.dragPan.disable();
+    carte.on("mousedown", surTraceFragmentDebut);
+    carte.on("mousemove", surTraceFragmentMove);
+    carte.on("mouseup", surTraceFragmentFin);
+    carte.on("touchstart", surTraceFragmentDebut);
+    carte.on("touchmove", surTraceFragmentMove);
+    carte.on("touchend", surTraceFragmentFin);
+    majTraceFragment();
+    statut("Trace au doigt les feuilles à certifier : le trait cueille tes feuilles arpentées à " + FRAGMENT_SEUIL_M + " m.");
+  }
+
+  function quitterDecoupage() {
+    if (!decoupage) return;
+    carte.off("mousedown", surTraceFragmentDebut);
+    carte.off("mousemove", surTraceFragmentMove);
+    carte.off("mouseup", surTraceFragmentFin);
+    carte.off("touchstart", surTraceFragmentDebut);
+    carte.off("touchmove", surTraceFragmentMove);
+    carte.off("touchend", surTraceFragmentFin);
+    if (carte.dragPan && carte.dragPan.enable) carte.dragPan.enable();
+    if (decoupage.hud && decoupage.hud.racine && decoupage.hud.racine.parentNode) {
+      decoupage.hud.racine.parentNode.removeChild(decoupage.hud.racine);
+    }
+    if (carte.getLayer("fragment-trace")) carte.removeLayer("fragment-trace");
+    if (carte.getSource("fragment-trace-src")) carte.removeSource("fragment-trace-src");
+    decoupage = null;
+  }
+
+  function detacherFragment() {
+    if (!decoupage) return;
+    var cles = [];
+    for (var k in decoupage.selection) {
+      if (Object.prototype.hasOwnProperty.call(decoupage.selection, k)) cles.push(k);
+    }
+    if (!cles.length) { statut("Aucune feuille arpentée sous le trait : trace sur ta carte découverte."); return; }
+    if (cles.length > FRAGMENT_MAX_FEUILLES) { statut("Le certificat se borne à " + FRAGMENT_MAX_FEUILLES + " feuilles : trace plus court."); return; }
+    var fragment = {
+      nom: "Fragment de carte (" + cles.length + " feuilles)",
+      emoji: "🗂",
+      valeur: cles.length * FRAGMENT_PRIX_MIN_FL,
+      fragment: true,
+      cles: cles
+    };
+    if (window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function" &&
+        window.Commissions.recevoirPourVoliere(fragment)) {
+      for (var i = 0; i < cles.length; i++) fragmentaires().push(cles[i]);
+      sauver();
+      quitterDecoupage();
+      statut("Fragment détaché : " + cles.length + " feuilles de ta carte rejoignent ton sac. Vends-le ou échange-le au Marché des arpenteurs (" + FRAGMENT_PRIX_MIN_FL + " fl minimum par feuille).");
+    } else {
+      statut("Ton sac est plein : vends, ou étends-le chez Capucine, puis détache ton fragment.");
+    }
+  }
+
+  // Appliquer un fragment REÇU : les feuilles s'ouvrent comme si
+  // l'arpenteur y avait marché (atlas, brouillard, HUD, part
+  // d'alliance par le même chemin que la marche). Le certificat se
+  // consomme côté sac, ces feuilles redeviennent vendables par lui.
+  function appliquerFragment(cles) {
+    if (!Array.isArray(cles) || !cles.length) return 0;
+    var nouvelles = [];
+    for (var i = 0; i < cles.length; i++) {
+      var k = cles[i];
+      if (!feuilles.has(k)) { feuilles.add(k); nouvelles.push(k); }
+    }
+    if (nouvelles.length) {
+      sauver();
+      majBrouillard();
+      majHud();
+      if (window.ALLIANCE && typeof window.ALLIANCE.partagerFeuilles === "function") {
+        window.ALLIANCE.partagerFeuilles(nouvelles);
+      }
+    }
+    return nouvelles.length;
   }
 
   // Papier pré-cartographié par la Guilde (destinations de commissions, rendez-vous, triangulation) : sans XP.
@@ -979,6 +1190,7 @@
         if (Array.isArray(lu.feuilles)) feuilles = new Set(lu.feuilles);
         if (Array.isArray(lu.guilde)) guilde = new Set(lu.guilde);
         if (Array.isArray(lu.feuillesAlliance)) feuillesAlliance = new Set(lu.feuillesAlliance); // v0.2.85 : l'atlas revient
+        if (Array.isArray(lu.feuillesFragmentees)) data.feuillesFragmentees = lu.feuillesFragmentees; // v0.2.90 : les certificats vendus ne se réimpriment pas
         if (typeof lu.atlasCurseur === "number") atlasCurseur = lu.atlasCurseur;
         if (typeof lu.xp === "number") data.xp = lu.xp;
         if (typeof lu.florins === "number") data.florins = lu.florins;
@@ -1013,6 +1225,7 @@
       feuilles: data.feuilles,
       guilde: data.guilde,
       feuillesAlliance: data.feuillesAlliance, // v0.2.85 : l'atlas de l'alliance suit l'export
+      feuillesFragmentees: data.feuillesFragmentees || [], // v0.2.90 : les feuilles déjà certifiées ne se réimpriment pas
       atlasCurseur: typeof data.atlasCurseur === "number" ? data.atlasCurseur : 0,
       commissions: data.commissions,
       naturaliste: data.naturaliste || null, // v0.2.46 : herbier du Cabinet
@@ -2044,6 +2257,8 @@
     majHud: majHud,
     majBrouillard: majBrouillard,
     absorberAtlas: absorberAtlas, // v0.2.85 : l'atlas de l'alliance lève le brouillard
+    demarrerDecoupage: demarrerDecoupage, // v0.2.90 : le sac ouvre le tracé au doigt
+    appliquerFragment: appliquerFragment, // v0.2.90 : le fragment reçu s'ouvre comme si on y avait marché
     atlasCurseur: function () { return atlasCurseur; },
     revelerGuilde: revelerGuilde,
     viser: viser,

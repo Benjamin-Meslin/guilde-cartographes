@@ -696,6 +696,7 @@
         return;
       }
       colis = { type: "objet", nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur };
+      if (objetPris.fragment) { colis.fragment = true; colis.cles = objetPris.cles || []; } // v0.2.90 : le fragment garde ses clés
     }
 
     // v0.2.78 : le vol se juge entre les DEUX perchoirs (les dernières
@@ -779,7 +780,7 @@
         dire("Le sac ne répond pas : le colis attendra ton retour.");
         return;
       }
-      var depose = window.Commissions.recevoirPourVoliere({ nom: colis.nom, emoji: colis.emoji, valeur: colis.valeur });
+      var depose = window.Commissions.recevoirPourVoliere({ nom: colis.nom, emoji: colis.emoji, valeur: colis.valeur, fragment: colis.fragment || false, cles: colis.cles || null }); // v0.2.90 : le fragment garde ses clés
       if (!depose) {
         dire("Ton sac est plein : vide-le (vends, ou étends-le chez Capucine), puis prends le colis.");
         return;
@@ -944,6 +945,21 @@
     if (demandeFlorins < 0 || demandeFlorins > MARCHE_FLORINS_MAX) { dire("Les florins demandés se bornent à " + MARCHE_FLORINS_MAX + " fl."); return; }
     if (nomDemande.length > MARCHE_TAILLE_OBJET) { dire("Le nom de l'objet demandé se borne à " + MARCHE_TAILLE_OBJET + " caractères."); return; }
 
+    // v0.2.90, arbitré avec Benjamin : la vente d'un fragment se paie au
+    // moins 5 fl par feuille (la valeur du certificat est ce plancher).
+    // Le troc (un objet en échange) reste libre : un troc n'est pas une vente.
+    if (nomCede && !nomDemande) {
+      var typesSacMarche = typesDuSac();
+      var typeCede = null;
+      for (var ti = 0; ti < typesSacMarche.length; ti++) {
+        if (typesSacMarche[ti].nom === nomCede) typeCede = typesSacMarche[ti];
+      }
+      if (typeCede && typeCede.fragment && demandeFlorins < typeCede.valeur) {
+        dire("Le Marché refuse de brader la connaissance : " + typeCede.valeur + " fl minimum pour ce fragment (" + (typeCede.valeur / 5) + " feuilles à 5 fl). Demande plus, ou troque-le.");
+        return;
+      }
+    }
+
     var prix = canal === "pigeon" ? PRIX_PIGEON : 0; // le pigeon porteur se paie, la main à la main est gratuite
     var laBourse = bourse();
     if (laBourse !== null && laBourse < prix + cedeFlorins) {
@@ -979,7 +995,10 @@
     };
 
     var cede = { objet: null, florins: cedeFlorins };
-    if (objetPris) cede.objet = { nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur };
+    if (objetPris) {
+      cede.objet = { nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur };
+      if (objetPris.fragment) { cede.objet.fragment = true; cede.objet.cles = objetPris.cles || []; } // v0.2.90 : la fiche du fragment voyage entière
+    }
     var demande = { objet: nomDemande ? { nom: nomDemande } : null, florins: demandeFlorins };
 
     dire("Le scellé se lève...");
@@ -1122,13 +1141,18 @@
     };
 
     dire("Le scellé passe de main en main...");
+    var objetReel = null; // v0.2.90 : la fiche du fragment voyage entière (le nom doit correspondre)
+    if (objetPris) {
+      objetReel = { nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur };
+      if (objetPris.fragment) { objetReel.fragment = true; objetReel.cles = objetPris.cles || []; }
+    }
     clientSupabase().then(function (c) {
       return c.rpc("resoudre_echange", {
         id_echange: e.id,
         accepte: true,
         latitude: pos ? pos.lat : null,
         longitude: pos ? pos.lon : null,
-        objet_reel: objetPris ? { nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur } : null
+        objet_reel: objetReel
       }).then(function (rep) {
         if (rep && rep.error) throw rep.error;
         var verdict = rep && rep.data ? rep.data : "";

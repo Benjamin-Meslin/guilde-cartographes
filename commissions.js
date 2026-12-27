@@ -5612,13 +5612,20 @@ window.Commissions = (function () {
     places.textContent = typesSac() + "/" + capaciteSac() + " places prises" + (typesSac() >= capaciteSac() ? " : sac plein !" : "");
     corps.appendChild(places);
 
+    // v0.2.90 : la connaissance marchande se certifie depuis le sac :
+    // le bouton ouvre le tracé au doigt sur la carte (Core.demarrerDecoupage).
+    corps.appendChild(boutonBloc("🗂 Détacher un fragment de carte", "btn-secondaire", function () {
+      fermerVolets();
+      if (window.Core && typeof window.Core.demarrerDecoupage === "function") window.Core.demarrerDecoupage();
+    }));
+
     var groupes = {};
     var ordre = [];
     for (var i = 0; i < etat.inventaire.length; i++) {
       var o = etat.inventaire[i];
       if (o.trouvaille) continue; // les trouvailles dorment au coffre
       if (!groupes[o.nom]) {
-        groupes[o.nom] = { nom: o.nom, emoji: o.emoji, valeur: o.valeur, n: 0, consommable: o.consommable || null };
+        groupes[o.nom] = { nom: o.nom, emoji: o.emoji, valeur: o.valeur, n: 0, consommable: o.consommable || null, fragment: o.fragment || false, cles: o.cles || null };
         ordre.push(o.nom);
       }
       groupes[o.nom].n++;
@@ -5644,6 +5651,13 @@ window.Commissions = (function () {
           valeur.textContent = "consommable : il s'utilise depuis le sac";
           ligne.appendChild(boutonBloc("Utiliser", "btn-secondaire", function () {
             utiliserConsommable(objet.consommable);
+          }));
+        } else if (objet.fragment) { // v0.2.90 : la connaissance marchande se vend, s'échange et surtout s'applique
+          // arbitrage du jour : la valeur du certificat est le plancher
+          // (5 fl par feuille), le compte de feuilles vit dans les clés.
+          valeur.textContent = "connaissance : " + (objet.cles && objet.cles.length ? objet.cles.length : "?") + " feuilles — s'applique, se vend et s'échange entre arpenteurs (5 fl minimum par feuille au Marché)";
+          ligne.appendChild(boutonBloc("Appliquer", "btn-secondaire", function () {
+            appliquerFragmentSac(objet.nom);
           }));
         } else {
           valeur.textContent = "un marchand rachète " + objet.valeur + " fl. pièce";
@@ -5893,7 +5907,7 @@ window.Commissions = (function () {
         if (types[j].nom === o.nom) { trouve = types[j]; break; }
       }
       if (trouve) trouve.nombre++;
-      else types.push({ nom: o.nom, emoji: o.emoji, valeur: o.valeur, nombre: 1 });
+      else types.push({ nom: o.nom, emoji: o.emoji, valeur: o.valeur, nombre: 1, fragment: o.fragment || false }); // v0.2.90 : le Marché doit reconnaître un fragment cédé
     }
     return types;
   }
@@ -5904,7 +5918,9 @@ window.Commissions = (function () {
         var o = etat.inventaire.splice(i, 1)[0];
         Core.sauver();
         majInventaire();
-        return { nom: o.nom, emoji: o.emoji, valeur: o.valeur };
+        var fiche = { nom: o.nom, emoji: o.emoji, valeur: o.valeur };
+        if (o.fragment) { fiche.fragment = true; fiche.cles = o.cles || []; } // v0.2.90 : la fiche entière voyage
+        return fiche;
       }
     }
     return null;
@@ -5913,15 +5929,43 @@ window.Commissions = (function () {
   function recevoirPourVoliere(item) {
     if (!item || !item.nom) return false;
     if (!sacPeutAccueillir(item.nom)) return false; // sac plein : le colis attend
-    etat.inventaire.push({
+    var depot = {
       nom: item.nom,
       emoji: item.emoji || "🎁",
       valeur: item.valeur || 0,
       quand: Date.now()
-    });
+    };
+    if (item.fragment) { depot.fragment = true; depot.cles = item.cles || []; } // v0.2.90 : le fragment garde ses clés
+    etat.inventaire.push(depot);
     Core.sauver();
     majInventaire();
     return true;
+  }
+
+  // v0.2.90 : appliquer un fragment REÇU depuis le sac : les feuilles
+  // s'ouvrent comme si l'arpenteur y avait marché. Le certificat ne se
+  // consomme QUE s'il a ouvert au moins une feuille ; une connaissance
+  // déjà dans l'atlas se revend, elle ne se brûle pas.
+  function appliquerFragmentSac(nom) {
+    for (var i = 0; i < etat.inventaire.length; i++) {
+      var item = etat.inventaire[i];
+      if (item.nom === nom && item.fragment) {
+        var ouvertes = window.Core && typeof window.Core.appliquerFragment === "function"
+          ? window.Core.appliquerFragment(item.cles || [])
+          : 0;
+        if (!window.Core) return;
+        if (ouvertes > 0) {
+          etat.inventaire.splice(i, 1);
+          Core.sauver();
+          majInventaire();
+          Core.statut("Le fragment s'applique : " + ouvertes + " feuille" + (ouvertes > 1 ? "s" : "") + " s'ouvrent sur ta carte, comme si tu y avais marché. Ta connaissance grandit, et ton alliance en reçoit la part.");
+        } else {
+          Core.statut("Ton atlas connaît déjà ces feuilles : le fragment reste entier, revends-le ou échange-le au Marché.");
+        }
+        return;
+      }
+    }
+    Core.statut("Ce fragment n'est plus dans ton sac.");
   }
 
   // v0.2.88 : le Marché veut savoir AVANT de conclure si un objet cédé

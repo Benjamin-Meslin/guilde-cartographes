@@ -1590,3 +1590,29 @@ html, body {
   font-size: 13px;
   letter-spacing: 0.04em;
 }
+
+/* ---------- v0.2.90 : le HUD du découpage de fragment ---------- */
+/* La bande du tracé au doigt : elle flotte au-dessus des volets (le
+   sac se referme, la carte règne), papier et encre de la Guilde. */
+.fragment-hud {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30; /* au-dessus des volets (21) : la main trace sur la carte */
+  background: var(--papier);
+  border: 2px solid var(--encre);
+  color: var(--encre);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 2px 6px rgba(46, 38, 24, 0.35);
+}
+
+.fragment-hud-compte {
+  font-family: "Cinzel", serif;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
