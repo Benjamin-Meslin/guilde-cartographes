@@ -49,8 +49,13 @@
    servis à l'arpenteur, la règle s'applique).
    v0.2.106 : le nom change pour livrer le relais Pl@ntNet : le
    Cabinet appelle l'Edge Function Supabase de serveur à serveur
-   (naturaliste.js est servi à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-103";
+   (naturaliste.js est servi à l'arpenteur, la règle s'applique).
+   v0.2.107 : le nom change pour livrer la lettre de créance à
+   portée de main : le 401 du Cabinet nomme son vrai coupable
+   (relais Supabase ou Pl@ntNet) et le volet 🌿 permet de changer
+   une clé déjà enregistrée (naturaliste.js est servi à
+   l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-104";
 var ASSETS = [
   "./",
   "./index.html",

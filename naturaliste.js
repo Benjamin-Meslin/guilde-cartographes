@@ -42,7 +42,16 @@
    serveur, sans entête Origin le contrôle ne tire plus), la clé
    de l'arpenteur voyage en champ de formulaire, jamais en
    paramètre d'URL (les journaux), et le verdict Pl@ntNet revient
-   brut : expliquerPlantnet le décode déjà. */
+   brut : expliquerPlantnet le décode déjà.
+   v0.2.107 : la lettre toujours à portée de main. Un 401 peut
+   venir du relais (à la création d'une Edge Function, la
+   plateforme Supabase vérifie les JWT par défaut, son refus dit
+   « Invalid JWT » : le remède est le réglage « Verify JWT » de
+   la fonction plantnet) ou de Pl@ntNet (lettre refusée :
+   ressaisis-la) ; et le volet permet maintenant de CHANGER la
+   lettre de créance même quand une clé est déjà enregistrée
+   (le champ n'apparaissait qu'en l'absence de clé, le message
+   « ressaisis ta clé » pointait vers une option inexistante). */
 (function () {
   "use strict";
 
@@ -245,6 +254,17 @@
       if (suite.indexOf(" ") !== -1) { corps = suite.slice(suite.indexOf(" ") + 1); }
     }
     if (st === "401") {
+      // v0.2.107 : le 401 peut venir du RELAIS (à la création d'une
+      // Edge Function, la plateforme Supabase vérifie les JWT par
+      // défaut ; son refus dit « Invalid JWT » ou « Missing
+      // authorization header ») ou de Pl@ntNet (lettre refusée) :
+      // le remède n'est pas le même, le message nomme son camp.
+      var jwt = corps.indexOf("Invalid JWT") !== -1 ||
+        corps.indexOf("Missing authorization header") !== -1;
+      if (jwt) {
+        return "Le relais de la Guilde réclame une session (401" +
+          (corps ? " " + corps : "") + ") : dans le Dashboard Supabase, ouvre la fonction « plantnet », désactive « Verify JWT » puis Deploy. En attendant, la planche se presse sur parole.";
+      }
       return "Pl@ntNet refuse la lettre de créance (401) : ressaisis ta clé dans le volet 🌿, proprement, sans espace ni saut de ligne." +
         (corps ? " Réponse de Pl@ntNet : " + corps : "");
     }
@@ -538,6 +558,29 @@
     if (etat.clePlantnet) {
       var ok = paragraphe("Lettre de créance Pl@ntNet : enregistrée ✔ (elle ne quitte jamais ton navigateur).");
       creance.appendChild(ok);
+      // v0.2.107 : la lettre se change toujours : un 401 Pl@ntNet
+      // enjoint de la ressaisir « proprement », l'option doit
+      // exister même quand une clé est déjà enregistrée.
+      var ligneChgt = document.createElement("div");
+      ligneChgt.className = "mini-jeu-actions";
+      var champChgt = document.createElement("input");
+      champChgt.type = "text";
+      champChgt.placeholder = "ressaisis la clé API Pl@ntNet (elle remplacera l'ancienne)";
+      champChgt.className = "champ-sans-creance";
+      ligneChgt.appendChild(champChgt);
+      var bChgt = document.createElement("button");
+      bChgt.type = "button";
+      bChgt.className = "btn-secondaire";
+      bChgt.textContent = "Changer la lettre";
+      bChgt.addEventListener("click", function () {
+        var v = String(champChgt.value || "").trim();
+        if (!v) return;
+        etat.clePlantnet = v;
+        if (Core && typeof Core.sauver === "function") Core.sauver();
+        remplir();
+      });
+      ligneChgt.appendChild(bChgt);
+      creance.appendChild(ligneChgt);
     } else {
       var pLien = paragraphe("Lettre de créance Pl@ntNet : sans elle, les planches se pressent sur parole. Tout arpenteur peut en obtenir une gratuitement sur ");
       pLien.appendChild(lienPlantnet());
