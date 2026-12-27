@@ -413,6 +413,15 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+-- Leçon v0.2.102 (incident 42702, rapporté par Benjamin après le
+-- recollage du schéma : « référence de colonne destinataire ambiguë »)
+-- : le paramètre destinataire est homonyme de la colonne
+-- amis.destinataire, et « a.destinataire = destinataire » est
+-- ambigu pour PostgreSQL dès qu'une requête joint la table. Remède
+-- canonique : #variable_conflict use_variable, un nom nu dans une
+-- requête désigne TOUJOURS le paramètre, jamais la colonne (les
+-- colonnes restent qualifiées par leur table, patron v0.2.88).
+#variable_conflict use_variable
 declare
   lies boolean;
   perchoirMoi record;
@@ -2156,6 +2165,11 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+-- Leçon v0.2.102 (42702) : le paramètre destinataire est homonyme
+-- de la colonne amis.destinataire, même mal et même remède
+-- qu'envoyer_pigeon (la directive suit : un nom nu dans une requête
+-- désigne toujours le paramètre, jamais la colonne).
+#variable_conflict use_variable
 declare
   lies boolean;
   perchoirMoi record;
@@ -2482,6 +2496,12 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+-- Leçon v0.2.102 (42702) : le paramètre invite est homonyme de la
+-- colonne invitations_alliances.invite (« i.invite = invite »
+-- ambigu), même mal que destinataire dans envoyer_pigeon ; la
+-- directive suit : un nom nu dans une requête désigne toujours le
+-- paramètre, jamais la colonne.
+#variable_conflict use_variable
 declare
   mon_alliance_id bigint;
   lies boolean;
