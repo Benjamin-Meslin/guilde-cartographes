@@ -40,6 +40,22 @@
    reste, comme RACCOURCI (arbitré avec Benjamin) :
    VOLIERE.ouvrirAlliance pose un drapeau, ouvre le volet Alliance,
    et le bloc volière y arrive déplié, une fois.
+   v0.2.88 : le MARCHÉ DES ARPENTEURS (demande de Benjamin du 2026-12-27 :
+   « les échanges et vente entre amis », arbitrée : troc ET vente, par
+   pigeon OU de la main à la main). Il vit dans la volière des amis,
+   sous le formulaire des pigeons : une proposition scellée cède un
+   objet OU des florins (jamais rien, jamais plus de 10 000 fl) contre
+   un objet OU des florins. Le scellé emprunte les gestes du sac v0.2.67
+   (prendrePourVoliere/recevoirPourVoliere) : ce qui est cédé quitte le
+   sac et la bourse à la proposition, il revient si l'ami refuse, si
+   l'offreur annule, ou si la proposition expire (15 minutes la main
+   tendue pour le direct, 7 jours pour le pigeon porteur). Le pigeon
+   porteur se paie PRIX_PIGEON comme tout pigeon d'ami ; le direct est
+   GRATUIT mais borné : l'acceptation se juge à 250 m entre la position
+   de l'offreur au scellé et celle du destinataire au moment de dire
+   oui (la position ne survit jamais à l'échange côté serveur, elle
+   est effacée à toute résolution). Les résolutions s'appliquent UNE
+   SEULE FOIS par un registre localStorage (gc-marche-appliques).
    Module autonome comme les Comptes et les Amis : même projet Supabase,
    même clé publique gravée, bibliothèque chargée à la demande, tout
    l'arbitrage tranché côté serveur par les RPC du schéma
@@ -66,6 +82,7 @@
   var JOURS_SANS_PERCHOIR = 3; // miroir du schéma : trois jours au jugé
 
   var etat = { client: null, session: null, amis: null, pigeons: null, alliance: null,
+    echanges: null,
     blocs: [], deplierAlliance: false, charge: false, erreur: null };
 
   // ---------- Clé ----------
@@ -391,6 +408,7 @@
     if (!etat.charge) { rendreEnAttente(d); return; }
     if (!etat.session) { rendreSansSession(d); return; }
     rendreFormulaireAmis(d, dire);
+    rendreMarche(d, dire);
     rendrePigeons(d, dire);
   }
 
@@ -625,6 +643,10 @@
     }).then(function (rep) {
       if (rep && rep.error) throw rep.error;
       etat.alliance = rep && rep.data ? rep.data : null;
+      return c.rpc("mes_echanges");
+    }).then(function (rep) {
+      if (rep && rep.error) throw rep.error;
+      etat.echanges = rep && rep.data ? rep.data : [];
       return null;
     });
   }
@@ -774,6 +796,414 @@
       }).catch(function (e) { dire(erreurTexte(e)); });
       return;
     }
+  }
+
+  // ---------- v0.2.88 : Le Marché des arpenteurs (troc et vente sous scellé) ----------
+  // Arbitré avec Benjamin le 2026-12-27 : troc (objets contre objets) et
+  // vente (objets contre florins), par PIGEON PORTEUR (vol 1 à 5 jours,
+  // se paie PRIX_PIGEON comme tout pigeon d'ami) ou DE LA MAIN À LA
+  // MAIN (direct, GRATUIT, l'acceptation se juge à 250 m). Le scellé :
+  // ce que l'offreur cède quitte son sac et sa bourse à la proposition,
+  // il lui revient au refus, à l'annulation et à l'expiration (15
+  // minutes la main tendue en direct, 7 jours pour le pigeon porteur).
+
+  var CLE_MARCHE = "gc-marche-appliques";
+  var MARCHE_FLORINS_MAX = 10000; // miroir du schéma (patron Caisse commune)
+  var MARCHE_TAILLE_OBJET = 40;   // miroir du schéma
+
+  function crediter(n) {
+    try {
+      if (window.Core && typeof window.Core.ajouterFlorins === "function") {
+        window.Core.ajouterFlorins(n);
+        return true;
+      }
+    } catch (e) { /* sans Core, les florins restent une promesse */ }
+    return false;
+  }
+
+  function marcheAppliques() {
+    try {
+      var t = window.localStorage.getItem(CLE_MARCHE);
+      var liste = t ? JSON.parse(t) : [];
+      return Array.isArray(liste) ? liste : [];
+    } catch (e) { return []; }
+  }
+
+  function marcheNoter(id) {
+    var liste = marcheAppliques();
+    if (liste.indexOf(id) === -1) liste.push(id);
+    try { window.localStorage.setItem(CLE_MARCHE, JSON.stringify(liste)); } catch (e) { /* sans registre, le scellé se rendra à la peinture suivante */ }
+  }
+
+  function marcheRetirer(id) {
+    var garde = [];
+    var liste = marcheAppliques();
+    for (var i = 0; i < liste.length; i++) {
+      if (liste[i] !== id) garde.push(liste[i]);
+    }
+    try { window.localStorage.setItem(CLE_MARCHE, JSON.stringify(garde)); } catch (e) { /* le scellé réessaiera */ }
+  }
+
+  function decrireCote(cote) {
+    if (!cote) return "rien";
+    var morceaux = [];
+    if (cote.objet) morceaux.push(cote.objet.nom + " " + (cote.objet.emoji || ""));
+    if (cote.florins) morceaux.push(cote.florins + " fl");
+    return morceaux.length ? morceaux.join(" et ") : "rien";
+  }
+
+  // Le retour du scellé et le fruit de l'échange, appliqués UNE SEULE
+  // FOIS par proposition offerte (registre localStorage). Si le sac
+  // ne peut pas recevoir, la proposition reste au registre en attente
+  // et la livraison réessaie à la peinture suivante.
+  function appliquerResolutions(dire) {
+    var liste = etat.echanges || [];
+    var deja = marcheAppliques();
+    for (var i = 0; i < liste.length; i++) {
+      var e = liste[i];
+      if (e.sens !== "offert" || e.statut === "propose") continue;
+      if (deja.indexOf(e.id) !== -1) continue;
+      marcheNoter(e.id);
+      var cede = e.cede || {};
+      var demande = e.demande || {};
+      var qui = e.autre_pseudo || "ton ami";
+      if (e.statut === "accepte") {
+        var bienPris = true;
+        if (demande.objet && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
+          bienPris = window.Commissions.recevoirPourVoliere(demande.objet);
+        }
+        if (bienPris) {
+          if (demande.florins) crediter(demande.florins);
+          dire("Marché : " + qui + " accepte l'échange, voici " + decrireCote(demande) + ".");
+        } else {
+          marcheRetirer(e.id); // sac trop plein : on réessaiera
+          dire("Marché : " + qui + " a accepté, mais ton sac est trop plein pour " + (demande.objet ? demande.objet.nom : "l'objet") + " ; allège-le, la livraison t'attend.");
+        }
+      } else {
+        var rendu = true;
+        if (cede.objet && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
+          rendu = window.Commissions.recevoirPourVoliere(cede.objet);
+        }
+        if (rendu) {
+          if (cede.florins) crediter(cede.florins);
+          dire("Marché : la proposition pour " + qui + " est " + (e.statut === "refuse" ? "refusée" : (e.statut === "annule" ? "annulée" : "expirée")) + ", ton scellé te revient (" + decrireCote(cede) + ").");
+        } else {
+          marcheRetirer(e.id); // sac trop plein : on réessaiera
+          dire("Marché : proposition close, mais ton sac est trop plein pour reprendre " + (cede.objet ? cede.objet.nom : "l'objet") + " ; allège-le.");
+        }
+      }
+    }
+  }
+
+  function rendreMarche(corps, dire) {
+    appliquerResolutions(dire);
+    var c = carte();
+    c.appendChild(titre("Le Marché des arpenteurs"));
+    var amis = (etat.amis || []).filter(function (l) { return l.statut === "accepte"; });
+    if (amis.length === 0) {
+      c.appendChild(paragraphe("Le Marché ouvre aux amis liés : lie-toi d'amitié par code (volet 🤝 Amis) pour troquer et vendre."));
+    } else {
+      var options = amis.map(function (l) {
+        return { valeur: l.id, libelle: l.pseudo + " (" + l.code_arpenteur + ")" };
+      });
+      c.appendChild(champChoix("marche-ami", "Ami", options));
+      c.appendChild(champChoix("marche-canal", "Canal", [
+        { valeur: "pigeon", libelle: "Par pigeon (vol 1 à 5 jours, " + PRIX_PIGEON + " fl)" },
+        { valeur: "direct", libelle: "De la main à la main (à 250 m, 15 minutes, gratuit)" }
+      ]));
+      var types = typesDuSac();
+      var optionsObjet = [{ valeur: "", libelle: "aucun objet" }].concat(
+        types.map(function (t) {
+          return { valeur: t.nom, libelle: t.nom + " " + t.emoji + " (" + t.valeur + " fl)" };
+        })
+      );
+      c.appendChild(champChoix("marche-cede-objet", "Je cède un objet (facultatif)", optionsObjet));
+      c.appendChild(champTexte("marche-cede-florins", "Je cède des florins (facultatif)"));
+      c.appendChild(champTexte("marche-demande-objet", "Je demande un objet (nom exact, facultatif)"));
+      c.appendChild(champTexte("marche-demande-florins", "Je demande des florins (facultatif)"));
+      c.appendChild(paragraphe("Tout est SOUS SCELLÉ : ce que tu cèdes quitte ton sac et ta bourse à la proposition, il te revient si l'ami refuse, si tu annules, ou si la proposition expire (15 minutes en direct, 7 jours par pigeon)."));
+      c.appendChild(bouton("Sceller la proposition", function () { proposerMarche(dire); }));
+    }
+    corps.appendChild(c);
+    rendreEchanges(corps, dire);
+  }
+
+  function proposerMarche(dire) {
+    var idAmi = valeur("marche-ami");
+    var canal = valeur("marche-canal") || "pigeon";
+    var nomCede = valeur("marche-cede-objet");
+    var cedeFlorins = parseInt(valeur("marche-cede-florins"), 10) || 0;
+    var nomDemande = (valeur("marche-demande-objet") || "").trim();
+    var demandeFlorins = parseInt(valeur("marche-demande-florins"), 10) || 0;
+
+    if (!idAmi) { dire("Choisis d'abord un ami."); return; }
+    if (canal !== "pigeon" && canal !== "direct") { dire("Choisis un canal : le pigeon porteur, ou la main à la main."); return; }
+    if (!nomCede && cedeFlorins <= 0) { dire("Ta proposition ne cède rien : un objet, ou des florins."); return; }
+    if (!nomDemande && demandeFlorins <= 0) { dire("Ta proposition ne demande rien en retour : un objet, ou des florins."); return; }
+    if (cedeFlorins < 0 || cedeFlorins > MARCHE_FLORINS_MAX) { dire("Les florins cédés se bornent à " + MARCHE_FLORINS_MAX + " fl."); return; }
+    if (demandeFlorins < 0 || demandeFlorins > MARCHE_FLORINS_MAX) { dire("Les florins demandés se bornent à " + MARCHE_FLORINS_MAX + " fl."); return; }
+    if (nomDemande.length > MARCHE_TAILLE_OBJET) { dire("Le nom de l'objet demandé se borne à " + MARCHE_TAILLE_OBJET + " caractères."); return; }
+
+    var prix = canal === "pigeon" ? PRIX_PIGEON : 0; // le pigeon porteur se paie, la main à la main est gratuite
+    var laBourse = bourse();
+    if (laBourse !== null && laBourse < prix + cedeFlorins) {
+      dire("Ta bourse est trop légère : " + (prix > 0 ? "le pigeon porteur coûte " + prix + " fl, " : "") + "et tu cèdes " + cedeFlorins + " fl.");
+      return;
+    }
+
+    var pos = null;
+    if (canal === "direct") {
+      pos = positionLocale();
+      if (!pos) { dire("La main à la main demande ta position du moment : réactive-la, ou passe par le pigeon."); return; }
+    }
+
+    // Le scellé se lève APRÈS toutes les validations : l'objet quitte le
+    // sac, les florins quittent la bourse, uniquement si tout se tient.
+    var objetPris = null;
+    if (nomCede) {
+      if (!window.Commissions || typeof window.Commissions.prendrePourVoliere !== "function") {
+        dire("Le sac ne répond pas : impossible de sceller l'objet.");
+        return;
+      }
+      objetPris = window.Commissions.prendrePourVoliere(nomCede);
+      if (!objetPris) { dire("L'objet a quitté le sac entre-temps : choisis-en un autre."); return; }
+    }
+    if (cedeFlorins > 0) debiter(cedeFlorins);
+    if (prix > 0) debiter(prix);
+
+    var restaure = function () {
+      if (objetPris && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
+        window.Commissions.recevoirPourVoliere(objetPris);
+      }
+      crediter(cedeFlorins + prix);
+    };
+
+    var cede = { objet: null, florins: cedeFlorins };
+    if (objetPris) cede.objet = { nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur };
+    var demande = { objet: nomDemande ? { nom: nomDemande } : null, florins: demandeFlorins };
+
+    dire("Le scellé se lève...");
+    clientSupabase().then(function (c) {
+      return c.rpc("proposer_echange", {
+        destinataire: idAmi,
+        canal: canal,
+        cede: cede,
+        demande: demande,
+        latitude: pos ? pos.lat : null,
+        longitude: pos ? pos.lon : null
+      }).then(function (rep) {
+        if (rep && rep.error) throw rep.error;
+        var verdict = rep && rep.data ? rep.data : "";
+        if (verdict === "propose") {
+          return synchroniser().then(function () {
+            dire("La proposition est scellée, la main est tendue : " + decrireCote(cede) + " contre " + decrireCote(demande) + ", à 250 m, pendant 15 minutes.");
+            return null;
+          });
+        }
+        if (verdict.indexOf("propose_") === 0) {
+          var jours = parseInt(verdict.substring(8), 10) || JOURS_SANS_PERCHOIR;
+          return synchroniser().then(function () {
+            dire("Le pigeon porteur s'envole avec le scellé : " + decrireCote(cede) + " contre " + decrireCote(demande) + ", il arrive dans " + jours + " jour" + (jours > 1 ? "s" : "") + ".");
+            return null;
+          });
+        }
+        restaure();
+        if (verdict === "pas_ami") { dire("Ce n'est plus un ami lié : le Marché ferme cette proposition."); return null; }
+        if (verdict === "soi_meme") { dire("On ne marchande pas avec soi-même."); return null; }
+        if (verdict === "inconnu") { dire("Cet arpenteur est inconnu du grand livre."); return null; }
+        if (verdict === "cede_vide") { dire("Le scellé ne peut pas partir vide : un objet, ou des florins."); return null; }
+        if (verdict === "demande_vide") { dire("Le scellé ne peut rien demander : précise un objet, ou des florins."); return null; }
+        if (verdict === "montant_invalide") { dire("Les montants se bornent à " + MARCHE_FLORINS_MAX + " fl de chaque côté."); return null; }
+        if (verdict === "coordonnees_invalides") { dire("La position du moment reste muette : réactive-la, ou passe par le pigeon."); return null; }
+        if (verdict === "hors_session") { dire("Session refermée : reprends-la aux Comptes, puis reviens."); return null; }
+        dire("La Guilde hésite sur ce verdict : " + (verdict || "silence du grand livre") + ".");
+        return null;
+      });
+    }).catch(function (e) { restaure(); dire(erreurTexte(e)); });
+  }
+
+  function rendreEchanges(corps, dire) {
+    var c = carte();
+    c.appendChild(titre("Les propositions du Marché"));
+    var liste = etat.echanges || [];
+    if (liste.length === 0) {
+      c.appendChild(paragraphe("Aucune proposition au Marché, pour l'instant : troc ou vente, tout commence par un scellé."));
+    }
+    // Patron peindrePigeon : chaque ligne se peint dans sa PROPRE
+    // fonction (le paramètre e est à elle seule), sinon les boutons
+    // d'une boucle var captureraient tous la même proposition.
+    for (var i = 0; i < liste.length; i++) {
+      peindreEchange(liste[i], c, dire);
+    }
+    corps.appendChild(c);
+  }
+
+  function peindreEchange(e, c, dire) {
+    var ligne = document.createElement("div");
+    ligne.className = "voliere-pigeon";
+    var entete = (e.sens === "offert" ? "Proposition à " : "Proposition de ") +
+      (e.autre_pseudo || "?") + (e.canal === "direct" ? " (de la main à la main)" : " (par pigeon)");
+    ligne.appendChild(paragraphe(entete));
+    ligne.appendChild(paragraphe("cède " + decrireCote(e.cede) + " contre " + decrireCote(e.demande)));
+    if (e.statut === "propose") {
+      if (e.canal === "pigeon" && !arrive(e.arrive_le)) {
+        ligne.appendChild(paragraphe("En vol : arrive dans " + joursRestants(e.arrive_le) + " jour(s)."));
+      } else if (e.sens === "offert") {
+        ligne.appendChild(paragraphe("La proposition attend la réponse de ton ami" + (e.canal === "direct" ? " (la main tendue dure 15 minutes)" : "") + "."));
+        ligne.appendChild(bouton("Annuler", function () { annulerEchange(e, dire); }));
+      } else {
+        ligne.appendChild(paragraphe("La proposition t'attend" + (e.canal === "direct" ? " (à 250 m, la main tendue dure 15 minutes)" : "") + "."));
+        ligne.appendChild(bouton("Accepter", function () { accepterEchange(e, dire); }));
+        ligne.appendChild(bouton("Refuser", function () { refuserEchange(e, dire); }));
+      }
+    } else {
+      var etats = { accepte: "conclu", refuse: "refusé", annule: "annulé", expire: "expiré" };
+      ligne.appendChild(paragraphe("(" + (etats[e.statut] || e.statut) + ")"));
+    }
+    c.appendChild(ligne);
+  }
+
+  function accepterEchange(e, dire) {
+    var cede = e.cede || {};
+    var demande = e.demande || {};
+    var objetPris = null;
+    var laBourse = bourse();
+
+    // Toutes les vérifications AVANT le premier geste : le scellé de
+    // l'ami ne se rompt pas sur un sac plein ou une bourse légère.
+    if (cede.objet) {
+      if (!window.Commissions || typeof window.Commissions.peutAccueillirPourVoliere !== "function") {
+        dire("Le sac ne répond pas : impossible de recevoir l'objet cédé.");
+        return;
+      }
+      if (!window.Commissions.peutAccueillirPourVoliere(cede.objet.nom)) {
+        dire("Ton sac est trop plein pour recevoir " + cede.objet.nom + " : vide-le (vends, ou étends-le chez Capucine), puis accepte.");
+        return;
+      }
+    }
+    if (demande.objet) {
+      if (!window.Commissions || typeof window.Commissions.prendrePourVoliere !== "function") {
+        dire("Le sac ne répond pas : impossible de joindre l'objet demandé.");
+        return;
+      }
+      objetPris = window.Commissions.prendrePourVoliere(demande.objet.nom);
+      if (!objetPris) {
+        dire("Tu ne portes pas " + demande.objet.nom + " : cet échange n'est pas pour toi, ou fais-toi prêter l'objet.");
+        return;
+      }
+    }
+    if (demande.florins && laBourse !== null && laBourse < demande.florins) {
+      if (objetPris) window.Commissions.recevoirPourVoliere(objetPris);
+      dire("Ta bourse est trop légère : il manque " + (demande.florins - laBourse) + " fl.");
+      return;
+    }
+    var pos = null;
+    if (e.canal === "direct") {
+      pos = positionLocale();
+      if (!pos) {
+        if (objetPris) window.Commissions.recevoirPourVoliere(objetPris);
+        dire("La main à la main demande ta position du moment : réactive-la.");
+        return;
+      }
+    }
+
+    // Ici, les gestes : ce qui est demandé part de chez toi.
+    if (objetPris && demande.objet && objetPris.nom !== demande.objet.nom) {
+      window.Commissions.recevoirPourVoliere(objetPris);
+      dire("Le sac a répondu avec un autre objet : l'échange ne se scellera pas sur un quiproquo.");
+      return;
+    }
+    if (demande.florins) debiter(demande.florins);
+    var rends = function () {
+      if (objetPris && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
+        window.Commissions.recevoirPourVoliere(objetPris);
+      }
+      crediter(demande.florins || 0);
+    };
+
+    dire("Le scellé passe de main en main...");
+    clientSupabase().then(function (c) {
+      return c.rpc("resoudre_echange", {
+        id_echange: e.id,
+        accepte: true,
+        latitude: pos ? pos.lat : null,
+        longitude: pos ? pos.lon : null,
+        objet_reel: objetPris ? { nom: objetPris.nom, emoji: objetPris.emoji, valeur: objetPris.valeur } : null
+      }).then(function (rep) {
+        if (rep && rep.error) throw rep.error;
+        var verdict = rep && rep.data ? rep.data : "";
+        if (verdict === "echange_accepte") {
+          if (cede.objet && window.Commissions && typeof window.Commissions.recevoirPourVoliere === "function") {
+            var depose = window.Commissions.recevoirPourVoliere(cede.objet);
+            if (!depose) dire("L'échange est conclu, mais ton sac est trop plein : " + cede.objet.nom + " reste à reprendre.");
+          }
+          if (cede.florins) crediter(cede.florins);
+          return synchroniser().then(function () {
+            dire("L'échange est conclu : " + decrireCote(cede) + " est à toi.");
+            return null;
+          });
+        }
+        rends();
+        if (verdict === "trop_loin") { dire("Trop loin : la main à la main se tend à 250 m au plus, rapproche-toi de ton ami."); return null; }
+        if (verdict === "trop_tot") { dire("Le pigeon porteur n'est pas encore atterri : la proposition s'ouvre à son arrivée."); return null; }
+        if (verdict === "objet_manquant") { dire("L'objet demandé ne répond pas au scellé : l'échange ne peut pas se conclure."); return null; }
+        if (verdict === "echange_expire") { dire("La proposition a expiré entre-temps."); return null; }
+        if (verdict === "pas_propose") { dire("La proposition n'attend plus de réponse."); return null; }
+        if (verdict === "hors_session") { dire("Session refermée : reprends-la aux Comptes, puis reviens."); return null; }
+        dire("La Guilde hésite sur ce verdict : " + (verdict || "silence du grand livre") + ".");
+        return null;
+      });
+    }).catch(function (e2) { rends(); dire(erreurTexte(e2)); });
+  }
+
+  function refuserEchange(e, dire) {
+    dire("La proposition retourne à son expéditeur...");
+    clientSupabase().then(function (c) {
+      return c.rpc("resoudre_echange", {
+        id_echange: e.id,
+        accepte: false,
+        latitude: null,
+        longitude: null,
+        objet_reel: null
+      }).then(function (rep) {
+        if (rep && rep.error) throw rep.error;
+        var verdict = rep && rep.data ? rep.data : "";
+        if (verdict === "echange_refuse") {
+          return synchroniser().then(function () {
+            dire("La proposition est refusée : le scellé retourne à son offreur.");
+            return null;
+          });
+        }
+        if (verdict === "echange_expire") { dire("La proposition avait déjà expiré."); return null; }
+        if (verdict === "pas_propose") { dire("La proposition n'attendait plus de réponse."); return null; }
+        dire("La Guilde hésite sur ce verdict : " + (verdict || "silence du grand livre") + ".");
+        return null;
+      });
+    }).catch(function (e2) { dire(erreurTexte(e2)); });
+  }
+
+  function annulerEchange(e, dire) {
+    dire("Le scellé se reprend...");
+    clientSupabase().then(function (c) {
+      return c.rpc("annuler_echange", {
+        id_echange: e.id
+      }).then(function (rep) {
+        if (rep && rep.error) throw rep.error;
+        var verdict = rep && rep.data ? rep.data : "";
+        if (verdict === "echange_annule" || verdict === "echange_expire") {
+          // Le retour du scellé se joue à la synchronisation suivante,
+          // par appliquerResolutions (registre d'application unique).
+          return synchroniser().then(function () {
+            dire(verdict === "echange_annule" ? "La proposition est annulée : ton scellé te revient." : "La proposition avait expiré : ton scellé te revient.");
+            return null;
+          });
+        }
+        if (verdict === "pas_propose") { dire("La proposition n'attend plus : elle a peut-être déjà trouvé preneur."); return null; }
+        if (verdict === "hors_session") { dire("Session refermée : reprends-la aux Comptes, puis reviens."); return null; }
+        dire("La Guilde hésite sur ce verdict : " + (verdict || "silence du grand livre") + ".");
+        return null;
+      });
+    }).catch(function (e2) { dire(erreurTexte(e2)); });
   }
 
   // ---------- Le raccourci du rayon 🕊 (v0.2.82) ----------

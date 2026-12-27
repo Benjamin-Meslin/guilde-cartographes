@@ -14,7 +14,9 @@
    même alliance, la volière des amis quitte la roue), puis en
    v0.2.81 (la main des conseillers : chacun nomme et rétrograde ses
    assistants, et les Compagnons demandent un siège que la main qui
-   le nomme accepte ou refuse).
+   le nomme accepte ou refuse), puis en v0.2.88 (le Marché : troc et
+   ventes sous scellé entre amis, par pigeon porteur ou de la main à
+   la main).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -32,7 +34,12 @@
      la DERNIÈRE adresse déclarée par l'arpenteur lui-même à
      l'ouverture de sa volière, et pour un seul usage : calculer le
      temps de vol du pigeon qu'on lui envoie. Jamais le trajet, jamais
-     l'historique, jamais une lecture publique ;
+     l'historique, jamais une lecture publique. Exception transitoire
+     (v0.2.88, le Marché) : la proposition directe garde la position de
+     l'offreur le temps de mesurer les 250 m de la main à la main,
+     elle est mise à NULL à TOUTE résolution (accepté, refusé, annulé,
+     expiré), jamais le trajet, jamais l'historique, jamais une
+     lecture publique au-delà des deux amis ;
    - pas d'annuaire public : on ne trouve un arpenteur QUE par son code
      d'arpenteur, partagé hors de la base (de bouche à oreille, pigeon...).
 
@@ -2070,6 +2077,341 @@ begin
             'Nomination officialisée : ' || le_pseudo ||
             ' prend le siège de ' || la_nomination.nouveau_role || '.');
   return 'siege_accepte';
+end;
+$$;
+
+-- ---------- 6quinquies. Le Marché : échanges et ventes entre amis (v0.2.88) ----------
+
+-- Le Marché des arpenteurs : TROC (objets contre objets) et VENTE
+-- (objets contre florins) entre amis liés, arbitrés avec Benjamin le
+-- 2026-12-27. Deux canaux : le PIGEON PORTEUR (vol 1 à 5 jours, jugé
+-- entre les deux perchoirs, patron d'envoyer_pigeon) et le DIRECT de
+-- la main à la main (immédiat, borné à 250 m entre les deux positions
+-- du moment).
+-- Le SCELLÉ : ce que l'offreur cède est décrit dans cede jsonb (l'objet
+-- a déjà quitté son sac, les florins sa bourse : la Guilde ne tient pas
+-- les comptes des bourses, le client rend le scellé aux refus,
+-- annulations et expirations, une seule fois par échange). Ce qu'il
+-- demande vit dans demande jsonb ; à l'acceptation, l'objet RÉEL
+-- voyage en jsonb (resoudre_echange) pour porter sa fiche complète
+-- (emoji, valeur) à l'offreur.
+-- LA POSITION DU DIRECT NE SURVIT JAMAIS À L'ÉCHANGE : elle ne sert
+-- qu'à mesurer les 250 m, elle est mise à NULL à TOUTE résolution
+-- (accepté, refusé, annulé, expiré). Exception transitoire documentée,
+-- patron du perchoir : jamais le trajet, jamais l'historique, jamais
+-- de lecture publique.
+
+create table if not exists public.echanges (
+  id bigint generated always as identity primary key,
+  offreur uuid not null references public.profils (id) on delete cascade,
+  destinataire uuid not null references public.profils (id) on delete cascade,
+  canal text not null check (canal in ('pigeon', 'direct')),
+  cede jsonb not null,
+  demande jsonb not null,
+  statut text not null default 'propose'
+    check (statut in ('propose', 'accepte', 'refuse', 'annule', 'expire')),
+  propose_le timestamptz not null default now(),
+  arrive_le timestamptz not null,
+  reponse_le timestamptz,
+  latitude double precision,
+  longitude double precision,
+  check (offreur <> destinataire)
+);
+
+comment on table public.echanges is
+  'Le Marché des arpenteurs : troc et vente sous scellé entre amis
+   acceptés. cede et demande sont des jsonb {objet, florins}. La
+   position du canal direct ne survit jamais à la résolution (mise à
+   NULL, patron du perchoir).';
+
+alter table public.echanges enable row level security;
+
+-- Vue par les deux parties seulement ; JAMAIS de policy insert ni
+-- update : tout passe par les RPC security definer ci-dessous.
+drop policy if exists echanges_visibles_par_les_deux on public.echanges;
+create policy echanges_visibles_par_les_deux
+  on public.echanges for select
+  using (offreur = auth.uid() or destinataire = auth.uid());
+
+-- Sceller une proposition : l'amitié acceptée est exigée (le Marché
+-- est celui des AMIS, graphe distinct de l'alliance), les florins se
+-- bornent à 10 000 fl par côté (patron de la Caisse commune), cede et
+-- demande portent chacun au moins un objet OU des florins. Le pigeon
+-- porteur vole 1 à 5 jours (3 au jugé sans perchoirs) ; le direct
+-- exige la position du moment, bornée à 250 m à l'acceptation.
+create or replace function public.proposer_echange(
+  destinataire uuid,
+  canal text,
+  cede jsonb,
+  demande jsonb,
+  latitude double precision,
+  longitude double precision
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  lies boolean;
+  perchoirMoi record;
+  perchoirLui record;
+  km double precision;
+  jours integer;
+  cedeFlorins integer;
+  demandeFlorins integer;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  if destinataire is null then
+    return 'inconnu';
+  end if;
+  if destinataire = auth.uid() then
+    return 'soi_meme';
+  end if;
+  if canal is null or (canal <> 'pigeon' and canal <> 'direct') then
+    return 'canal_invalide';
+  end if;
+  select exists (
+    select 1 from public.amis a
+    where a.statut = 'accepte'
+      and ((a.demandeur = auth.uid() and a.destinataire = destinataire)
+        or (a.demandeur = destinataire and a.destinataire = auth.uid()))
+  ) into lies;
+  if not lies then
+    return 'pas_ami';
+  end if;
+  cedeFlorins := coalesce((cede->>'florins')::integer, 0);
+  demandeFlorins := coalesce((demande->>'florins')::integer, 0);
+  if ((cede->'objet') is null and cedeFlorins <= 0)
+      or ((cede->'objet') is not null
+          and (char_length(trim(coalesce(cede->'objet'->>'nom', ''))) < 1
+            or char_length(coalesce(cede->'objet'->>'nom', '')) > 40)) then
+    return 'cede_vide';
+  end if;
+  if ((demande->'objet') is null and demandeFlorins <= 0)
+      or ((demande->'objet') is not null
+          and (char_length(trim(coalesce(demande->'objet'->>'nom', ''))) < 1
+            or char_length(coalesce(demande->'objet'->>'nom', '')) > 40)) then
+    return 'demande_vide';
+  end if;
+  if cedeFlorins < 0 or cedeFlorins > 10000
+      or demandeFlorins < 0 or demandeFlorins > 10000 then
+    return 'montant_invalide';
+  end if;
+  if canal = 'direct' then
+    if latitude is null or longitude is null
+        or latitude < -90 or latitude > 90
+        or longitude < -180 or longitude > 180 then
+      return 'coordonnees_invalides';
+    end if;
+    insert into public.echanges
+      (offreur, destinataire, canal, cede, demande, arrive_le, latitude, longitude)
+    values (auth.uid(), destinataire, canal, cede, demande, now(), latitude, longitude);
+    return 'propose';
+  end if;
+  -- Le pigeon porteur : même vol qu'un pigeon de la volière (1 à 5
+  -- jours entre les deux perchoirs, 3 jours au jugé sinon).
+  jours := 3;
+  select * into perchoirMoi from public.perchoirs where id = auth.uid();
+  select * into perchoirLui from public.perchoirs where id = destinataire;
+  if perchoirMoi.id is not null and perchoirLui.id is not null then
+    km := 6371 * 2 * asin(sqrt(
+      power(sin(radians(perchoirLui.latitude - perchoirMoi.latitude) / 2), 2) +
+      cos(radians(perchoirMoi.latitude)) * cos(radians(perchoirLui.latitude)) *
+      power(sin(radians(perchoirLui.longitude - perchoirMoi.longitude) / 2), 2)));
+    jours := greatest(1, least(5, ceil(km / 300)::int));
+  end if;
+  insert into public.echanges
+    (offreur, destinataire, canal, cede, demande, arrive_le)
+  values (auth.uid(), destinataire, canal, cede, demande,
+          now() + (jours || ' days')::interval);
+  return 'propose_' || jours;
+end;
+$$;
+
+-- Les propositions du Marché, dans les deux sens, avec l'expiration
+-- PARESSEUSE : le direct ne garde la main tendue que 15 minutes, le
+-- pigeon porteur attend 7 jours au plus. La position du direct ne
+-- survit jamais à la résolution.
+create or replace function public.mes_echanges()
+returns table (
+  id bigint,
+  sens text,
+  canal text,
+  cede jsonb,
+  demande jsonb,
+  statut text,
+  autre uuid,
+  autre_pseudo text,
+  propose_le timestamptz,
+  arrive_le timestamptz,
+  reponse_le timestamptz,
+  arrive boolean
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    return;
+  end if;
+  -- Leçon v0.2.88 (patron 42804 inversé) : en plpgsql, les variables
+  -- OUT (id, canal, statut...) ÉCLIPSENT les colonnes du WHERE ; on
+  -- qualifie donc TOUTES les colonnes par le nom de table, qui ne se
+  -- laisse jamais éclipser.
+  update public.echanges
+    set statut = 'expire', reponse_le = now(), latitude = null, longitude = null
+    where public.echanges.statut = 'propose'
+      and ((public.echanges.canal = 'direct'
+              and public.echanges.propose_le < now() - interval '15 minutes')
+        or (public.echanges.canal = 'pigeon'
+              and public.echanges.propose_le < now() - interval '7 days'))
+      and (public.echanges.offreur = auth.uid()
+            or public.echanges.destinataire = auth.uid());
+  return query
+    select e.id,
+           case when e.offreur = auth.uid() then 'offert' else 'recu' end,
+           e.canal,
+           e.cede,
+           e.demande,
+           e.statut,
+           case when e.offreur = auth.uid() then e.destinataire else e.offreur end,
+           case when e.offreur = auth.uid() then p2.pseudo else p1.pseudo end,
+           e.propose_le,
+           e.arrive_le,
+           e.reponse_le,
+           (e.arrive_le <= now())
+    from public.echanges e
+    join public.profils p1 on p1.id = e.offreur
+    join public.profils p2 on p2.id = e.destinataire
+    where e.offreur = auth.uid() or e.destinataire = auth.uid()
+    order by e.id desc
+    limit 50;
+end;
+$$;
+
+-- Répondre à une proposition : le destinataire seul, tant qu'elle
+-- vit. Le pigeon non atterri ne se lit pas (trop_tot) ; le direct se
+-- borne à 250 m entre la position de l'offreur au scellé et celle du
+-- destinataire au moment de la réponse (trop_loin). À l'acceptation,
+-- l'objet demandé voyage en fiche complète (objet_reel : le nom doit
+-- correspondre à celui de la demande) et la position du direct
+-- disparaît.
+create or replace function public.resoudre_echange(
+  id_echange bigint,
+  accepte boolean,
+  latitude double precision,
+  longitude double precision,
+  objet_reel jsonb
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  e public.echanges%rowtype;
+  km double precision;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  select * into e from public.echanges where id = id_echange;
+  if e.id is null then
+    return 'inconnu';
+  end if;
+  if e.destinataire <> auth.uid() then
+    return 'pas_a_toi';
+  end if;
+  if e.statut <> 'propose' then
+    return 'pas_propose';
+  end if;
+  if (e.canal = 'direct' and e.propose_le < now() - interval '15 minutes')
+      or (e.canal = 'pigeon' and e.propose_le < now() - interval '7 days') then
+    update public.echanges
+      set statut = 'expire', reponse_le = now(), latitude = null, longitude = null
+      where id = e.id;
+    return 'echange_expire';
+  end if;
+  if accepte is not true then
+    update public.echanges
+      set statut = 'refuse', reponse_le = now(), latitude = null, longitude = null
+      where id = e.id;
+    return 'echange_refuse';
+  end if;
+  if e.canal = 'pigeon' and e.arrive_le > now() then
+    return 'trop_tot';
+  end if;
+  if e.canal = 'direct' then
+    if latitude is null or longitude is null
+        or latitude < -90 or latitude > 90
+        or longitude < -180 or longitude > 180 then
+      return 'coordonnees_invalides';
+    end if;
+    km := 6371 * 2 * asin(sqrt(
+      power(sin(radians(latitude - e.latitude) / 2), 2) +
+      cos(radians(e.latitude)) * cos(radians(latitude)) *
+      power(sin(radians(longitude - e.longitude) / 2), 2)));
+    if km > 0.25 then
+      return 'trop_loin';
+    end if;
+  end if;
+  if (e.demande->'objet') is not null and (objet_reel is null
+      or coalesce(objet_reel->>'nom', '') <> e.demande->'objet'->>'nom') then
+    return 'objet_manquant';
+  end if;
+  update public.echanges
+    set statut = 'accepte',
+        reponse_le = now(),
+        latitude = null,
+        longitude = null,
+        demande = case
+          when (e.demande->'objet') is not null
+            then jsonb_set(e.demande, '{objet}', objet_reel)
+          else e.demande end
+    where id = e.id;
+  return 'echange_accepte';
+end;
+$$;
+
+-- Annuler une proposition : l'offreur seul, tant qu'elle vit. Le
+-- scellé lui revient côté client (registre d'application unique).
+create or replace function public.annuler_echange(id_echange bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  e public.echanges%rowtype;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  select * into e from public.echanges where id = id_echange;
+  if e.id is null then
+    return 'inconnu';
+  end if;
+  if e.offreur <> auth.uid() then
+    return 'pas_a_toi';
+  end if;
+  if e.statut <> 'propose' then
+    return 'pas_propose';
+  end if;
+  if (e.canal = 'direct' and e.propose_le < now() - interval '15 minutes')
+      or (e.canal = 'pigeon' and e.propose_le < now() - interval '7 days') then
+    update public.echanges
+      set statut = 'expire', reponse_le = now(), latitude = null, longitude = null
+      where id = e.id;
+    return 'echange_expire';
+  end if;
+  update public.echanges
+    set statut = 'annule', reponse_le = now(), latitude = null, longitude = null
+    where id = e.id;
+  return 'echange_annule';
 end;
 $$;
 

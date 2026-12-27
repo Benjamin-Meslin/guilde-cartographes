@@ -5924,6 +5924,13 @@ window.Commissions = (function () {
     return true;
   }
 
+  // v0.2.88 : le Marché veut savoir AVANT de conclure si un objet cédé
+  // trouvera une place (le scellé ne se rompt pas sur un sac plein).
+  function peutAccueillirPourVoliere(nom) {
+    if (!nom) return false;
+    return sacPeutAccueillir(nom);
+  }
+
   // Rachat d'une trouvaille vendue (v0.2.23) : la Guilde la garde en
   // mémoire, mais la remet en vente 50 % plus cher. La transaction se
   // tient, comme la vente, chez un marchand à portée de voix.
@@ -6127,6 +6134,7 @@ window.Commissions = (function () {
     sacPourVoliere: sacPourVoliere,           // v0.2.67 : le sac liste ses types pour le pigeon
     prendrePourVoliere: prendrePourVoliere,   // v0.2.67 : un exemplaire s'envole
     recevoirPourVoliere: recevoirPourVoliere,  // v0.2.67 : un colis se dépose (si la place est là)
+    peutAccueillirPourVoliere: peutAccueillirPourVoliere, // v0.2.88 : le Marché vérifie la place avant de conclure
     tracerItineraire: tracerItineraire,
     effacerItineraire: effacerItineraire,
     suggererAvantPoste: suggererAvantPoste,   // v0.2.86 : le lieu d'un avant-poste d'alliance (POI, sinon voie)
