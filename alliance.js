@@ -202,7 +202,20 @@
    feuille posée (MapLibre refuse addSource avant « Style is not done
    loading », l'exception tuerait le rendu en silence) :
    peindreQuandLaFeuilleEstPosee(), essais bornés, chaque chargement
-   repeint. */
+   repeint.
+   v0.2.99 : LA TENTE SE DESSINE, LE MARCHÉ PARLE (rapport de Benjamin
+   du 2026-12-27 : « je vois bien inviter un arpenteur même sur
+   téléphone mais je ne vois toujours pas l'avant poste et le commerce
+   en direct ne fonctionne pas bien » — le bloc Inviter visible prouve
+   le code frais, le panneau « L'avant-poste le plus proche est à
+   X m » prouve la donnée). Diagnostic du ⛺ : il était le SEUL
+   marqueur du jeu tracé en emoji TEXTE (text-field « ⛺ », police de
+   glyphes des tuiles Noto Sans Regular) : le codepoint de la tente
+   manque à cette police et MapLibre le rend EN SILENCE, la couche se
+   posait mais rien ne paraissait. Remède : la tente devient une VRAIE
+   ICÔNE DESSINÉE (patron des marqueurs de la Guilde : canvas 48 px,
+   assiette papier cerclée d'encre, tente à sa porte), posée par
+   addImage avant le calque, jamais plus dépendante des glyphes. */
 (function () {
   "use strict";
 
@@ -2770,6 +2783,37 @@
     setTimeout(function () { peindreQuandLaFeuilleEstPosee(essais - 1); }, 2000);
   }
 
+  // v0.2.99 : la tente de l'avant-poste, DESSINÉE (jamais plus
+  // dépendante des glyphes de la police des tuiles) : assiette papier
+  // cerclée d'encre pour se lire sur tout terrain, tente à sa porte.
+  function donneesIconeAvantPoste() {
+    var cv = document.createElement("canvas");
+    cv.width = 48; cv.height = 48;
+    var g = cv.getContext("2d");
+    g.beginPath();
+    g.arc(24, 26, 20, 0, Math.PI * 2);
+    g.fillStyle = "#F3EAD8";
+    g.fill();
+    g.lineWidth = 2.5;
+    g.strokeStyle = "#2E2618";
+    g.stroke();
+    g.beginPath();
+    g.moveTo(24, 12);
+    g.lineTo(38, 32);
+    g.lineTo(10, 32);
+    g.closePath();
+    g.fillStyle = "#2E2618";
+    g.fill();
+    g.beginPath();
+    g.moveTo(24, 20);
+    g.lineTo(30, 32);
+    g.lineTo(18, 32);
+    g.closePath();
+    g.fillStyle = "#F3EAD8";
+    g.fill();
+    return g.getImageData(0, 0, 48, 48);
+  }
+
   function majAvantPostesCarte() {
     var c = null;
     try {
@@ -2808,17 +2852,22 @@
       c.getSource("avant-postes-src").setData(data);
     }
     if (!c.getLayer("marqueurs-avant-poste")) {
+      // v0.2.99 : la tente se DESSINE (patron des marqueurs de la
+      // Guilde) : l'emoji texte dépendait de la police de glyphes des
+      // tuiles, qui ignore le codepoint du ⛺ — la couche se posait,
+      // rien ne paraissait. L'icône est posée avant le calque.
+      if (typeof c.hasImage === "function" && !c.hasImage("avant-poste-tente") &&
+          typeof c.addImage === "function") {
+        try {
+          c.addImage("avant-poste-tente", donneesIconeAvantPoste(), { pixelRatio: 2 });
+        } catch (e) { /* l'icône suivra au prochain passage */ }
+      }
       c.addLayer({
         id: "marqueurs-avant-poste", type: "symbol", source: "avant-postes-src",
         layout: {
-          "text-field": "⛺",
-          "text-font": ["Noto Sans Regular"],
-          "text-size": 15
-        },
-        paint: {
-          "text-color": "#2E2618",
-          "text-halo-color": "#F3EAD8",
-          "text-halo-width": 1.5
+          "icon-image": "avant-poste-tente",
+          "icon-size": 1,
+          "icon-allow-overlap": true
         }
       });
     }

@@ -77,7 +77,15 @@
    (chaque camp relit ses propres échanges par mes_echanges). Le
    scellé prévient l'ami (« marche »), la réponse prévient l'offreur
    (« marche_vue ») ; l'écoute démarre avec la volière vivante et le
-   temps réel est un BONUS : sans lui, la volière vit comme avant. */
+   temps réel est un BONUS : sans lui, la volière vit comme avant.
+   v0.2.99 : LE CANAL PARLE (rapport de Benjamin du 2026-12-27 :
+   « le commerce en direct ne fonctionne pas bien », l'ami ne voit
+   pas la proposition). Constat : le « bonus » avalait ses échecs —
+   un canal privé refusé (CHANNEL_ERROR, TIMED_OUT) restait muet et
+   la volière faisait semblant de vivre. Désormais le statut de
+   l'abonnement crie dans la volière (UNE plainte par page) et nomme
+   le remède : réglage Realtime « Allow public access » sur Disabled
+   + policies de la section 6sexies du schéma. */
 (function () {
   "use strict";
 
@@ -1273,6 +1281,8 @@
     synchroniser().then(function () { direMarche(texte); });
   }
 
+  var plaindreMarche = false;   // v0.2.99 : une seule plainte par page, le canal n'insiste pas
+
   function brancherCanalMarche(canal) {
     canal.on("broadcast", { event: "marche" }, function () {
       retourMarche("Le Marché frappe : une proposition vient de se poser ci-dessous.");
@@ -1280,7 +1290,18 @@
     canal.on("broadcast", { event: "marche_vue" }, function () {
       retourMarche("Ton scellé au Marché vient de recevoir une réponse : regarde les propositions.");
     });
-    try { canal.subscribe(function () {}); } catch (e) { /* le canal se rouvrira au prochain passage */ }
+    try {
+      // v0.2.99 : l'abonnement ne meurt plus en silence. Sans ce cri,
+      // un canal privé refusé laissait croire que « le temps réel est
+      // un bonus » alors que l'ami ne voyait JAMAIS la proposition
+      // sans rouvrir la volière.
+      canal.subscribe(function (statut) {
+        if ((statut === "CHANNEL_ERROR" || statut === "TIMED_OUT") && !plaindreMarche) {
+          plaindreMarche = true;
+          direMarche("Le temps réel du Marché ne s'accroche pas au grand livre (" + statut + ") : vérifie dans le dashboard Supabase le réglage Realtime « Allow public access » (sur Disabled) et les policies de la section 6sexies du schéma, puis rouvre la volière.");
+        }
+      });
+    } catch (e) { /* le canal se rouvrira au prochain passage */ }
   }
 
   // Idempotent : chaque peinture de la volière des amis n'abonne que

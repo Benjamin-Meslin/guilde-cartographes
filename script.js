@@ -2215,13 +2215,12 @@
       carte.setPaintProperty("marqueurs-rencontre-texte", "text-color", pal.papier);
       carte.setPaintProperty("marqueurs-rencontre-texte", "text-halo-color", pal.encre);
     }
-    // v0.2.93 : le campement ⛺ des avants-postes suit la palette
-    // (tente en encre, halo papier) ; calque posé paresseusement
-    // par l'Alliance, d'où la garde.
-    if (carte.getLayer("marqueurs-avant-poste")) {
-      carte.setPaintProperty("marqueurs-avant-poste", "text-color", pal.encre);
-      carte.setPaintProperty("marqueurs-avant-poste", "text-halo-color", pal.papier);
-    }
+    // v0.2.99 : le campement ⛺ est devenu une ICÔNE DESSINÉE posée par
+    // l'Alliance (l'emoji texte manquait à la police de glyphes des
+    // tuiles : la couche se posait sans rien montrer). Ses couleurs
+    // vivent dans l'icône, il n'y a plus rien à repeindre ici — et
+    // repeindre text-color d'un calque d'icônes lèverait une exception
+    // qui casserait la palette entière.
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));
     majGrille(!!(desc && desc.grille));

@@ -22,8 +22,12 @@
    la règle s'applique.
    v0.2.98 : le nom change pour livrer les campements ⛺ au
    démarrage, peints en tâche de fond sans ouvrir le volet :
-   alliance.js est servi à l'arpenteur, la règle s'applique. */
-var CACHE = "guilde-cartographes-v0-2-96";
+   alliance.js est servi à l'arpenteur, la règle s'applique.
+   v0.2.99 : le nom change pour livrer la tente dessinée (l'icône
+   remplace l'emoji texte que la police des tuiles ignorait) et le
+   canal du Marché qui parle : alliance.js, script.js et voliere.js
+   sont servis à l'arpenteur, la règle s'applique. */
+var CACHE = "guilde-cartographes-v0-2-97";
 var ASSETS = [
   "./",
   "./index.html",
