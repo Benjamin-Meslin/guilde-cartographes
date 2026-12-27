@@ -11,8 +11,12 @@
    Règle : toute livraison qui touche un fichier servi à l'arpenteur,
    index.html compris, changera le nom du cache ; l'installation
    recharge tout au réseau (cache: "reload") et la purge supprime le
-   cache fautif. */
-var CACHE = "guilde-cartographes-v0-2-92";
+   cache fautif.
+   v0.2.94 : le nom change encore pour livrer le campement ⛺ des
+   avants-postes et le Guide (ex-Almanach) : alliance.js, script.js,
+   commissions.js, index.html et almanach.js sont servis à l'arpenteur,
+   la règle s'applique. */
+var CACHE = "guilde-cartographes-v0-2-94";
 var ASSETS = [
   "./",
   "./index.html",

@@ -2215,6 +2215,13 @@
       carte.setPaintProperty("marqueurs-rencontre-texte", "text-color", pal.papier);
       carte.setPaintProperty("marqueurs-rencontre-texte", "text-halo-color", pal.encre);
     }
+    // v0.2.93 : le campement ⛺ des avants-postes suit la palette
+    // (tente en encre, halo papier) ; calque posé paresseusement
+    // par l'Alliance, d'où la garde.
+    if (carte.getLayer("marqueurs-avant-poste")) {
+      carte.setPaintProperty("marqueurs-avant-poste", "text-color", pal.encre);
+      carte.setPaintProperty("marqueurs-avant-poste", "text-halo-color", pal.papier);
+    }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));
     majGrille(!!(desc && desc.grille));
@@ -2469,7 +2476,8 @@
   var CALQUES_INFOBULLE = [
     "marqueurs-commission", "marqueurs-commission-texte",
     "trouvailles-points", "trouvailles-lettres",
-    "enseignes-points", "enseignes-lettres", "enseignes-symboles"
+    "enseignes-points", "enseignes-lettres", "enseignes-symboles",
+    "marqueurs-avant-poste"
   ];
 
   function echapperHtml(s) {

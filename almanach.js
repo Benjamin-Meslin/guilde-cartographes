@@ -1,6 +1,6 @@
-/* Almanach de la Guilde : le mode d'emploi de l'arpenteur.
+/* Guide de la Guilde : le mode d'emploi de l'arpenteur.
    Les consommables de la besace, les rangs et leurs honneurs, les marchands
-   et les savoirs du terrain, servis dans le volet « 📚 Almanach ».
+   et les savoirs du terrain, servis dans le volet « 📚 Guide ».
    Module autonome comme le Registre : aucune dépendance aux autres scripts ;
    le rang courant se lit dans Core seulement s'il est là (badge « ton rang »).
    v0.2.43 : demandé par Benjamin : « un onglet infos (trouver un nom plus
@@ -14,7 +14,10 @@
    reste la petite loterie entre 5 et 20 florins.
    v0.2.59 : la graineterie de Timothée Sauvage rejoint les marchands :
    outils de botanique du second livre (carnet relié cuir, couleurs
-   fines, sécateur d'argent ; jamais la loupe de campagne). */
+   fines, sécateur d'argent ; jamais la loupe de campagne).
+   v0.2.94 : l'Almanach devient le Guide (demande de Benjamin du 2026-12-27) :
+   l'écran seul change de nom, le fichier garde le sien (almanach.js, ids
+   compris), rien ne bouge pour les sauvegardes. */
 (function () {
   "use strict";
 
@@ -22,7 +25,7 @@
 
   // ---------- Données ----------
 
-  var INTRO = "L'Almanach de la Guilde : le petit savoir de l'arpenteur. Ce que le terrain t'apprend à tes dépens, l'Almanach le raconte à l'avance : déplie chaque section, et va porter plus loin.";
+  var INTRO = "Le Guide de la Guilde : le petit savoir de l'arpenteur. Ce que le terrain t'apprend à tes dépens, le Guide le raconte à l'avance : déplie chaque section, et va porter plus loin.";
 
   // Les effets reprennent mot pour mot la besace du colporteur (commissions.js,
   // CONSOMMABLES) : le harnais v0.2.43 vérifie l'égalité à chaque exécution.
@@ -113,14 +116,14 @@
   }
 
   // Le rang du joueur, lu défensivement : sans Core (ou Core de test), tout
-  // l'Almanach reste affichable, simplement sans badge.
+  // le Guide reste affichable, simplement sans badge.
   function rangCourant() {
     try {
       if (window.Core && typeof window.Core.rangIndex === "function") {
         var r = window.Core.rangIndex();
         if (typeof r === "number" && r >= 0 && r < RANGS.length) return r;
       }
-    } catch (e) { /* sans Core, l'Almanach reste statique */ }
+    } catch (e) { /* sans Core, le Guide reste statique */ }
     return null;
   }
 

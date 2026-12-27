@@ -155,7 +155,17 @@
    nominations deviennent PENDANTES : le nommé prend son siège SUR
    PLACE et l'officialisation rejoint le tableau (les
    rétrogradations, elles, s'appliquent directement mais
-   l'annonce est publique : pas de véto possible). */
+   l'annonce est publique : pas de véto possible).
+   v0.2.93 : LE CAMPEMENT ⛺ (demande de Benjamin du 2026-12-27 :
+   « il faut un symbole pour l'avant-poste », arbitré le même jour :
+   tente visible PARTOUT, papier vierge compris, pour MON alliance
+   seulement, jamais l'exemple). majAvantPostesCarte() pose la
+   source dédiée et son calque paresseusement au premier chargement
+   réel (patron majMarqueurs de la Rencontre) ; script.js ajoute le
+   calque aux infobulles et le repeint dans majPalette ;
+   commissions.js décrit le campement (nom, distance calculée au
+   clic, le rappel des 250 m) et la légende ne le liste qu'à la
+   condition d'une vraie alliance. */
 (function () {
   "use strict";
 
@@ -932,12 +942,14 @@
         etatEnLigne.alliance = null;
         var corps = $("corps-alliance");
         if (corps) rendreFondation(corps);
+        majAvantPostesCarte(); // v0.2.93 : plus d'alliance, les campements lèvent le camp
         return;
       }
       etatEnLigne.alliance = a;
       partageMort = false;   // v0.2.84 : l'alliance respire, la part cartographiée repart
       tirerAtlas();          // v0.2.85 : l'atlas des autres descend à son tour
       veillerAvantPoste();   // v0.2.86 : la couverture veille, un avant-poste proche à tout le monde
+      majAvantPostesCarte(); // v0.2.93 : les campements ⛺ suivent la liste
       rendreAlliance(a);
     }).catch(function () {
       remplir();
@@ -2427,6 +2439,59 @@
     }).catch(function () {
       /* le terrain se garde : le prochain passage du volet réessaiera */
     });
+  }
+
+  // v0.2.93 : le campement ⛺ de chaque avant-poste se dresse sur la
+  // carte, visible partout (patron des marqueurs de la Guilde : un
+  // point sur le papier vierge ne dévoile jamais le terrain autour).
+  // La source est DÉDIÉE et le calque posé paresseusement à la
+  // première vraie alliance (patron majMarqueurs de la Rencontre) ;
+  // script.js repeint le calque dans majPalette (garde getLayer).
+  function majAvantPostesCarte() {
+    var c = null;
+    try {
+      if (window.Core && typeof window.Core.carte === "function") c = window.Core.carte();
+    } catch (e) { c = null; } /* sans carte, le volet suffit */
+    if (!c) return;
+    var a = etatEnLigne.alliance;
+    var postes = (a && Array.isArray(a.avant_postes)) ? a.avant_postes : [];
+    var features = [];
+    for (var i = 0; i < postes.length; i++) {
+      var p = postes[i];
+      if (!p || typeof p.lat !== "number" || typeof p.lon !== "number") continue;
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+        properties: {
+          role: "avant_poste",
+          titre: p.nom || ("Avant-poste de " + (a.nom || "la Guilde")),
+          lat: p.lat,
+          lon: p.lon
+        }
+      });
+    }
+    var data = { type: "FeatureCollection", features: features };
+    if (!c.getSource("avant-postes-src")) {
+      if (!features.length) return; /* sans alliance réelle, rien à planter */
+      c.addSource("avant-postes-src", { type: "geojson", data: data });
+    } else {
+      c.getSource("avant-postes-src").setData(data);
+    }
+    if (!c.getLayer("marqueurs-avant-poste")) {
+      c.addLayer({
+        id: "marqueurs-avant-poste", type: "symbol", source: "avant-postes-src",
+        layout: {
+          "text-field": "⛺",
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 15
+        },
+        paint: {
+          "text-color": "#2E2618",
+          "text-halo-color": "#F3EAD8",
+          "text-halo-width": 1.5
+        }
+      });
+    }
   }
 
   // Le tableau descend en pages de 30 depuis le curseur ; reprendre

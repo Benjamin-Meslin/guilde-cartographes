@@ -5416,6 +5416,23 @@ window.Commissions = (function () {
     if (role === "ambulant") return { titre: p.titre || "Colporteur des chemins", texte: "marchand ambulant : un clic sur son marqueur $ ouvre sa besace (vente, consommables, mystère)" };
     // v0.2.49 : une station de la carte de la végétation.
     if (role === "plante") return { titre: p.titre || "Station botanique", texte: "plante référencée par le Cabinet du naturaliste : elle pousse là, la Guilde l'a portée sur la carte de la végétation" };
+    // v0.2.93 : le campement ⛺ d'un avant-poste de l'alliance (la
+    // distance se calcule AU CLIC depuis la position du moment, elle
+    // n'est jamais posée dans la carte).
+    if (role === "avant_poste") {
+      var texteAvantPoste = "point d'accès au tableau de l'alliance : à 250 m ou moins, il se lit et s'écrit";
+      try {
+        if (Core && typeof Core.position === "function" && typeof Core.distanceMetres === "function" &&
+            typeof p.lat === "number" && typeof p.lon === "number") {
+          var posAvantPoste = Core.position();
+          if (posAvantPoste && typeof posAvantPoste[0] === "number" && typeof posAvantPoste[1] === "number") {
+            var metresAvantPoste = Core.distanceMetres(posAvantPoste[1], posAvantPoste[0], p.lat, p.lon);
+            if (typeof metresAvantPoste === "number") texteAvantPoste += " (à " + Math.round(metresAvantPoste) + " m de toi)";
+          }
+        }
+      } catch (e) { /* la distance est un argent d'appoint */ }
+      return { titre: p.titre || "Avant-poste de l'alliance", texte: texteAvantPoste };
+    }
     // Trouvailles, butin et fiches partagent la source « trouvailles » : pas
     // de role, mais un titre que l'on confronte aux catalogues de la Guilde.
     var nom = p.titre || "";
@@ -5459,6 +5476,11 @@ window.Commissions = (function () {
     marqueurs.appendChild(ligneLegendeTrouvaille("O", "#3A5A8C", "Optique de Barnabé Rouquin", "instruments de triangulation, jumelles et boussoles : entre quand tu es à portée"));
     marqueurs.appendChild(ligneLegendeTrouvaille("É", "#5A6A8A", "Pupitre d'Agaléon le jeune", "l'érudit des cartes tient un salon : faits de cartographie et énigmes de savoir, un clic ouvre son carton"));
     marqueurs.appendChild(ligneLegendeTrouvaille("$", "#7A5A9A", "Colporteur des chemins", "marchand ambulant sur les voies : un clic sur son marqueur $ ouvre sa besace, qui rachète ton sac et vend consommables et mystère"));
+    // v0.2.93 : le campement des avants-postes, seulement quand une
+    // vraie alliance est là (ALLIANCE.alliance(), jamais l'exemple).
+    if (window.ALLIANCE && typeof window.ALLIANCE.alliance === "function" && window.ALLIANCE.alliance()) {
+      marqueurs.appendChild(ligneLegendeTrouvaille("⛺", "#2E2618", "Avant-poste de l'alliance", "campement du tableau : à 250 m ou moins, il se lit et s'écrit ; l'infobulle dit la distance"));
+    }
     marqueurs.appendChild(ligneLegendePastille("●", "joueur", "Toi, arpenteur", "ta position GPS ; marcher pose l'encre ; le halo de vision suit ton regard en vue subjective"));
     marqueurs.appendChild(ligneLegendeTrouvaille("✕", "#2E2618", "Marqueurs personnels", "posés d'un appui long sur la carte (pochette vendue par Barnabé Rouquin) : un clic sur le repère l'efface ou trace l'itinéraire"));
     marqueurs.appendChild(ligneLegendeCouleur(couleurs.trace || "#1A1408", "Itinéraire de la Guilde", "petits tirets d'encre noire vers la destination tracée, visibles même sur le papier vierge"));
