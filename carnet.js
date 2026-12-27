@@ -26,7 +26,14 @@
    restent sans pastille, champ additif), et
    fresquesCartographiees() rend la liste lue par commissions.js
    au moment de majMarqueurs. L'ornithologie (BirdNet) suivra le
-   même patron au livre 2. */
+   même patron au livre 2.
+   v0.2.91 : LE DESSIN SANS LA PHOTO. La page porte désormais le
+   dessin seul (dessin, JPEG du mini-jeu, champ ADDITIF : les pages
+   anciennes vivent sans, le bouton ne se montre pas pour elles) ;
+   le bouton 🎭 « Masquer la photo » bascule la vue entre la page
+   rendue (photo sous le tracé) et le dessin seul sur son papier.
+   La bascule est une VUE : jamais sauvegardée, remise à zéro au
+   remplissage du volet. */
 (function () {
   "use strict";
 
@@ -87,7 +94,7 @@
   // l'onglet porte déjà ses huit pages. v0.2.87 : le 5e argument
   // position { lat, lon } est OPTIONNEL (uniquement les fresques) :
   // la page le porte, la pastille se dresse sur la carte.
-  function ajouterDessin(onglet, image, titre, score, position) {
+  function ajouterDessin(onglet, image, titre, score, position, dessin) {
     if (!ongletValide(onglet)) return { colle: false, raison: "onglet inconnu" };
     if (onglet === "botaniste" && !cabinetDisponible()) return { colle: false, raison: "livre 2" }; // v0.2.54 : la planche attend le second livre
     if (typeof image !== "string" || !image) return { colle: false, raison: "sans image" };
@@ -103,6 +110,9 @@
       page.lat = position.lat;
       page.lon = position.lon;
     }
+    // v0.2.91 : le dessin seul suit la page (champ additif, jamais
+    // obligatoire : les pages d'avant la version vivront sans).
+    if (typeof dessin === "string" && dessin) page.dessin = dessin;
     pages.push(page);
     if (Core && typeof Core.sauver === "function") Core.sauver();
     return { colle: true, page: page };
@@ -209,6 +219,22 @@
           (page.score !== null ? " · fidélité " + page.score + " %" : "") +
           " · collé le " + new Date(page.quand).toLocaleDateString("fr-FR");
         bloc.appendChild(legende);
+        // v0.2.91 : masquer la photo pour ne voir que le dessin. La
+        // bascule est une VUE de la page (jamais sauvegardée) : les
+        // pages anciennes, sans dessin, ne connaissent pas le bouton.
+        if (page.dessin) {
+          var bMasquer = document.createElement("button");
+          bMasquer.type = "button";
+          bMasquer.className = "btn-secondaire";
+          var dessinSeul = false;
+          bMasquer.textContent = "🎭 Masquer la photo";
+          bMasquer.addEventListener("click", function () {
+            dessinSeul = !dessinSeul;
+            img.src = dessinSeul ? page.dessin : page.image;
+            bMasquer.textContent = dessinSeul ? "📸 Remettre la photo" : "🎭 Masquer la photo";
+          });
+          bloc.appendChild(bMasquer);
+        }
         var bDechirer = document.createElement("button");
         bDechirer.type = "button";
         bDechirer.className = "btn-secondaire";

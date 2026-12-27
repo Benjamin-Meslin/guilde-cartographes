@@ -19,6 +19,10 @@
  * base quand le grainetier les a vendues (reglerEncresFines, appelé au
  * boot et à l'achat par commissions.js ; la fidélité se mesure
  * toujours en luminance, l'encre fine compte).
+ * v0.2.91 : le dessin sans la photo. Le rendu réussi emporte un
+ * QUATRIÈME argument, le dessin seul sur le papier (capturerDessin) :
+ * le Carnet de croquis peut masquer la photo pour ne voir que le
+ * dessin (fin(reussi, score, capture, dessin)).
  */
 "use strict";
 
@@ -611,6 +615,26 @@ window.MiniJeux = (function () {
     }
   }
 
+  // v0.2.91 : le dessin seul, sur le papier de la Guilde, sans la photo.
+  // Le carnet de croquis peut masquer la photo pour ne voir que le
+  // dessin : encore faut-il que le dessin voyage. Même JPEG raisonnable
+  // (le tracé sur papier plat se comprime mieux que la photo).
+  function capturerDessin(trace) {
+    try {
+      var c = document.createElement("canvas");
+      c.width = trace.width;
+      c.height = trace.height;
+      var x = c.getContext("2d");
+      x.fillStyle = "#F3EAD8";
+      x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(trace, 0, 0);
+      if (typeof c.toDataURL !== "function") return null;
+      return c.toDataURL("image/jpeg", 0.65);
+    } catch (e) {
+      return null;
+    }
+  }
+
   function moteurCroquis(conteneur, seuil, fin, textes) {
     conteneur.textContent = "";
     sousTitre(conteneur, textes.consigne);
@@ -778,7 +802,8 @@ window.MiniJeux = (function () {
       var score = scoreCroquis(photo, trace);
       // v0.2.50 : la page réussie se capture pour le Carnet de la Guilde
       // (le verdict emporte un troisième argument : fin(reussi, score, capture)).
-      if (score >= seuil) fin(true, score, capturerCroquis(photo, trace));
+      // v0.2.91 : et un quatrième, le dessin seul (le carnet masque la photo).
+      if (score >= seuil) fin(true, score, capturerCroquis(photo, trace), capturerDessin(trace));
       else retour.textContent = textes.tropBas + score + textes.retente;
     }));
     conteneur.appendChild(actions);

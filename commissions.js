@@ -2930,7 +2930,7 @@ window.Commissions = (function () {
   // (carnet.js). Les croquis vont à l'onglet Paysagiste, les fresques à
   // Street-artiste ; l'onglet Botaniste attend la commission d'Hortense
   // (livre 2). Carnet plein : la Guilde le dit, l'arpenteur déchire.
-  function collerAuCarnet(c, capture, score) {
+  function collerAuCarnet(c, capture, score, dessin) {
     if (!capture) return;
     if (!c || (c.type !== "croquis" && c.type !== "graffiti" && c.type !== "croquisBotanique")) return;
     if (!CARN || typeof CARN.ajouterDessin !== "function") return;
@@ -2953,7 +2953,7 @@ window.Commissions = (function () {
         position = null;
       }
     }
-    var res = CARN.ajouterDessin(onglet, capture, c.titre, score, position);
+    var res = CARN.ajouterDessin(onglet, capture, c.titre, score, position, dessin); // v0.2.91 : le dessin seul suit, le carnet masquera la photo
     if (!res.colle && res.raison === "plein" && Core && typeof Core.statut === "function") {
       var nomOnglet = (c.type === "graffiti") ? "Street-artiste" : (c.type === "croquisBotanique" ? "Botaniste" : "Paysagiste");
       Core.statut("Le carnet de croquis (" + nomOnglet + ") est plein : déchire une page pour en libérer une.");
@@ -2978,9 +2978,9 @@ window.Commissions = (function () {
     }
     afficherVolet("volet-mini-jeu");
     miniJeuOuvertPour = c.id; // v0.2.61 : ce mini-jeu occupe le volet
-    var fin = function (reussi, score, capture) {
+    var fin = function (reussi, score, capture, dessin) {
       if (reussi) {
-        collerAuCarnet(c, capture, score); // v0.2.50 : la page réussie rejoint le carnet
+        collerAuCarnet(c, capture, score, dessin); // v0.2.50 : la page réussie rejoint le carnet (v0.2.91 : le dessin seul suit)
         terminerCommission(c, score);
       } else {
         // Verdict manqué en carton (v0.2.20) : la mission n'est pas
@@ -3402,9 +3402,9 @@ window.Commissions = (function () {
     conteneur.appendChild(ecran);
     afficherVolet("volet-mini-jeu");
     miniJeuOuvertPour = "histoire"; // v0.2.61 : le mini-jeu du chapitre occupe le volet
-    var fin = function (reussi, score, capture) {
+    var fin = function (reussi, score, capture, dessin) {
       if (reussi) {
-        collerAuCarnet(ch, capture, score); // v0.2.50 : le croquis du chapitre se colle aussi
+        collerAuCarnet(ch, capture, score, dessin); // v0.2.50 : le croquis du chapitre se colle aussi (v0.2.91 : le dessin seul suit)
         terminerChapitre(ch, score);
       } else {
         var pnj = H.PNJ[ch.pnj];
