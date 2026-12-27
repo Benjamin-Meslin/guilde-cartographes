@@ -17,7 +17,16 @@
    v0.2.59 : le Carnet relié cuir de la graineterie de Timothée Sauvage
    élargit le carnet : douze pages par onglet au lieu de huit, le
    réglage se repose au boot comme à l'achat (l'achat vit dans la
-   sauvegarde boutique, le réglage vient de commissions.js). */
+   sauvegarde boutique, le réglage vient de commissions.js).
+   v0.2.87 : LES FRESQUES CARTOGRAPHIÉES. Chaque fresque urbaine
+   rendue à la Guilde se dresse sur la carte, là où l'arpenteur
+   l'a photographiée (patron des stations ✿ du Cabinet du
+   naturaliste) : la page Street-artiste porte sa position, le
+   5e argument d'ajouterDessin est OPTIONNEL (les pages anciennes
+   restent sans pastille, champ additif), et
+   fresquesCartographiees() rend la liste lue par commissions.js
+   au moment de majMarqueurs. L'ornithologie (BirdNet) suivra le
+   même patron au livre 2. */
 (function () {
   "use strict";
 
@@ -75,8 +84,10 @@
   // Une page se colle après un croquis ou une fresque RÉUSSI : l'image
   // (photo sous le tracé, JPEG du mini-jeu), le titre de la mission, le
   // score de fidélité. Retourne { colle, raison } : "plein" quand
-  // l'onglet porte déjà ses huit pages.
-  function ajouterDessin(onglet, image, titre, score) {
+  // l'onglet porte déjà ses huit pages. v0.2.87 : le 5e argument
+  // position { lat, lon } est OPTIONNEL (uniquement les fresques) :
+  // la page le porte, la pastille se dresse sur la carte.
+  function ajouterDessin(onglet, image, titre, score, position) {
     if (!ongletValide(onglet)) return { colle: false, raison: "onglet inconnu" };
     if (onglet === "botaniste" && !cabinetDisponible()) return { colle: false, raison: "livre 2" }; // v0.2.54 : la planche attend le second livre
     if (typeof image !== "string" || !image) return { colle: false, raison: "sans image" };
@@ -88,9 +99,30 @@
       score: (typeof score === "number") ? score : null,
       quand: Date.now()
     };
+    if (position && typeof position.lat === "number" && typeof position.lon === "number") {
+      page.lat = position.lat;
+      page.lon = position.lon;
+    }
     pages.push(page);
     if (Core && typeof Core.sauver === "function") Core.sauver();
     return { colle: true, page: page };
+  }
+
+  // v0.2.87 : la carte des fresques. Les pages Street-artiste qui
+  // portent une position (les fresques rendues depuis la v0.2.87)
+  // se dressent en pastilles ✎ sur la carte, lues par commissions.js
+  // au moment de majMarqueurs (patron des stations ✿ du Cabinet :
+  // les pages anciennes, sans position, restent au carnet seul).
+  function fresquesCartographiees() {
+    var liste = [];
+    var pages = pagesDe("streetArtiste");
+    for (var i = 0; i < pages.length; i++) {
+      var p = pages[i];
+      if (typeof p.lat === "number" && typeof p.lon === "number") {
+        liste.push({ lat: p.lat, lon: p.lon, titre: p.titre, quand: p.quand });
+      }
+    }
+    return liste;
   }
 
   // Déchirer une page : le carnet n'est pas une poubelle, mais huit pages
@@ -253,6 +285,7 @@
     ajouterDessin: ajouterDessin,
     dechirerPage: dechirerPage,
     MAX_PAR_ONGLET: MAX_PAR_ONGLET,
+    fresquesCartographiees: fresquesCartographiees,   // v0.2.87 : la carte des fresques (pastilles ✎)
     etatPourSauvegarde: etatPourSauvegarde,
     _test: {
       ONGLETS: ONGLETS,

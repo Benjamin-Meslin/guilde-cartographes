@@ -1801,6 +1801,11 @@ $$;
 
 -- Le tirage de l'Atlas partagé : pages de 5000 depuis un curseur, les
 -- feuilles PARTAGÉES seules (partagee = true), les membres seuls.
+-- LEÇON v0.2.87 (incident Supabase 42804) : dans une fonction LANGUAGE
+-- SQL, une COLONNE homonyme éclipse le paramètre nommé ; la jointure
+-- porte membres_alliances.depuis (timestamptz), le paramètre depuis
+-- (bigint) ne se voit plus, coalesce(timestamptz, 0) échoue. Le
+-- paramètre POSITIONNEL $1 ne se laisse pas éclipser.
 create or replace function public.feuilles_de_l_alliance(depuis bigint)
 returns table (cle text, curseur bigint)
 language sql
@@ -1812,7 +1817,7 @@ as $$
     join public.membres_alliances m on m.alliance = f.alliance
     where m.arpenteur = auth.uid()
       and f.partagee
-      and f.id > coalesce(depuis, 0)
+      and f.id > coalesce($1, 0)
     order by f.id
     limit 5000;
 $$;
@@ -1937,6 +1942,8 @@ end;
 $$;
 
 -- Lire le tableau : pages de 30 depuis un curseur, membres seuls.
+-- Même leçon v0.2.87 : $1 positionnel, la jointure porte
+-- membres_alliances.depuis (timestamptz) qui éclipserait le paramètre.
 create or replace function public.lire_le_tableau(depuis bigint)
 returns table (id bigint, auteur text, nature text, texte text, quand bigint)
 language sql
@@ -1950,7 +1957,7 @@ as $$
     left join public.profils p on p.id = t.auteur
     join public.membres_alliances m on m.alliance = t.alliance
     where m.arpenteur = auth.uid()
-      and t.id > coalesce(depuis, 0)
+      and t.id > coalesce($1, 0)
     order by t.id
     limit 30;
 $$;

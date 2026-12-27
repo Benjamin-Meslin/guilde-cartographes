@@ -119,6 +119,14 @@
  * sans POI, il rend le point d'une voie piétonne à 400 m ; sans
  * rien, l'appelant replie sur la position brute. Le tableau de
  * l'alliance vit dans ces lieux, les nominations s'y officialisent.
+ * v0.2.87 : LES FRESQUES CARTOGRAPHIÉES. Chaque graffiti rendu à la
+ * Guilde (commission de fresque urbaine : photo + tracé au doigt)
+ * se dresse en pastille ✎ sur la carte, là où l'arpenteur
+ * l'a photographié (patron des stations ✿ du Cabinet, sans prime :
+ * la commission paie déjà). La position du moment du rendu voyage
+ * avec la page du carnet (5e argument optionnel d'ajouterDessin),
+ * majMarqueurs dessine les pastilles role "fresque", dédoublonnées
+ * à 25 m (la plus récente reste).
  */
 "use strict";
 
@@ -2410,6 +2418,35 @@ window.Commissions = (function () {
         });
       }
     }
+    // v0.2.87 : la carte des fresques urbaines. Chaque graffiti rendu
+    // à la Guilde se dresse là où il a été photographié : pastille
+    // ✎, naturellement plafonnée au carnet (douze pages au plus) ;
+    // une même fresque reprise garde la pastille la plus récente
+    // (à moins de 25 m, la plus vieille ne se redessine pas).
+    if (CARN && typeof CARN.fresquesCartographiees === "function") {
+      var fresquesVraies = CARN.fresquesCartographiees();
+      var gardeFresques = [];
+      for (var fv = fresquesVraies.length - 1; fv >= 0; fv--) {
+        var fr = fresquesVraies[fv];
+        var tropPresF = false;
+        for (var gw = 0; gw < gardeFresques.length; gw++) {
+          var gf = gardeFresques[gw];
+          if (Core.distanceMetres(fr.lat, fr.lon, gf.lat, gf.lon) < 25) {
+            tropPresF = true;
+            break;
+          }
+        }
+        if (!tropPresF) gardeFresques.push(fr);
+      }
+      for (var fa = gardeFresques.length - 1; fa >= 0; fa--) {
+        var laFresque = gardeFresques[fa];
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [laFresque.lon, laFresque.lat] },
+          properties: { role: "fresque", lettre: "✎", titre: "Fresque urbaine : " + (laFresque.titre || "sans titre") }
+        });
+      }
+    }
     // Les marqueurs ne dévoilent pas de terrain : des points posés sur le papier
     // vierge, c'est tout. Lire le terrain autour d'eux reste le travail des jambes.
     carte.getSource("commissions").setData({ type: "FeatureCollection", features: features });
@@ -2899,10 +2936,30 @@ window.Commissions = (function () {
     if (!CARN || typeof CARN.ajouterDessin !== "function") return;
     // v0.2.52 : la planche d'Hortense rejoint l'onglet 🌱 Botaniste
     var onglet = (c.type === "graffiti") ? "streetArtiste" : (c.type === "croquisBotanique" ? "botaniste" : "paysagiste");
-    var res = CARN.ajouterDessin(onglet, capture, c.titre, score);
+    // v0.2.87 : la fresque se CARTOGRAPHIE. Le graffiti se dresse là
+    // où l'arpenteur le photographie : sa position au moment du rendu
+    // (Core.position vient en [lon, lat]) voyage avec la page, et la
+    // pastille ✎ se dresse sur la carte comme les stations ✿ du
+    // Cabinet. Sans position (GPS muet), la page se colle sans
+    // pastille : l'art reste, le repère attend.
+    var position = null;
+    if (c.type === "graffiti" && Core && typeof Core.position === "function") {
+      try {
+        var pos = Core.position();
+        if (pos && typeof pos[0] === "number" && typeof pos[1] === "number") {
+          position = { lon: pos[0], lat: pos[1] };
+        }
+      } catch (e) {
+        position = null;
+      }
+    }
+    var res = CARN.ajouterDessin(onglet, capture, c.titre, score, position);
     if (!res.colle && res.raison === "plein" && Core && typeof Core.statut === "function") {
       var nomOnglet = (c.type === "graffiti") ? "Street-artiste" : (c.type === "croquisBotanique" ? "Botaniste" : "Paysagiste");
       Core.statut("Le carnet de croquis (" + nomOnglet + ") est plein : déchire une page pour en libérer une.");
+    }
+    if (res.colle && position) {
+      majMarqueurs();   // v0.2.87 : la pastille ✎ se dresse tout de suite
     }
   }
 
