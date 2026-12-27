@@ -187,7 +187,22 @@
    Le tout passe par trois RPC security definer (inviter_dans_alliance,
    mes_invitations_alliance, repondre_invitation_alliance) : le
    navigateur ne touche jamais la table. SANS le recollage du schéma,
-   le front vit sans invitations (message affiché dans le bloc). */
+   le front vit sans invitations (message affiché dans le bloc).
+   v0.2.98 : LES CAMPEMENTS AU DÉMARRAGE (rapport de Benjamin du
+   2026-12-27 : « je ne vois toujours pas l'avant poste sur la carte
+   (alors que l'almanach est bien devenu guide) »). Diagnostic : le
+   peintre majAvantPostesCarte() ne vivait que dans charger(), appelé
+   par le volet Alliance ou ses gestes — après un rechargement, la
+   carte oubliait les ⛺ tant que le volet n'avait pas été ouvert ; et
+   la session ne se restaurait qu'aux Comptes, jamais au démarrage.
+   Remède en deux gestes : chargerAuDemarrage() demande la session au
+   grand livre (patron des perchoirs de la Volière) puis charge
+   l'Alliance en tâche de fond — les ⛺ se peignent sans jamais ouvrir
+   le volet, la couverture veille toujours ; et le peintre attend la
+   feuille posée (MapLibre refuse addSource avant « Style is not done
+   loading », l'exception tuerait le rendu en silence) :
+   peindreQuandLaFeuilleEstPosee(), essais bornés, chaque chargement
+   repeint. */
 (function () {
   "use strict";
 
@@ -2736,12 +2751,38 @@
   // La source est DÉDIÉE et le calque posé paresseusement à la
   // première vraie alliance (patron majMarqueurs de la Rencontre) ;
   // script.js repeint le calque dans majPalette (garde getLayer).
+  // v0.2.98 : la feuille de la carte peut ne pas encore être posée
+  // quand le chargement de fond revient (MapLibre refuse addSource
+  // avant « Style is not done loading », et l'exception tuerait le
+  // rendu du volet en silence) : le peintre attend posément, à
+  // essais bornés, puis chaque chargement repeint.
+  function peindreQuandLaFeuilleEstPosee(essais) {
+    var c = null;
+    try {
+      if (window.Core && typeof window.Core.carte === "function") c = window.Core.carte();
+    } catch (e) { c = null; }
+    if (!c) return; /* la carte n'existe pas : le volet suffira */
+    var posee = true;
+    try {
+      if (typeof c.isStyleLoaded === "function") posee = !!c.isStyleLoaded();
+    } catch (e) { posee = true; } /* carte disparue : tenter une fois */
+    if (posee || essais <= 0) { majAvantPostesCarte(); return; }
+    setTimeout(function () { peindreQuandLaFeuilleEstPosee(essais - 1); }, 2000);
+  }
+
   function majAvantPostesCarte() {
     var c = null;
     try {
       if (window.Core && typeof window.Core.carte === "function") c = window.Core.carte();
     } catch (e) { c = null; } /* sans carte, le volet suffit */
     if (!c) return;
+    // v0.2.98 : au démarrage de fond, la feuille n'est pas forcément
+    // posée : attendre posément, le rendu du volet ne doit jamais
+    // mourir d'une exception de MapLibre.
+    if (typeof c.isStyleLoaded === "function" && !c.isStyleLoaded()) {
+      peindreQuandLaFeuilleEstPosee(15);   // ~30 s : la feuille pose ses calques
+      return;
+    }
     var a = etatEnLigne.alliance;
     var postes = (a && Array.isArray(a.avant_postes)) ? a.avant_postes : [];
     var features = [];
@@ -3099,6 +3140,25 @@
     }
   }
 
+  // v0.2.98 : AU DÉMARRAGE, l'Alliance charge en TÂCHE DE FOND, sans
+  // ouvrir le volet : les campements ⛺ se peignent sur la carte dès la
+  // feuille posée, et la couverture veille (le veilleur de v0.2.86
+  // suit chaque chargement). La session vit en mémoire (restaurée aux
+  // Comptes) OU au grand livre — Supabase persiste la session, la
+  // Volière la demande déjà ainsi pour ses perchoirs : on la demande
+  // SANS ouvrir le volet Comptes. Sans clé scellée, sans session, hors
+  // ligne : silence, l'exemple reste l'exemple (aucun rendu inutile).
+  function chargerAuDemarrage() {
+    if (sessionComptes()) { charger(); return; }
+    if (!cle()) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    clientSupabase().then(function (c) {
+      return c.auth.getSession();
+    }).then(function (rep) {
+      if (rep && rep.data && rep.data.session) charger();
+    }).catch(function () { /* pas de session au grand livre : l'exemple reste */ });
+  }
+
   function demarrer() {
     remplir();
     // v0.2.66 : le bouton « 🛡 Alliance » de la barre déploie désormais
@@ -3107,7 +3167,10 @@
     // roue appelle sur son rayon « Alliance ».
     // v0.2.72 : si une session vit déjà (restaurée aux Comptes), le
     // volet se remplit de la vraie alliance dès le départ.
-    if (sessionComptes()) charger();
+    // v0.2.98 : le chargement part TOUJOURS en tâche de fond, session
+    // en mémoire ou scellée au grand livre : les campements ⛺ se
+    // peignent sur la carte sans jamais ouvrir le volet.
+    chargerAuDemarrage();
   }
 
   if (document.readyState === "loading") {

@@ -19,8 +19,11 @@
    v0.2.97 : le nom change pour livrer le rayon Quêtes qui ouvre son
    Registre, le Marché qui frappe en temps réel et les invitations à
    l'alliance : alliance.js et voliere.js sont servis à l'arpenteur,
-   la règle s'applique. */
-var CACHE = "guilde-cartographes-v0-2-95";
+   la règle s'applique.
+   v0.2.98 : le nom change pour livrer les campements ⛺ au
+   démarrage, peints en tâche de fond sans ouvrir le volet :
+   alliance.js est servi à l'arpenteur, la règle s'applique. */
+var CACHE = "guilde-cartographes-v0-2-96";
 var ASSETS = [
   "./",
   "./index.html",
