@@ -859,6 +859,19 @@ begin
           where c.en_vente and c.vendue_a is null and c.alliance <> a.id
         ) t
       ), '[]'::json),
+      -- v0.2.115 : ma prime de la semaine : le montant selon MON étage
+      -- (le barème vit au serveur, jamais chez le client) et si je l'ai
+      -- déjà touchée. Le volet l'affiche, toucher_prime_hebdo marque.
+      'prime_hebdo', (
+        select json_build_object(
+          'montant', public.montant_prime_hebdo(ma_ligne.role),
+          'touchee', exists (
+            select 1 from public.primes_hebdo ph
+            where ph.membre = moi
+              and ph.semaine = date_trunc('week', now())::date
+          )
+        )
+      ),
       -- v0.2.86 : les avants-postes de l'alliance (lieux réels où le
       -- tableau se lit) et MA nomination pendante (le siège attend
       -- mon passage à un avant-poste, ou null).
@@ -3279,6 +3292,97 @@ begin
             'Carte achetée : « ' || la_carte.titre || ' » arrive de ' || nom_vendeuse ||
             ' pour ' || le_prix || ' florins, elle rejoint les trophées.');
   return 'achetee';
+end;
+$$;
+
+-- ---------- 6nonies. La prime hebdomadaire de l'alliance (v0.2.115) ----------
+-- Arbitrage de Benjamin du 2026-12-27 : « plus on est bas dans la
+-- hiérarchie, plus on remporte de florins (montant fixe) », versée sur
+-- la bourse PERSONNELLE, authentifiée au serveur. Chaque semaine ISO
+-- (lundi à lundi), tout membre d'alliance touche une prime fixe selon
+-- son étage, RELEVÉ sur demande de Benjamin (« il faut que la prime
+-- soit plus élevée puisqu'elle hebdomadaire (elle doit partir de 200
+-- florins puis regresser) », pas régulier retenu) : Compagnon 200,
+-- officiers 160, conseillers 120, Chancelier 80, Grand Maître 40.
+-- Le barème vit ICI (le client ne le décide pas),
+-- la prise se marque une fois par semaine, et la bourse LOCALE du
+-- client ne se crédite qu'au verdict « touchee » (même patron que
+-- prendre_prime : le serveur tranche, la bourse suit).
+
+create table if not exists public.primes_hebdo (
+  membre uuid not null references public.profils (id) on delete cascade,
+  semaine date not null,
+  role text not null default 'compagnon',
+  montant integer not null check (montant >= 1),
+  touchee_le timestamptz not null default now(),
+  primary key (membre, semaine)
+);
+
+alter table public.primes_hebdo enable row level security;
+
+-- Aucune politique de lecture : le registre ne se feuillette pas à la
+-- main, seules les RPC security definer (mon_alliance pour l'afficher,
+-- toucher_prime_hebdo pour la marque) le consultent, au ras du design.
+
+-- Le barème par étage : plus le siège est bas, plus la prime est large
+-- (pas régulier de 40 florins par étage, de 40 au Grand Maître à 200
+-- au Compagnon ; un rôle inconnu paie comme le Compagnon, le plus
+-- favorable au membre).
+create or replace function public.montant_prime_hebdo(le_role text)
+returns integer
+language sql
+stable
+as $$
+  select case le_role
+    when 'gm' then 40
+    when 'chancelier' then 80
+    when 'tresorier' then 120
+    when 'diplomate' then 120
+    when 'carto' then 120
+    when 'archiviste' then 120
+    when 'naturaliste' then 120
+    when 'ornitho' then 120
+    when 'cartothequaire' then 160
+    when 'negociateur' then 160
+    when 'marechal' then 160
+    when 'intendant' then 160
+    when 'eclaireur' then 160
+    when 'herboriste' then 160
+    when 'phyto' then 160
+    when 'guetteur' then 160
+    when 'compteur' then 160
+    else 200
+  end
+$$;
+
+-- Toucher sa prime de la semaine : le serveur calcule le montant
+-- (jamais le client), la semaine ISO tranche (lundi à lundi), la clé
+-- primaire (membre, semaine) refuse la double prise.
+create or replace function public.toucher_prime_hebdo()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_semaine date := date_trunc('week', now())::date;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'sans_alliance';
+  end if;
+  insert into public.primes_hebdo (membre, semaine, role, montant)
+    values (moi, la_semaine, ma_ligne.role, public.montant_prime_hebdo(ma_ligne.role))
+    on conflict (membre, semaine) do nothing;
+  if not found then
+    return 'deja_touchee';
+  end if;
+  return 'touchee';
 end;
 $$;
 

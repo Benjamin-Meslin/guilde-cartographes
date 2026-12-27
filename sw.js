@@ -90,8 +90,12 @@
    l'Archiviste et le Cartothécaire l'exposent, le Négociateur
    fixe le prix, le Diplomate vend et achète au Marché des cartes
    (alliance.js et script.js sont servis à l'arpenteur, la règle
-   s'applique). */
-var CACHE = "guilde-cartographes-v0-2-114";
+   s'applique).
+   v0.2.115 : le nom change pour livrer la Prime de la semaine :
+   l'étage paie (Compagnon 200 florins, Grand Maître 40), le serveur
+   marque la prise, la bourse suit au verdict (alliance.js est
+   servi à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-115";
 var ASSETS = [
   "./",
   "./index.html",

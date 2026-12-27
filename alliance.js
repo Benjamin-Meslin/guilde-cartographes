@@ -314,7 +314,25 @@
    proposer_carte, exposer_carte, retirer_carte, fixer_prix_carte,
    mettre_en_vente et acheter_carte tranchent au serveur (schéma à
    recoller). L'arbre et les nominations suivent : le Cartothécaire
-   pend de l'Archiviste, le Négociateur du Diplomate. */
+   pend de l'Archiviste, le Négociateur du Diplomate.
+   v0.2.115 : LA PRIME HEBDOMADAIRE (arbitrage de Benjamin du
+   2026-12-27, brique choisie parmi le tracé au doigt, la prime
+   hebdomadaire et la triangulation d'équipe : « plus on est bas
+   dans la hiérarchie, plus on remporte de florins (montant
+   fixe) », versée sur la bourse PERSONNELLE, authentifiée au
+   serveur). Chaque semaine ISO (lundi à lundi), tout membre
+   d'alliance touche une prime FIXE selon son étage, RELEVÉE sur
+   demande de Benjamin (« il faut que la prime soit plus élevée
+   puisqu'elle hebdomadaire (elle doit partir de 200 florins puis
+   regresser) », pas régulier retenu) : Compagnon 200 florins,
+   officiers 160, conseillers 120, Chancelier 80, Grand Maître 40.
+   Le barème vit au serveur (montant_prime_hebdo), la
+   prise se marque une fois par semaine (toucher_prime_hebdo,
+   table primes_hebdo : la bourse LOCALE ne se crédite qu'au
+   verdict « touchee », même patron que prendre_prime), et le
+   grand livre embarque prime_hebdo : montant selon MON rôle,
+   déjà touchée ou non (schéma à recoller). Sans alliance, pas
+   de prime : elle paie la hiérarchie. */
 (function () {
   "use strict";
 
@@ -2817,6 +2835,83 @@
     return d;
   }
 
+  // ---------- La Prime de la semaine (v0.2.115) : l'étage paie ----------
+  // Arbitrage de Benjamin du 2026-12-27 : « plus on est bas dans la
+  // hiérarchie, plus on remporte de florins (montant fixe) ». Chaque
+  // semaine ISO (lundi à lundi), tout membre touche une prime fixe
+  // selon son étage : Compagnon 200, officiers 160, conseillers 120,
+  // Chancelier 80, Grand Maître 40. Le barème et la marque vivent au
+  // serveur (montant_prime_hebdo, toucher_prime_hebdo, table
+  // primes_hebdo) : la bourse LOCALE ne se crédite qu'au verdict
+  // « touchee », même patron que prendre_prime.
+  function blocPrimeHebdo(a) {
+    var d = document.createElement("details");
+    d.id = "prime-hebdo-alliance";
+    var s = document.createElement("summary");
+    s.textContent = "La Prime de la semaine";
+    d.appendChild(s);
+    d.appendChild(paragraphe(
+      "Chaque lundi, la Guilde paie une prime fixe à chaque cartographe " +
+      "d'alliance : plus le siège est bas, plus la prime est large " +
+      "(Compagnon 200 florins, officiers 160, conseillers 120, Chancelier 80, " +
+      "Grand Maître 40). Elle se touche ici, une fois par semaine."
+    ));
+    var ph = (a && a.prime_hebdo && typeof a.prime_hebdo === "object") ? a.prime_hebdo : null;
+    if (!ph || typeof ph.montant !== "number") {
+      d.appendChild(paragraphe(
+        "Le registre de la semaine ne répond pas encore (le schéma Supabase " +
+        "attend son recollage)."
+      ));
+      return d;
+    }
+    if (ph.touchee === true) {
+      d.appendChild(paragraphe(
+        "Prime de la semaine déjà touchée (" + ph.montant + " florins). " +
+        "La prochaine arrive lundi."
+      ));
+      return d;
+    }
+    var bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "comptes-action";
+    bouton.textContent = "Toucher ma prime (" + ph.montant + " florins)";
+    var message = document.createElement("p");
+    bouton.addEventListener("click", function () {
+      message.textContent = "Le registre ouvre la semaine...";
+      clientSupabase().then(function (client) {
+        return client.rpc("toucher_prime_hebdo", {});
+      }).then(function (rep) {
+        if (rep && rep.error) throw new Error("rpc");
+        var verdict = rep && rep.data;
+        if (verdict === "touchee") {
+          var credited = false;
+          try {
+            if (window.Core && typeof window.Core.ajouterFlorins === "function") {
+              window.Core.ajouterFlorins(ph.montant);
+              credited = true;
+            }
+          } catch (e) { /* sans Core, la prime est notée sans la bourse */ }
+          message.textContent = ph.montant + " florins de prime" +
+            (credited ? " rejoignent ta bourse." : " sont notés à ton nom (la bourse n'est pas visible ici).");
+        } else if (verdict === "deja_touchee") {
+          message.textContent = "Prime déjà touchée : le registre l'avait inscrit.";
+        } else if (verdict === "sans_alliance") {
+          message.textContent = "Tu n'es plus inscrit dans cette alliance.";
+        } else if (verdict === "hors_session") {
+          message.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+        } else {
+          message.textContent = "Le registre répond : " + verdict;
+        }
+        charger();
+      }).catch(function () {
+        message.textContent = "Le registre reste fermé (réseau ou clé) : la prime attend.";
+      });
+    });
+    d.appendChild(bouton);
+    d.appendChild(message);
+    return d;
+  }
+
   // ---------- v0.2.84 : la part cartographiée de l'alliance (demande de Benjamin du 2026-12-27) ----------
 
   var FEUILLE_PART_FL = 0.5;   // le demi-florin par feuille, gravé aussi au serveur
@@ -3598,6 +3693,7 @@
 
     corps.appendChild(blocComptoir(a));   // v0.2.74 : dons volontaires et journal des écritures
     corps.appendChild(blocBoutique(a));   // v0.2.83 : la Boutique (ornements à la Caisse, primes aux membres)
+    corps.appendChild(blocPrimeHebdo(a));   // v0.2.115 : la Prime de la semaine (l'étage paie, le serveur marque)
     corps.appendChild(blocExpeditions(a));   // v0.2.85 : les Expéditions (objectifs, Atlas partagé)
     corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)
     corps.appendChild(blocNominations(a));  // v0.2.79 : les nominations (point (h) du design)
