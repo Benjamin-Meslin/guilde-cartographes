@@ -30,8 +30,11 @@
    v0.2.100 : le nom change pour livrer le grand livre qui ouvre ses
    erreurs : la vraie raison remplace le « réseau ou clé » muet
    (alliance.js et voliere.js sont servis à l'arpenteur, la règle
-   s'applique). */
-var CACHE = "guilde-cartographes-v0-2-98";
+   s'applique).
+   v0.2.101 : le nom change pour livrer le Marché qui parle sur
+   place : sa zone de message descend juste au-dessus du scellé
+   (voliere.js est servi à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-99";
 var ASSETS = [
   "./",
   "./index.html",

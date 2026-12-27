@@ -93,7 +93,17 @@
    absente côté serveur) et 42501 (permissions) nomment leur
    remède — recolle le schéma Supabase — au lieu d'un « obstacle »
    muet : si le scellé du Marché ne s'écrit pas, la volière dit
-   pourquoi. */
+   pourquoi.
+   v0.2.101 : LE MARCHÉ PARLE SUR PLACE (rapport de Benjamin du
+   2026-12-27 : « quand je clique sur sceller la proposition cela
+   ne fonctionne toujours pas. Le bouton s'affiche juste en rouge »
+   — le rouge est le :hover du bouton, pas un verdict ; le VRAI
+   verdict montait à la zone de la volière, bien au-dessus du
+   formulaire : sur téléphone, l'arpenteur ne voyait jamais la
+   raison du refus). Remède : le Marché porte sa PROPRE zone de
+   message, juste au-dessus du scellé — validations, erreurs du
+   serveur (décodées par erreurTexte depuis la v0.2.100) et
+   résolutions se lisent là où la main se pose. */
 (function () {
   "use strict";
 
@@ -451,7 +461,7 @@
     if (!etat.charge) { rendreEnAttente(d); return; }
     if (!etat.session) { rendreSansSession(d); return; }
     rendreFormulaireAmis(d, dire);
-    rendreMarche(d, dire);
+    rendreMarche(d);
     rendrePigeons(d, dire);
     ecouterMarche(); // v0.2.96 : l'écoute du Marché démarre avec la volière vivante
   }
@@ -940,8 +950,14 @@
     }
   }
 
-  function rendreMarche(corps, dire) {
-    appliquerResolutions(dire);
+  function rendreMarche(corps) {
+    // v0.2.101 : le Marché parle SUR PLACE. Ses verdicts montaient à
+    // la zone de la volière, bien AU-DESSUS du formulaire : sur
+    // téléphone, l'arpenteur ne voyait que le bouton rougir (le
+    // :hover), jamais la raison du refus. Zone propre maintenant,
+    // juste au-dessus du scellé.
+    var direMarche = faireDire("marche-");
+    appliquerResolutions(direMarche);
     var c = carte();
     c.appendChild(titre("Le Marché des arpenteurs"));
     var amis = (etat.amis || []).filter(function (l) { return l.statut === "accepte"; });
@@ -967,10 +983,15 @@
       c.appendChild(champTexte("marche-demande-objet", "Je demande un objet (nom exact, facultatif)"));
       c.appendChild(champTexte("marche-demande-florins", "Je demande des florins (facultatif)"));
       c.appendChild(paragraphe("Tout est SOUS SCELLÉ : ce que tu cèdes quitte ton sac et ta bourse à la proposition, il te revient si l'ami refuse, si tu annules, ou si la proposition expire (15 minutes en direct, 7 jours par pigeon)."));
-      c.appendChild(bouton("Sceller la proposition", function () { proposerMarche(dire); }));
+      var zoneMarche = document.createElement("p");
+      zoneMarche.id = "marche-message";
+      zoneMarche.className = "comptes-message";
+      zoneMarche.setAttribute("role", "status");
+      c.appendChild(zoneMarche);
+      c.appendChild(bouton("Sceller la proposition", function () { proposerMarche(direMarche); }));
     }
     corps.appendChild(c);
-    rendreEchanges(corps, dire);
+    rendreEchanges(corps, direMarche);
   }
 
   function proposerMarche(dire) {
