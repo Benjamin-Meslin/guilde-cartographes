@@ -33,8 +33,12 @@
    s'applique).
    v0.2.101 : le nom change pour livrer le Marché qui parle sur
    place : sa zone de message descend juste au-dessus du scellé
-   (voliere.js est servi à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-99";
+   (voliere.js est servi à l'arpenteur, la règle s'applique).
+   v0.2.103 : le nom change pour livrer le Cabinet qui nomme son
+   verdict : l'échec Pl@ntNet dit sa vraie cause et l'aperçu photo
+   suit la densité de l'écran (naturaliste.js est servi à
+   l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-100";
 var ASSETS = [
   "./",
   "./index.html",

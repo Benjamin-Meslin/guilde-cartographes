@@ -27,7 +27,14 @@
    🌿 offre aussi la photographie libre, sans commission.
    v0.2.56 : le tournant du récit. Le Cabinet lit la bascule du second
    livre dans la sauvegarde (Core.data.livre, posée par la quête qui
-   clôt le premier) : la voie naturaliste s'ouvre avec lui. */
+   clôt le premier) : la voie naturaliste s'ouvre avec lui.
+   v0.2.103 : le Cabinet nomme son verdict. L'aperçu photo compte
+   autant de pixels que l'écran n'en affiche (devicePixelRatio, un
+   canvas 480x360 étiré rendait la photo floue), l'échec Pl@ntNet
+   dit sa vraie cause (401 lettre refusée, 400 requête ou image
+   refusée, 413 photo trop lourde, 429 quota du jour, 5xx Pl@ntNet
+   souffle, réseau), la lettre de créance est trimmée à l'envoi
+   comme à la saisie. */
 (function () {
   "use strict";
 
@@ -184,18 +191,69 @@
   }
 
   function nommerParPlantnet(blob, organe) {
+    // v0.2.103 : la lettre se trimme AUSSI à l'envoi, une sauvegarde
+    // ancienne peut garder une clé collée avec un espace ou un saut
+    // de ligne (le trim à la saisie de v0.2.46 ne rattrapait pas
+    // les clés déjà posées dans le navigateur).
+    var cle = String(etat.clePlantnet || "").trim();
     var form = new FormData();
     form.append("images", blob, "plante.jpg");
     form.append("organs", organe || "auto");
     var url = PLANETNET_URL +
-      "?api-key=" + encodeURIComponent(etat.clePlantnet) +
+      "?api-key=" + encodeURIComponent(cle) +
       "&lang=fr&include-related-images=false";
     return fetch(url, { method: "POST", body: form })
       .then(function (rep) {
-        if (!rep.ok) throw new Error("plantnet-" + rep.status);
-        return rep.json();
+        if (rep.ok) return rep.json();
+        // v0.2.103 : le corps d'erreur de Pl@ntNet remonte avec le
+        // statut (patron du grand livre v0.2.100 : le verdict ne
+        // se jette plus).
+        return rep.text().then(function (corps) {
+          throw new Error("plantnet-" + rep.status +
+            (corps ? " " + String(corps).slice(0, 200) : ""));
+        }, function () {
+          throw new Error("plantnet-" + rep.status);
+        });
       })
       .then(function (data) { return lireReponsePlantnet(data); });
+  }
+
+  // v0.2.103 : le Cabinet nomme son verdict (patron expliquerGrandLivre
+  // de l'alliance, v0.2.100) : chaque cause porte son remède, le message
+  // ne dit plus « réseau ou clé » pour tout et n'importe quoi.
+  function expliquerPlantnet(e) {
+    var m = String((e && e.message) || e || "");
+    var st = "";
+    var corps = "";
+    if (m.indexOf("plantnet-") === 0) {
+      var suite = m.slice(9);
+      st = suite.split(" ")[0];
+      if (suite.indexOf(" ") !== -1) { corps = suite.slice(suite.indexOf(" ") + 1); }
+    }
+    if (st === "401") {
+      return "Pl@ntNet refuse la lettre de créance (401) : ressaisis ta clé dans le volet 🌿, proprement, sans espace ni saut de ligne." +
+        (corps ? " Réponse de Pl@ntNet : " + corps : "");
+    }
+    if (st === "400") {
+      return "Pl@ntNet refuse la requête (400) : la photo ou l'organe ne passe pas, reprends la planche et retente." +
+        (corps ? " Réponse de Pl@ntNet : " + corps : "");
+    }
+    if (st === "413") {
+      return "Pl@ntNet juge la photo trop lourde (413) : reprends-en une plus simple et retente.";
+    }
+    if (st === "429") {
+      return "Le quota du jour est épuisé (429) : la lettre gratuite nomme 500 plantes par jour, reviens demain, ou presse la planche sur parole.";
+    }
+    if (st.charAt(0) === "4") {
+      return "Pl@ntNet refuse l'appel (" + st + ")" + (corps ? " : " + corps : "") + ". Reprends la planche et retente.";
+    }
+    if (st.charAt(0) === "5") {
+      return "Pl@ntNet souffle (erreur " + st + " de son côté) : retente dans un instant, ou presse la planche sur parole.";
+    }
+    if (m === "reduction" || m === "photo") {
+      return "La photo n'a pas pu être préparée pour l'envoi : reprends-en une autre, puis retente.";
+    }
+    return "Le Cabinet n'a pas su joindre Pl@ntNet (réseau) : vérifie ta connexion et retente. Sur parole, la planche se presse toujours.";
   }
 
   // La photo part réduite : l'identification n'exige pas les mégapixels.
@@ -267,8 +325,15 @@
     ecran.appendChild(barreOrganes);
 
     var apercu = document.createElement("canvas");
-    apercu.width = 480;
-    apercu.height = 360;
+    // v0.2.103 : l'aperçu suit la densité de l'écran (rapport de
+    // Benjamin : « le rendu de la photo est particulièrement flou »).
+    // Un canvas de 480x360 étiré sur la largeur d'un téléphone à
+    // densité 3 rendait chaque pixel sur trois : la toile compte
+    // maintenant autant de pixels que l'écran n'en affiche, le CSS
+    // (.croquis-photo, width 100 %) garde la même place à l'écran.
+    var densite = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+    apercu.width = Math.round(480 * densite);
+    apercu.height = Math.round(360 * densite);
     apercu.className = "croquis-photo";
     apercu.style.display = "none";
     ecran.appendChild(apercu);
@@ -381,9 +446,12 @@
           message.textContent = "Planche pressée : « " + nomAffiche + " » (" + espece.sci + ")." + textePrime;
           if (fin) fin(true, undefined);
         })
-        .catch(function () {
+        .catch(function (e) {
           enCours = false;
-          message.textContent = "Le Cabinet n'a pas su joindre Pl@ntNet (réseau, lettre de créance ou quota du jour) : presse la planche sur parole en attendant.";
+          // v0.2.103 : le Cabinet nomme son verdict au lieu du
+          // fourre-tout « (réseau, lettre de créance ou quota du
+          // jour) » qui ne disait rien de la vraie cause.
+          message.textContent = expliquerPlantnet(e);
           ouvrirSurParole();
         });
     });
@@ -598,6 +666,7 @@
       referencer: referencer,
       lireReponsePlantnet: lireReponsePlantnet,
       nommerParPlantnet: nommerParPlantnet,
+      expliquerPlantnet: expliquerPlantnet,
       herbiere: herbiere,
       etat: function () { return etat; },
       reinitialiser: function () {
