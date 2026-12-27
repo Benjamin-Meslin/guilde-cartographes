@@ -85,7 +85,15 @@
    la volière faisait semblant de vivre. Désormais le statut de
    l'abonnement crie dans la volière (UNE plainte par page) et nomme
    le remède : réglage Realtime « Allow public access » sur Disabled
-   + policies de la section 6sexies du schéma. */
+   + policies de la section 6sexies du schéma.
+   v0.2.100 : LE SCELLÉ PARLE AUSSI (suite du rapport : l'invitation
+   de l'alliance disait « réseau ou clé » en avalant sa raison).
+   erreurTexte, le traducteur d'obstacles de la volière, décode à
+   son tour les codes du grand livre : PGRST202/204 (fonction
+   absente côté serveur) et 42501 (permissions) nomment leur
+   remède — recolle le schéma Supabase — au lieu d'un « obstacle »
+   muet : si le scellé du Marché ne s'écrit pas, la volière dit
+   pourquoi. */
 (function () {
   "use strict";
 
@@ -291,6 +299,16 @@
     if (e.message === "cle") return "La clé publique du projet manque : scelle-la d'abord.";
     if (e.message === "hors_ligne") return "Hors ligne : la volière attend le retour du réseau.";
     if (e.message === "bibliotheque") return "La bibliothèque Supabase n'a pu être chargée : le réseau se dérobe.";
+    // v0.2.100 : les codes du grand livre nomment leur remède (un
+    // scellé qui ne s'écrit pas doit dire pourquoi, pas « obstacle »).
+    var m = typeof e.message === "string" ? e.message : "";
+    if (m.indexOf("PGRST202") !== -1 || m.indexOf("PGRST204") !== -1 ||
+        m.indexOf("Could not find") !== -1) {
+      return "Le grand livre ne connaît pas cette page (fonction absente côté serveur) : recolle le schéma Supabase dans le SQL Editor (rejouable), puis reviens.";
+    }
+    if (m.indexOf("42501") !== -1 || m.indexOf("must be owner") !== -1) {
+      return "Le grand livre refuse la page (permissions) : recolle le schéma Supabase dans le SQL Editor (rejouable), puis reviens.";
+    }
     return "La Guilde rencontre un obstacle : " + String(e && e.message ? e.message : e);
   }
 

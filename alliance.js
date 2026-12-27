@@ -215,7 +215,22 @@
    posait mais rien ne paraissait. Remède : la tente devient une VRAIE
    ICÔNE DESSINÉE (patron des marqueurs de la Guilde : canvas 48 px,
    assiette papier cerclée d'encre, tente à sa porte), posée par
-   addImage avant le calque, jamais plus dépendante des glyphes. */
+   addImage avant le calque, jamais plus dépendante des glyphes.
+   v0.2.100 : LE GRAND LIVRE OUVRE SES ERREURS (rapport de Benjamin
+   du 2026-12-27 : « quand j'invite quelqu'un dans l'alliance cela
+   me dit le grand livre reste fermé (réseau ou clé) alors que je
+   vois mon ami en direct sur la carte »). Diagnostic : le message
+   MENTAIT — l'ami visible en direct, le volet rempli et la liste
+   des invitations lue prouvent que la clé, le réseau et la session
+   respirent ; l'appel qui échoue avalait sa raison : le catch
+   fourre-tout « réseau ou clé » masquait l'erreur réelle du grand
+   livre (fonction absente côté serveur, permissions, verdict
+   inattendu). Remède : le patron de la volière (erreurTexte)
+   arrive à l'Alliance — expliquerGrandLivre fait lire la vraie
+   erreur, PGRST202/204 (fonction absente) et 42501 (permissions)
+   nomment leur remède : recolle le schéma Supabase ; la fondation,
+   l'invitation, la réponse et la nomination parlent toutes les
+   quatre. */
 (function () {
   "use strict";
 
@@ -825,6 +840,27 @@
     return null;
   }
 
+  // v0.2.100 : le grand livre PARLE. Le message fourre-tout « réseau
+  // ou clé » mentait dès qu'une vraie erreur du serveur arrivait
+  // (l'ami visible sur la carte et le volet rempli prouvaient le
+  // contraire). Patron de la volière (erreurTexte), enrichi : les
+  // codes du grand livre nomment leur remède.
+  function expliquerGrandLivre(e) {
+    var m = (e && typeof e.message === "string") ? e.message : "";
+    if (m === "cle") return "la clé publique du projet manque (scelle-la aux Comptes)";
+    if (m === "hors_ligne") return "l'appareil se croit hors ligne";
+    if (m === "bibliotheque") return "la bibliothèque Supabase n'a pu être chargée";
+    if (m.indexOf("PGRST202") !== -1 || m.indexOf("PGRST204") !== -1 ||
+        m.indexOf("Could not find") !== -1) {
+      return "le grand livre ne connaît pas cette page (fonction absente côté serveur) : recolle le schéma Supabase dans le SQL Editor (rejouable), puis reviens [" + m + "]";
+    }
+    if (m.indexOf("42501") !== -1 || m.indexOf("must be owner") !== -1) {
+      return "le grand livre refuse la page (permissions) : recolle le schéma Supabase dans le SQL Editor (rejouable), puis reviens [" + m + "]";
+    }
+    if (m === "rpc") return "le grand livre a répondu sans raison";
+    return m ? ("le grand livre dit : « " + m + " »") : "l'obstacle ne dit pas son nom (réseau ?)";
+  }
+
   function bourseLocale() {
     try {
       if (window.Core && window.Core.data && typeof window.Core.data.florins === "number") {
@@ -959,7 +995,7 @@
     clientSupabase().then(function (client) {
       return client.rpc("creer_alliance", { nom: leNom, citation: laCitation });
     }).then(function (rep) {
-      if (rep && rep.error) throw new Error("rpc");
+      if (rep && rep.error) throw new Error((rep.error.code ? rep.error.code + " : " : "") + (rep.error.message || "rpc"));
       var verdict = rep && rep.data;
       if (verdict === "fondee") {
         if (debiterLocal(PRIX_FONDATION)) {
@@ -983,8 +1019,8 @@
       } else {
         dire("Le grand livre répond : " + verdict);
       }
-    }).catch(function () {
-      dire("Le grand livre reste fermé (réseau ou clé) : la fondation attend.");
+    }).catch(function (e) {
+      dire("Le grand livre reste fermé : " + expliquerGrandLivre(e) + ". La fondation attend.");
     });
   }
 
@@ -1095,7 +1131,7 @@
         longitude: pos ? pos.lon : null
       });
     }).then(function (rep) {
-      if (rep && rep.error) throw new Error("rpc");
+      if (rep && rep.error) throw new Error((rep.error.code ? rep.error.code + " : " : "") + (rep.error.message || "rpc"));
       var verdict = rep && rep.data;
       if (verdict === "invitation_posee") {
         etatEnLigne.messageInvitation = "L'invitation est posée : la main est tendue à 250 m, pendant 15 minutes.";
@@ -1124,8 +1160,8 @@
       } else {
         dire("Le grand livre répond : " + verdict);
       }
-    }).catch(function () {
-      dire("Le grand livre reste fermé (réseau ou clé) : l'invitation attend.");
+    }).catch(function (e) {
+      dire("Le grand livre reste fermé : " + expliquerGrandLivre(e) + ". L'invitation attend.");
     });
   }
 
@@ -1185,7 +1221,7 @@
         longitude: pos ? pos.lon : null
       });
     }).then(function (rep) {
-      if (rep && rep.error) throw new Error("rpc");
+      if (rep && rep.error) throw new Error((rep.error.code ? rep.error.code + " : " : "") + (rep.error.message || "rpc"));
       var verdict = rep && rep.data;
       if (verdict === "invitation_acceptee") {
         etatEnLigne.messageInvitation = "L'alliance t'ouvre ses rangs : tu entres compagnon, l'arbre se dessine.";
@@ -1213,8 +1249,8 @@
       } else {
         dire("Le grand livre répond : " + verdict);
       }
-    }).catch(function () {
-      dire("Le grand livre reste fermé (réseau ou clé) : la réponse attend.");
+    }).catch(function (e) {
+      dire("Le grand livre reste fermé : " + expliquerGrandLivre(e) + ". La réponse attend.");
     });
   }
 
@@ -1794,7 +1830,7 @@
           clientSupabase().then(function (c) {
             return c.rpc("nommer_membre", { membre: m.id, nouveau: choix.value });
           }).then(function (rep) {
-            if (rep && rep.error) throw new Error("rpc");
+            if (rep && rep.error) throw new Error((rep.error.code ? rep.error.code + " : " : "") + (rep.error.message || "rpc"));
             var verdict = rep && rep.data;
             if (verdict === "nomme") {
               message.textContent = m.pseudo + " est nommé au siège de " + ROLES[choix.value].titre + " : c'est à l'avant-poste qu'il l'acceptera.";
@@ -1822,8 +1858,8 @@
               message.textContent = "La Cour répond : " + verdict;
             }
             return null;
-          }).catch(function () {
-            message.textContent = "Le grand livre reste fermé (réseau ou clé) : la nomination attend.";
+          }).catch(function (e) {
+            message.textContent = "Le grand livre reste fermé : " + expliquerGrandLivre(e) + ". La nomination attend.";
           });
         });
         carte.appendChild(choix);

@@ -26,8 +26,12 @@
    v0.2.99 : le nom change pour livrer la tente dessinée (l'icône
    remplace l'emoji texte que la police des tuiles ignorait) et le
    canal du Marché qui parle : alliance.js, script.js et voliere.js
-   sont servis à l'arpenteur, la règle s'applique. */
-var CACHE = "guilde-cartographes-v0-2-97";
+   sont servis à l'arpenteur, la règle s'applique.
+   v0.2.100 : le nom change pour livrer le grand livre qui ouvre ses
+   erreurs : la vraie raison remplace le « réseau ou clé » muet
+   (alliance.js et voliere.js sont servis à l'arpenteur, la règle
+   s'applique). */
+var CACHE = "guilde-cartographes-v0-2-98";
 var ASSETS = [
   "./",
   "./index.html",
