@@ -103,7 +103,23 @@
    raison du refus). Remède : le Marché porte sa PROPRE zone de
    message, juste au-dessus du scellé — validations, erreurs du
    serveur (décodées par erreurTexte depuis la v0.2.100) et
-   résolutions se lisent là où la main se pose. */
+   résolutions se lisent là où la main se pose.
+   v0.2.104 : LE MARCHÉ FEUILLETTE LES SACS (demande de Benjamin du
+   2026-12-27 : « il faudrait que l'on puisse voir et choisir dans
+   l'inventaire de l'autre utilisateur quand on fait du commerce
+   pour sélectionner un objet (comme on peut sélectionner un objet
+   dans son propre inventaire) », arbitrée le même jour : le sac de
+   l'ami arrive PAR LE TEMPS RÉEL, éphémère, RIEN ne se pose en base
+   (patron Rencontre) ; AUTOMATIQUE entre amis liés dès que la
+   volière s'ouvre ; et si l'ami n'a pas diffusé (hors ligne), le
+   champ texte reste le repli, taper le nom exact comme avant).
+   Chacun diffuse le RÉSUMÉ de son sac sur son canal privé : nom,
+   emoji, valeur, nombre d'exemplaires, drapeau fragment — JAMAIS
+   les clés d'un fragment (la connaissance ne se diffuse pas en
+   clair), JAMAIS la bourse. Le Marché propose alors un déroulant
+   « Je demande » nourri du sac de l'ami choisi, avec l'option
+   « Autre objet (tape son nom exact ci-dessous) » ; le scellé lit
+   le déroulant d'abord, le champ texte ensuite. */
 (function () {
   "use strict";
 
@@ -123,10 +139,17 @@
   var TAILLE_MESSAGE = 500;
   var JOURS_SANS_PERCHOIR = 3; // miroir du schéma : trois jours au jugé
 
+  // v0.2.104 : le sac d'un ami arrive par le temps réel, il se périme
+  // comme un pain (cinq minutes) : un ami parti referme sa volière,
+  // son sac cesse d'être de confiance. La borne du résumé évite qu'un
+  // sac délirant sature le canal.
+  var SAC_PEREMPTION_MS = 5 * 60 * 1000;
+  var SAC_TYPES_MAX = 100;
+
   var etat = { client: null, session: null, amis: null, pigeons: null, alliance: null,
     echanges: null,
     blocs: [], deplierAlliance: false, charge: false, erreur: null,
-    canauxMarche: {} };
+    canauxMarche: {}, sacsAmis: {} };
 
   // ---------- Clé ----------
 
@@ -464,6 +487,7 @@
     rendreMarche(d);
     rendrePigeons(d, dire);
     ecouterMarche(); // v0.2.96 : l'écoute du Marché démarre avec la volière vivante
+    diffuserSac();   // v0.2.104 : chaque peinture remontre mon sac à mes amis
   }
 
   function peindreAlliance(d) {
@@ -950,6 +974,116 @@
     }
   }
 
+  // ---------- v0.2.104 : les sacs se feuillètent au Marché ----------
+
+  // Les deux selects du Marché vivant, posés à chaque peinture du volet :
+  // le temps réel repeuple le déroulant « Je demande » sans repeindre
+  // toute la volière.
+  var selectAmiMarche = null;
+  var selectDemandeMarche = null;
+
+  // Le résumé du sac qui voyage aux amis : nom, emoji, valeur, nombre
+  // d'exemplaires, drapeau fragment. JAMAIS les clés d'un fragment (la
+  // connaissance ne se diffuse pas en clair), JAMAIS la bourse.
+  function resumerSacPourMarche() {
+    var types = typesDuSac();
+    var resume = [];
+    for (var i = 0; i < types.length && resume.length < SAC_TYPES_MAX; i++) {
+      resume.push({
+        nom: String(types[i].nom || ""),
+        emoji: String(types[i].emoji || ""),
+        valeur: Number(types[i].valeur) || 0,
+        nombre: Number(types[i].nombre) || 1,
+        fragment: !!types[i].fragment
+      });
+    }
+    return resume;
+  }
+
+  // Mon sac se montre à mes amis (automatique, arbitré avec Benjamin) :
+  // le résumé part sur MON canal, seuls mes amis acceptés l'entendent
+  // (la policy de la Rencontre les y autorise), rien ne se pose en base.
+  function diffuserSac() {
+    var monId = etat.session && etat.session.user && etat.session.user.id ? etat.session.user.id : null;
+    var canal = monId ? etat.canauxMarche[monId] : null;
+    if (!canal) return;
+    try {
+      canal.send({ type: "broadcast", event: "sac", payload: { sac: resumerSacPourMarche() } });
+    } catch (e) { /* le canal s'est refermé : la prochaine peinture suffira */ }
+  }
+
+  // Le sac d'un ami arrive par le temps réel : il se garde en mémoire
+  // (rien en base), se périme comme un pain, et repeuple le déroulant
+  // du Marché si l'ami affiché est le sien. Le résumé reçu ne se croit
+  // pas sur parole : seuls les cinq champs attendus passent, bornés.
+  function sacRecu(idAmi, message) {
+    if (!idAmi) return;
+    var payload = (message && message.payload) || {};
+    var recu = Array.isArray(payload.sac) ? payload.sac : [];
+    var types = [];
+    for (var i = 0; i < recu.length && types.length < SAC_TYPES_MAX; i++) {
+      var t = recu[i];
+      if (!t || typeof t.nom !== "string" || !t.nom) continue;
+      types.push({
+        nom: t.nom,
+        emoji: typeof t.emoji === "string" ? t.emoji : "",
+        valeur: Number(t.valeur) || 0,
+        nombre: Number(t.nombre) || 1,
+        fragment: !!t.fragment
+      });
+    }
+    etat.sacsAmis[idAmi] = { sac: types, quand: Date.now() };
+    repeuplerDemandeMarche();
+  }
+
+  // Le pseudo de l'ami choisi, pour dire « Le sac de X ne s'affiche
+  // pas » au lieu d'un id muet.
+  function pseudoAmiMarche(idAmi) {
+    var amis = etat.amis || [];
+    for (var i = 0; i < amis.length; i++) {
+      if (amis[i].id === idAmi && amis[i].statut === "accepte") return amis[i].pseudo || "l'ami";
+    }
+    return "l'ami";
+  }
+
+  // Les options du déroulant « Je demande » : le sac de l'ami choisi,
+  // l'échappatoire du nom tapé, et l'aveu honnête quand l'ami n'a pas
+  // diffusé (hors ligne : le champ texte reste le repli, arbitré).
+  function optionsDemandeMarche(idAmi) {
+    var sac = idAmi ? etat.sacsAmis[idAmi] : null;
+    if (!sac || Date.now() - sac.quand > SAC_PEREMPTION_MS) {
+      return [{ valeur: "texte", libelle: "Le sac de " + pseudoAmiMarche(idAmi) + " ne s'affiche pas (hors ligne ?) : tape le nom exact ci-dessous" }];
+    }
+    var options = [{ valeur: "", libelle: "aucun objet" }];
+    for (var i = 0; i < sac.sac.length; i++) {
+      var t = sac.sac[i];
+      options.push({
+        valeur: t.nom,
+        libelle: t.nom + " " + t.emoji + " (" + t.valeur + " fl)" + (t.nombre > 1 ? " x" + t.nombre : "")
+      });
+    }
+    options.push({ valeur: "texte", libelle: "Autre objet (tape son nom exact ci-dessous)" });
+    return options;
+  }
+
+  // Repeuple le déroulant « Je demande » du sac de l'ami COURANT :
+  // quand l'arpenteur change d'ami, quand un sac arrive par le temps
+  // réel. Les elements peints d'un volet refermé s'écrivent sans
+  // effet, la prochaine peinture repart du bon pied.
+  function repeuplerDemandeMarche() {
+    if (!selectAmiMarche || !selectDemandeMarche) return;
+    var options = optionsDemandeMarche(selectAmiMarche.value);
+    while (selectDemandeMarche.firstChild) {
+      selectDemandeMarche.removeChild(selectDemandeMarche.firstChild);
+    }
+    for (var i = 0; i < options.length; i++) {
+      var opt = document.createElement("option");
+      opt.value = options[i].valeur;
+      opt.textContent = options[i].libelle;
+      selectDemandeMarche.appendChild(opt);
+    }
+  }
+
   function rendreMarche(corps) {
     // v0.2.101 : le Marché parle SUR PLACE. Ses verdicts montaient à
     // la zone de la volière, bien AU-DESSUS du formulaire : sur
@@ -967,7 +1101,11 @@
       var options = amis.map(function (l) {
         return { valeur: l.id, libelle: l.pseudo + " (" + l.code_arpenteur + ")" };
       });
-      c.appendChild(champChoix("marche-ami", "Ami", options));
+      var blocAmiChoisi = champChoix("marche-ami", "Ami", options);
+      // champChoix pose le select en dernier enfant du label : la
+      // volière s'en saisit pour écouter le changement d'ami.
+      selectAmiMarche = blocAmiChoisi.lastChild;
+      c.appendChild(blocAmiChoisi);
       c.appendChild(champChoix("marche-canal", "Canal", [
         { valeur: "pigeon", libelle: "Par pigeon (vol 1 à 5 jours, " + PRIX_PIGEON + " fl)" },
         { valeur: "direct", libelle: "De la main à la main (à 250 m, 15 minutes, gratuit)" }
@@ -980,6 +1118,16 @@
       );
       c.appendChild(champChoix("marche-cede-objet", "Je cède un objet (facultatif)", optionsObjet));
       c.appendChild(champTexte("marche-cede-florins", "Je cède des florins (facultatif)"));
+      // v0.2.104 : le déroulant « Je demande » se nourrit du sac de
+      // l'ami choisi (reçu par le temps réel) ; l'échappatoire « Autre
+      // objet » et le champ texte ci-dessous restent le repli quand
+      // l'ami n'a pas diffusé (hors ligne).
+      var blocDemandeChoisi = champChoix("marche-demande-choix",
+        "Je demande un objet (le sac de l'ami, facultatif)",
+        optionsDemandeMarche(selectAmiMarche.value));
+      selectDemandeMarche = blocDemandeChoisi.lastChild;
+      c.appendChild(blocDemandeChoisi);
+      selectAmiMarche.addEventListener("change", function () { repeuplerDemandeMarche(); });
       c.appendChild(champTexte("marche-demande-objet", "Je demande un objet (nom exact, facultatif)"));
       c.appendChild(champTexte("marche-demande-florins", "Je demande des florins (facultatif)"));
       c.appendChild(paragraphe("Tout est SOUS SCELLÉ : ce que tu cèdes quitte ton sac et ta bourse à la proposition, il te revient si l'ami refuse, si tu annules, ou si la proposition expire (15 minutes en direct, 7 jours par pigeon)."));
@@ -999,7 +1147,15 @@
     var canal = valeur("marche-canal") || "pigeon";
     var nomCede = valeur("marche-cede-objet");
     var cedeFlorins = parseInt(valeur("marche-cede-florins"), 10) || 0;
-    var nomDemande = (valeur("marche-demande-objet") || "").trim();
+    // v0.2.104 : le déroulant du sac de l'ami d'abord (arbitré avec
+    // Benjamin), le champ texte reste le repli.
+    var selDemande = document.getElementById("marche-demande-choix");
+    var nomDemande = "";
+    if (selDemande && selDemande.value && selDemande.value !== "texte") {
+      nomDemande = String(selDemande.value).trim();
+    } else {
+      nomDemande = (valeur("marche-demande-objet") || "").trim();
+    }
     var demandeFlorins = parseInt(valeur("marche-demande-florins"), 10) || 0;
 
     if (!idAmi) { dire("Choisis d'abord un ami."); return; }
@@ -1322,12 +1478,17 @@
 
   var plaindreMarche = false;   // v0.2.99 : une seule plainte par page, le canal n'insiste pas
 
-  function brancherCanalMarche(canal) {
+  function brancherCanalMarche(canal, proprietaire) {
     canal.on("broadcast", { event: "marche" }, function () {
       retourMarche("Le Marché frappe : une proposition vient de se poser ci-dessous.");
     });
     canal.on("broadcast", { event: "marche_vue" }, function () {
       retourMarche("Ton scellé au Marché vient de recevoir une réponse : regarde les propositions.");
+    });
+    // v0.2.104 : le sac du propriétaire du canal arrive par ici, le
+    // déroulant « Je demande » s'en nourrit (rien ne se pose en base).
+    canal.on("broadcast", { event: "sac" }, function (message) {
+      sacRecu(proprietaire, message);
     });
     try {
       // v0.2.99 : l'abonnement ne meurt plus en silence. Sans ce cri,
@@ -1356,15 +1517,18 @@
       if (!etat.canauxMarche[monId]) {
         var monCanal = c.channel("rencontre:" + monId, { config: { private: true } });
         etat.canauxMarche[monId] = monCanal;
-        brancherCanalMarche(monCanal);
+        brancherCanalMarche(monCanal, monId);
       }
       for (var i = 0; i < amis.length; i++) {
         var idAmi = amis[i].id;
         if (!idAmi || etat.canauxMarche[idAmi]) continue;
         var canal = c.channel("rencontre:" + idAmi, { config: { private: true } });
         etat.canauxMarche[idAmi] = canal;
-        brancherCanalMarche(canal);
+        brancherCanalMarche(canal, idAmi);
       }
+      // v0.2.104 : les canaux viennent d'exister (le premier passage
+      // de la volière diffuse dans le vide), mon sac part maintenant.
+      diffuserSac();
     }).catch(function () { /* le temps réel est un bonus : la volière vit sans lui */ });
   }
 

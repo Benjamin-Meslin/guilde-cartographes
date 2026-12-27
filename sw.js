@@ -37,8 +37,12 @@
    v0.2.103 : le nom change pour livrer le Cabinet qui nomme son
    verdict : l'échec Pl@ntNet dit sa vraie cause et l'aperçu photo
    suit la densité de l'écran (naturaliste.js est servi à
-   l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-100";
+   l'arpenteur, la règle s'applique).
+   v0.2.104 : le nom change pour livrer le Marché qui feuillette les
+   sacs : le déroulant « Je demande » se nourrit du sac de l'ami,
+   reçu par le temps réel (voliere.js est servi à l'arpenteur,
+   la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-101";
 var ASSETS = [
   "./",
   "./index.html",
