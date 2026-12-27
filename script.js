@@ -93,6 +93,12 @@
  * l'arpenteur ; le premier fix de la session recentre maintenant
  * la carte d'elle-même (les suivants déplacent le marqueur, le
  * bouton garde son métier).
+ * v0.2.114 « La Cartothèque de l'alliance » : la feuille gravée
+ * peut rejoindre la Cartothèque COLLECTIVE : après le partage ou
+ * le téléchargement, l'arpenteur propose son PNG (titre demandé),
+ * le dépôt part au bucket Supabase « cartes » et l'Archiviste ou
+ * le Cartothécaire de l'alliance l'expose dans la galerie ; le
+ * Négociateur fixe le prix, le Diplomate vend et achète au Marché.
  */
 "use strict";
 
@@ -1047,13 +1053,55 @@
   }
 
   function deposerFeuille(cv, nom, hache, cloturer) {
+    var leBlob = null;   // v0.2.114 : la feuille gravée peut rejoindre la Cartothèque de l'alliance
     function conclure() {
       var excuse = hache
         ? " (terres inconnues en papier d'inexploré)"
         : " (terres inconnues en blanc : le papier d'inexploré de Capucine, 120 fl, les hachure)";
       cloturer("La Cartothèque a gravé la feuille : " + nom + excuse);
+      proposerFeuilleAlliance();
+    }
+    // v0.2.114 : la proposition à la Cartothèque de l'alliance suit
+    // la gravure (partage ou téléchargement) : le module Alliance
+    // dépose le PNG au bucket puis le RPC proposer_carte grave la
+    // proposition ; garde défensive si le module manque.
+    function proposerFeuilleAlliance() {
+      if (!leBlob) return;
+      var module = null;
+      try { module = window.ALLIANCE; } catch (err) { module = null; }
+      if (!module || typeof module.proposerCarte !== "function") return;
+      var vouloir = false;
+      try {
+        vouloir = window.confirm("Proposer cette feuille à la Cartothèque de l'alliance ? L'Archiviste ou le Cartothécaire l'exposera.");
+      } catch (err) { vouloir = false; }
+      if (!vouloir) return;
+      var titreDefaut = String(nom || "").replace(/\.png$/, "");
+      var demande = null;
+      try { demande = window.prompt("Titre de la feuille :", titreDefaut); } catch (err) { demande = titreDefaut; }
+      if (!demande) return;
+      module.proposerCarte(leBlob, demande).then(function (verdict) {
+        if (verdict === "proposee") {
+          statut("La feuille rejoint les propositions de la Cartothèque de l'alliance : l'Archiviste ou le Cartothécaire l'exposera.");
+        } else if (verdict === "pleine") {
+          statut("La Cartothèque de l'alliance est pleine (" + 20 + " cartes) : une feuille doit être écartée d'abord.");
+        } else if (verdict === "hors_session" || verdict === "pas_membre") {
+          statut("La proposition demande une session ouverte et une alliance : la feuille reste gravée.");
+        } else if (verdict === "fichier_invalide" || verdict === "titre_invalide") {
+          statut("Le grand livre refuse la feuille (" + verdict + ") : la feuille reste gravée.");
+        } else {
+          statut("La Cour répond : " + verdict);
+        }
+      })["catch"](function (e) {
+        var m = (e && typeof e.message === "string") ? e.message : "";
+        if (m === "trop_lourde") {
+          statut("La feuille dépasse les 2 Mo du bucket : grave un cadre plus petit.");
+          return;
+        }
+        statut("La proposition attend (réseau, session ou grand livre) : la feuille reste gravée, retente.");
+      });
     }
     function telecharger(blob) {
+      leBlob = blob;
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
@@ -1075,6 +1123,7 @@
         cloturer("La Cartothèque n'a pas pu préparer la feuille : réessaie.");
         return;
       }
+      leBlob = blob;
       var fichier = null;
       try {
         fichier = new File([blob], nom, { type: "image/png" });

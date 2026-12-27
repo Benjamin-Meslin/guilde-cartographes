@@ -71,9 +71,9 @@
    conseiller nomme et rétrograde ses assistants, les sièges dont le
    sien est le parent dans l'arbre (Cartographe en chef → Maréchal
    et Éclaireur, Trésorier → Intendant, Naturaliste → Herboriste et
-   Phytogéographe, Ornithologue → Guetteur et Compteur d'oiseaux ;
-   Diplomate et Archiviste n'ont pas d'assistant, ils ne nomment
-   pas). Un Compagnon demande un siège (jamais celui du Grand
+   Phytogéographe, Ornithologue → Guetteur et Compteur d'oiseaux,
+   et depuis la v0.2.114 Diplomate → Négociateur de cartes et
+   Archiviste → Cartothécaire). Un Compagnon demande un siège (jamais celui du Grand
    Maître : le titre se transmet, il ne se demande pas) ; la main
    qui peut nommer à ce siège l'accepte ou la refuse (Grand Maître
    partout, Chancelier sous le rang de conseiller, conseiller sur
@@ -281,7 +281,40 @@
    part, il crédite le montant versé) ; arbitré à présent :
    l'échelle ENTIÈRE se décale d'un cran vers la Caisse (Compagnon
    60/40, officiers 50/50, conseillers 40/60, Chancelier 30/70,
-   Grand Maître 20/80), le barème vit dans PARTS_CAISSE. */
+   Grand Maître 20/80), le barème vit dans PARTS_CAISSE.
+   v0.2.113 : L'EXPÉDITION COMPLÈTE (demande de Benjamin du
+   2026-12-27 : « il faut également ajouter un nouveau type
+   d'expédition : l'expédition complète qui comprend 5 feuille
+   par membre, 1 quête de cartographie par membre et 1 quête de
+   naturaliste par membre », arbitrée le même jour : récompense
+   et coût identiques aux autres, 200 florins par membre). Le
+   quatrième type mêle les trois métiers : les feuilles marchent
+   dans le compteur marche, les quêtes de cartographe et de
+   naturaliste dans les leurs (pas_carto, pas_nat), et l'objectif
+   ne tombe que lorsque les TROIS cibles sont atteintes. Le
+   verdict vit au serveur dans lancer_expedition, rendre_quete
+   et cartographier_feuilles (schéma à recoller).
+   v0.2.114 : LA CARTOTHÈQUE DE L'ALLIANCE (redressement de Benjamin
+   du 2026-12-27 : « je ne sais pas si tu as bien compris, il faut
+   que la cartothèque soit une fonction de l'alliance, pas
+   individuelle, on vent des cartes à d'autres alliances qui
+   peuvent les exposer comme des trophées, on peut également
+   exposer des cartes dans la cartothèque de l'alliance créées par
+   des membres de l'alliance », arbitrée le même jour). TOUT MEMBRE
+   grave sa feuille (le bouton 🖼 Cartothèque de script.js) et la
+   PROPOSE : l'Archiviste et son nouvel assistant le CARTOTHÉCAIRE
+   exposent la proposition dans la galerie (ou l'écartent) ; le
+   NÉGOCIATEUR DE CARTES, nouvel assistant du Diplomate, FIXE le
+   prix de vente (1 à 10 000 florins : il ne négocie pas, il fixe) ;
+   le DIPLOMATE met en vente et vend les cartes de Caisse à Caisse,
+   et achète symétriquement au Marché des cartes : la carte vendue
+   devient un TROPHÉE chez l'alliance acheteuse. Le PNG vit dans un
+   bucket Supabase Storage PUBLIC « cartes » (2 Mo par feuille, cap
+   de 20 cartes vivantes), la table cartes_alliances et les RPC
+   proposer_carte, exposer_carte, retirer_carte, fixer_prix_carte,
+   mettre_en_vente et acheter_carte tranchent au serveur (schéma à
+   recoller). L'arbre et les nominations suivent : le Cartothécaire
+   pend de l'Archiviste, le Négociateur du Diplomate. */
 (function () {
   "use strict";
 
@@ -327,6 +360,10 @@
                    devoir: "la voie des plantes du second livre : veille sur l'herbier collectif" },
     ornitho:     { titre: "Ornithologue", etage: 2, parent: "chancelier", couleur: "eau",
                    devoir: "la voie des oiseaux du second livre : veille sur la volière" },
+    cartothequaire: { titre: "Cartothécaire", etage: 3, parent: "archiviste", couleur: "encre",
+                   devoir: "assistant de l'Archiviste : expose et écarte les feuilles proposées à la Cartothèque de l'alliance" },
+    negociateur: { titre: "Négociateur de cartes", etage: 3, parent: "diplomate", couleur: "encre",
+                   devoir: "assistant du Diplomate : FIXE le prix de vente des cartes de la Cartothèque" },
     marechal:    { titre: "Maréchal des arpenteurs", etage: 3, parent: "carto", couleur: "encre",
                    devoir: "les expéditions de groupe et les défis hebdomadaires de cartographie, les classements internes" },
     intendant:   { titre: "Intendant", etage: 3, parent: "tresorier", couleur: "encre",
@@ -346,8 +383,8 @@
   };
 
   var ORDRE_ARBRE = ["gm", "chancelier", "tresorier", "diplomate", "carto", "archiviste",
-                     "naturaliste", "ornitho", "marechal", "intendant", "eclaireur",
-                     "herboriste", "phyto", "guetteur", "compteur"];
+                     "naturaliste", "ornitho", "negociateur", "cartothequaire", "marechal",
+                     "intendant", "eclaireur", "herboriste", "phyto", "guetteur", "compteur"];
 
   // ---------- L'alliance d'exemple (données factices, v0.2.63) ----------
   // feuilles = feuilles découvertes, cotises = florins versés à la
@@ -1807,7 +1844,7 @@
   function rolesNommables(monRole) {
     var tous = ["gm", "chancelier", "tresorier", "diplomate", "carto", "archiviste",
       "naturaliste", "ornitho", "marechal", "intendant", "eclaireur",
-      "herboriste", "phyto", "guetteur", "compteur", "compagnon"];
+      "herboriste", "phyto", "guetteur", "compteur", "cartothequaire", "negociateur", "compagnon"];
     if (monRole === "gm") return tous;
     if (monRole === "chancelier") {
       return ["marechal", "intendant", "eclaireur",
@@ -1815,7 +1852,8 @@
     }
     // v0.2.81 : chaque conseiller nomme (et rétrograde) ses
     // assistants, les sièges dont le sien est le parent dans l'arbre.
-    // Diplomate et Archiviste n'en ont pas : ils ne nomment pas.
+    // v0.2.114 : le Diplomate nomme le Négociateur de cartes,
+    // l'Archiviste nomme le Cartothécaire.
     var siege = ROLES[monRole];
     if (siege && siege.etage === 2) {
       var assistants = [];
@@ -2130,6 +2168,272 @@
   }
 
   // ---------- v0.2.74 : le Comptoir de la Caisse commune ----------
+
+  // ---------- v0.2.114 : la Cartothèque de l'alliance ----------
+
+  var CARTE_TAILLE_MAX = 2 * 1024 * 1024;  // miroir client : le bucket garde 2 Mo par feuille
+  var CARTES_CAP = 20;                     // miroir client du cap serveur : 20 cartes vivantes
+
+  function urlCarte(fichier) {
+    return SUPABASE_URL + "/storage/v1/object/public/cartes/" + String(fichier);
+  }
+
+  function vignetteCarte(c) {
+    var pal = palette();
+    var img = document.createElement("img");
+    img.src = urlCarte(c.fichier);
+    img.alt = c.titre || "feuille";
+    img.style.maxWidth = "240px";
+    img.style.maxHeight = "140px";
+    img.style.border = "1px solid " + pal.encre;
+    img.style.margin = "4px 0";
+    return img;
+  }
+
+  function quandCarte(c) {
+    return c.proposee_le ? new Date(c.proposee_le * 1000).toLocaleDateString("fr-FR") : "—";
+  }
+
+  // Le bloc du volet : les propositions des membres attendent la main
+  // de l'Archiviste ou du Cartothécaire ; la galerie expose les
+  // feuilles acceptées ; le Négociateur FIXE le prix, le Diplomate
+  // met en vente et achète au Marché ; les trophées racontent les
+  // cartes achetées chez les autres alliances.
+  function blocCartotheque(a) {
+    var d = document.createElement("details");
+    d.id = "cartotheque-alliance";
+    var s = document.createElement("summary");
+    s.textContent = "La Cartothèque de l'alliance";
+    d.appendChild(s);
+    var message = document.createElement("p");
+    d.appendChild(message);
+
+    var roleNu = (a && typeof a.mon_role === "string" && ROLES[a.mon_role]) ? a.mon_role : "compagnon";
+    var mainsExposition = ["archiviste", "cartothequaire", "gm"];
+    var mainsPrix = ["negociateur", "gm"];
+    var mainsVente = ["diplomate", "gm"];
+    var monId = (a && typeof a.id === "number") ? a.id : null;
+    var caisse = (a && typeof a.tresorerie === "number") ? a.tresorerie : 0;
+    var cartes = (a && Array.isArray(a.cartes)) ? a.cartes : [];
+    var marche = (a && Array.isArray(a.marche_cartes)) ? a.marche_cartes : [];
+    var propositions = [], galerie = [], trophees = [], vendues = [];
+    for (var i = 0; i < cartes.length; i++) {
+      var c = cartes[i];
+      if (c.vendue_a) {
+        if (monId !== null && c.vendue_a === monId) trophees.push(c);
+        else vendues.push(c);
+      } else if (c.exposee) galerie.push(c);
+      else propositions.push(c);
+    }
+
+    d.appendChild(paragraphe(
+      "Les feuilles gravées par les membres se proposent ici : " +
+      "l'Archiviste et le Cartothécaire les exposent dans la galerie, " +
+      "ou les écartent. Le Négociateur FIXE le prix de vente (1 à " +
+      "10 000 florins), le Diplomate met en vente et vend de Caisse " +
+      "à Caisse : l'alliance acheteuse expose la carte comme un trophée."
+    ));
+
+    function demander(rpc, args, apres) {
+      message.textContent = "La Cartothèque délibère...";
+      clientSupabase().then(function (client) {
+        return client.rpc(rpc, args);
+      }).then(function (rep) {
+        if (rep && rep.error) throw new Error("rpc");
+        apres(rep && rep.data);
+        return null;
+      })["catch"](function (e) {
+        message.textContent = "La Cartothèque attend (" + expliquerGrandLivre(e) + ").";
+      });
+    }
+
+    function rafraichir(verdict) {
+      message.textContent = verdict;
+      charger();
+    }
+
+    // Les propositions : la main de l'exposition tranche.
+    d.appendChild(paragraphe("Les propositions des membres :"));
+    if (propositions.length === 0) {
+      d.appendChild(paragraphe("Aucune proposition en attente : grave une feuille au bouton 🖼 Cartothèque."));
+    }
+    for (var p = 0; p < propositions.length; p++) {
+      (function (prop) {
+        var carte = document.createElement("div");
+        carte.appendChild(vignetteCarte(prop));
+        var texte = "« " + (prop.titre || "feuille") + " » par " + (prop.createur || "un arpenteur") +
+          ", le " + quandCarte(prop) + ".";
+        if (mainsExposition.indexOf(roleNu) === -1) {
+          carte.appendChild(paragraphe(texte + " Elle attend l'Archiviste ou le Cartothécaire."));
+        } else {
+          carte.appendChild(paragraphe(texte));
+          var boutonExposer = document.createElement("button");
+          boutonExposer.type = "button";
+          boutonExposer.className = "comptes-action";
+          boutonExposer.textContent = "Exposer";
+          boutonExposer.addEventListener("click", function () {
+            demander("exposer_carte", { carte: prop.id }, rafraichir);
+          });
+          carte.appendChild(boutonExposer);
+          var boutonEcarter = document.createElement("button");
+          boutonEcarter.type = "button";
+          boutonEcarter.className = "comptes-action";
+          boutonEcarter.textContent = "Écarter";
+          boutonEcarter.addEventListener("click", function () {
+            demander("retirer_carte", { carte: prop.id }, rafraichir);
+          });
+          carte.appendChild(boutonEcarter);
+        }
+        d.appendChild(carte);
+      })(propositions[p]);
+    }
+
+    // La galerie : les feuilles exposées, leur prix, la vente.
+    d.appendChild(paragraphe("La galerie de l'alliance :"));
+    if (galerie.length === 0) {
+      d.appendChild(paragraphe("La galerie attend sa première feuille exposée."));
+    }
+    for (var g = 0; g < galerie.length; g++) {
+      (function (feuille) {
+        var carte = document.createElement("div");
+        carte.appendChild(vignetteCarte(feuille));
+        var ligne = "« " + (feuille.titre || "feuille") + " » par " + (feuille.createur || "un arpenteur") +
+          ", le " + quandCarte(feuille) + "." +
+          (typeof feuille.prix === "number" ? " Prix fixé : " + feuille.prix + " florins." : " Pas de prix encore.") +
+          (feuille.en_vente ? " En vente au Marché." : "");
+        carte.appendChild(paragraphe(ligne));
+        if (mainsPrix.indexOf(roleNu) !== -1) {
+          var boutonPrix = document.createElement("button");
+          boutonPrix.type = "button";
+          boutonPrix.className = "comptes-action";
+          boutonPrix.textContent = "Fixer le prix";
+          boutonPrix.addEventListener("click", function () {
+            var demande = null;
+            try { demande = window.prompt("Prix de vente de la feuille (1 à 10 000 florins) :", String(feuille.prix || "")); } catch (err) { demande = null; }
+            if (demande === null) return;
+            var n = parseInt(String(demande).trim(), 10);
+            if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > 10000) {
+              message.textContent = "Le prix se compte de 1 à 10 000 florins.";
+              return;
+            }
+            demander("fixer_prix_carte", { carte: feuille.id, prix: n }, rafraichir);
+          });
+          carte.appendChild(boutonPrix);
+        }
+        if (mainsVente.indexOf(roleNu) !== -1) {
+          var boutonVente = document.createElement("button");
+          boutonVente.type = "button";
+          boutonVente.className = "comptes-action";
+          boutonVente.textContent = feuille.en_vente ? "Retirer de la vente" : "Mettre en vente";
+          boutonVente.addEventListener("click", function () {
+            demander("mettre_en_vente", { carte: feuille.id, vendre: !feuille.en_vente }, rafraichir);
+          });
+          carte.appendChild(boutonVente);
+        }
+        if (mainsExposition.indexOf(roleNu) !== -1) {
+          var boutonRetirer = document.createElement("button");
+          boutonRetirer.type = "button";
+          boutonRetirer.className = "comptes-action";
+          boutonRetirer.textContent = "Retirer de la galerie";
+          boutonRetirer.addEventListener("click", function () {
+            demander("retirer_carte", { carte: feuille.id }, rafraichir);
+          });
+          carte.appendChild(boutonRetirer);
+        }
+        d.appendChild(carte);
+      })(galerie[g]);
+    }
+
+    if (vendues.length > 0) {
+      var recit = [];
+      for (var v = 0; v < vendues.length; v++) {
+        recit.push("« " + (vendues[v].titre || "feuille") + " » à " + (vendues[v].acheteuse || "une autre alliance"));
+      }
+      d.appendChild(paragraphe("Feuilles vendues : " + recit.join(", ") + "."));
+    }
+
+    // Les trophées : les cartes achetées chez les autres alliances.
+    d.appendChild(paragraphe("Les trophées de l'alliance :"));
+    if (trophees.length === 0) {
+      d.appendChild(paragraphe("Aucune carte achetée : le Diplomate peut en dénicher au Marché des cartes."));
+    }
+    for (var t = 0; t < trophees.length; t++) {
+      (function (trophee) {
+        var carte = document.createElement("div");
+        carte.appendChild(vignetteCarte(trophee));
+        carte.appendChild(paragraphe(
+          "« " + (trophee.titre || "feuille") + " » par " + (trophee.createur || "un arpenteur") +
+          " de " + (trophee.vendeuse || "une autre alliance") + ", le " + quandCarte(trophee) + "."
+        ));
+        d.appendChild(carte);
+      })(trophees[t]);
+    }
+
+    // Le Marché : les cartes en vente chez les autres alliances.
+    d.appendChild(paragraphe("Le Marché des cartes :"));
+    if (marche.length === 0) {
+      d.appendChild(paragraphe("Aucune carte en vente chez les autres alliances pour l'heure."));
+    }
+    for (var m = 0; m < marche.length; m++) {
+      (function (vente) {
+        var carte = document.createElement("div");
+        carte.appendChild(vignetteCarte(vente));
+        carte.appendChild(paragraphe(
+          "« " + (vente.titre || "feuille") + " » par " + (vente.createur || "un arpenteur") +
+          " de " + (vente.vendeuse || "une autre alliance") + " : " + vente.prix + " florins."
+        ));
+        if (mainsVente.indexOf(roleNu) !== -1) {
+          var boutonAcheter = document.createElement("button");
+          boutonAcheter.type = "button";
+          boutonAcheter.className = "comptes-action";
+          boutonAcheter.textContent = "Acheter (" + vente.prix + " fl)";
+          boutonAcheter.addEventListener("click", function () {
+            var oui = false;
+            try { oui = window.confirm("La Caisse paiera " + vente.prix + " florins (elle tient " + caisse + "). Acheter la carte ?"); } catch (err) { oui = false; }
+            if (!oui) return;
+            demander("acheter_carte", { carte: vente.id }, rafraichir);
+          });
+          carte.appendChild(boutonAcheter);
+        }
+        d.appendChild(carte);
+      })(marche[m]);
+    }
+
+    return d;
+  }
+
+  // Le dépôt public : le bouton 🖼 de script.js vient de graver le
+  // PNG, la feuille part au bucket « cartes » (chemin
+  // cartes/<alliance>/<horodatage>.png, 2 Mo au plus) puis le RPC
+  // proposer_carte grave la proposition. Le volet décide ensuite.
+  function proposerCarte(blob, titre) {
+    return new Promise(function (resoudre, rejeter) {
+      if (!blob || typeof blob.size !== "number" || blob.size < 1) {
+        rejeter(new Error("feuille_vide"));
+        return;
+      }
+      if (blob.size > CARTE_TAILLE_MAX) {
+        rejeter(new Error("trop_lourde"));
+        return;
+      }
+      clientSupabase().then(function (client) {
+        var al = etatEnLigne.alliance;
+        if (!al || typeof al.id !== "number") throw new Error("pas_alliance");
+        var chemin = "cartes/" + al.id + "/" + String(Date.now()) + "-" +
+          String(Math.floor(Math.random() * 1000000000)) + ".png";
+        return client.storage.from("cartes").upload(chemin, blob, {
+          contentType: "image/png",
+          upsert: false
+        }).then(function (rep) {
+          if (rep && rep.error) throw new Error("depot");
+          return client.rpc("proposer_carte", { titre: titre, fichier: chemin });
+        });
+      }).then(function (rep) {
+        if (rep && rep.error) throw new Error("rpc");
+        resoudre(rep && rep.data);
+      })["catch"](rejeter);
+    });
+  }
 
   var DON_MAX = 1000;   // v0.2.77 : baissé de 10 000 à 1 000 (arbitré par Benjamin) : la main large, sans vider la bourse
 
@@ -2590,11 +2894,17 @@
 
   // Les types d'objectif que le lanceur peut choisir (le serveur grave
   // les mêmes) : les feuilles marchées, les quêtes de cartographe
-  // rendues, les quêtes de naturaliste rendues.
+  // rendues, les quêtes de naturaliste rendues, et la complète qui
+  // mêle les trois métiers.
+  // v0.2.113 : l'expédition complète compte 5 feuilles par membre,
+  // 1 quête de cartographe et 1 quête de naturaliste par membre ; les
+  // trois cibles se gravent au lancement et l'objectif ne tombe que
+  // lorsque TOUTES sont atteintes.
   var TYPES_EXPEDITION = [
     { cle: "feuilles", nom: "Feuilles trouvées", detail: "10 feuilles nouvelles par membre" },
     { cle: "cartographe", nom: "Quêtes de cartographe", detail: "3 commissions rendues par membre" },
-    { cle: "naturaliste", nom: "Quêtes de naturaliste", detail: "3 commissions de botanique par membre" }
+    { cle: "naturaliste", nom: "Quêtes de naturaliste", detail: "3 commissions de botanique par membre" },
+    { cle: "complete", nom: "Expédition complète", detail: "5 feuilles, 1 quête de cartographe et 1 quête de naturaliste par membre" }
   ];
 
   function nomExpedition(cle) {
@@ -2674,7 +2984,7 @@
   }
 
   // Le bloc des Expéditions : l'expédition en cours (objectif, marche,
-  // compte à rebours, récompense) ou les trois lancements au sceau du
+  // compte à rebours, récompense) ou les lancements au sceau du
   // Grand Maître ou du Chancelier, patron de la Boutique.
   function blocExpeditions(a) {
     var d = document.createElement("details");
@@ -2691,9 +3001,17 @@
       // L'expédition en cours : la marche, l'objectif, les heures qui
       // restent, et la récompense déjà tombée ou encore à prendre.
       var reste = Math.max(0, Math.floor(((exp.fin || 0) * 1000 - Date.now()) / 3600000));
+      // v0.2.113 : l'expédition complète montre ses trois marches, les
+      // autres leur compteur unique.
+      var marcheTexte = (exp.marche || 0) + " sur " + (exp.objectif || 0);
+      if (exp.type === "complete") {
+        marcheTexte = (exp.marche || 0) + " sur " + (exp.objectif || 0) + " feuilles, " +
+          (exp.pas_carto || 0) + " sur " + (exp.cible_carto || 0) + " quête(s) de cartographe, " +
+          (exp.pas_nat || 0) + " sur " + (exp.cible_nat || 0) + " quête(s) de naturaliste";
+      }
       d.appendChild(paragraphe(
         "L'expédition court encore " + reste + " h : " + nomExpedition(exp.type) +
-        ", " + (exp.marche || 0) + " sur " + (exp.objectif || 0) +
+        ", " + marcheTexte +
         (exp.atteinte
           ? ". L'objectif est tombé : les " + (exp.recompense || 0) + " florins de récompense sont à la Caisse."
           : ". Récompense de " + (exp.recompense || 0) + " florins à la Caisse si l'objectif tombe.") +
@@ -2702,7 +3020,7 @@
     } else {
       d.appendChild(paragraphe(
         "La Caisse finance les expéditions : " + COUT_EXPEDITION + " florins pour " + EXPEDITION_HEURES +
-        " h, l'objectif au choix du lanceur (feuilles trouvées, quêtes de cartographe ou quêtes de naturaliste). " +
+        " h, l'objectif au choix du lanceur (feuilles trouvées, quêtes de cartographe, quêtes de naturaliste, ou l'expédition complète qui mêle les trois). " +
         "Pendant l'expédition, l'Atlas partagé ouvre aux membres la cartographie des uns et des autres, et l'objectif " +
         "tenu verse à la Caisse une récompense indexée sur la taille de l'alliance."
       ));
@@ -3286,6 +3604,7 @@
     corps.appendChild(blocDemandes(a));     // v0.2.81 : les demandes de siège (la main des conseillers)
     corps.appendChild(blocInviter(a));     // v0.2.97 : les invitations (toute main recrute parmi les amis liés)
     corps.appendChild(blocAvantPoste(a));   // v0.2.86 : l'avant-poste, le tableau et les sièges officialisés
+    corps.appendChild(blocCartotheque(a));  // v0.2.114 : la Cartothèque de l'alliance (propositions, galerie, Marché, trophées)
     corps.appendChild(blocEtages());
     corps.appendChild(paragraphe(
       "La renommée grandit par les Charges et pare l'alliance ; restent aux briques suivantes " +
@@ -3404,6 +3723,11 @@
     // v0.2.105 : chaque fix GPS passe la main : à 250 m du poste le
     // plus proche, le panneau s'ouvre UNE FOIS par poste (réarmé
     // au-delà du rayon).
-    regarderApproche: regarderApproche
+    regarderApproche: regarderApproche,
+    // v0.2.114 : le Core propose ici la feuille gravée (le bouton 🖼
+    // de script.js vient de graver le PNG) : le dépôt au bucket
+    // « cartes » puis le RPC proposer_carte suivent, la Cartothèque
+    // du volet décide.
+    proposerCarte: proposerCarte
   };
 })();

@@ -797,6 +797,10 @@ begin
           'type', e.type,
           'objectif', e.objectif,
           'marche', e.marche,
+          'cible_carto', e.cible_carto,
+          'pas_carto', e.pas_carto,
+          'cible_nat', e.cible_nat,
+          'pas_nat', e.pas_nat,
           'recompense', e.recompense,
           'fin', extract(epoch from e.lancee_le) + (e.duree_heures * 3600),
           'atteinte', (e.atteinte_le is not null)
@@ -807,6 +811,54 @@ begin
         order by e.id desc
         limit 1
       ),
+      -- v0.2.114 : la Cartothèque de l'alliance (propositions,
+      -- galerie, trophées, feuilles vendues) et le Marché des
+      -- cartes des autres alliances (en vente seulement).
+      'cartes', coalesce((
+        select json_agg(json_build_object(
+          'id', t.id,
+          'createur', t.pseudo,
+          'titre', t.titre,
+          'fichier', t.fichier,
+          'exposee', t.exposee,
+          'prix', t.prix,
+          'en_vente', t.en_vente,
+          'vendue_a', t.vendue_a,
+          'vendeuse', t.vendeuse,
+          'acheteuse', t.acheteuse,
+          'proposee_le', extract(epoch from t.proposee_le)
+        ) order by t.id)
+        from (
+          select c.id, p.pseudo, c.titre, c.fichier, c.exposee, c.prix,
+                 c.en_vente, c.vendue_a, c.proposee_le,
+                 av.nom as vendeuse, aa.nom as acheteuse
+          from public.cartes_alliances c
+            join public.profils p on p.id = c.createur
+            left join public.alliances av on av.id = c.alliance
+            left join public.alliances aa on aa.id = c.vendue_a
+          where c.alliance = a.id or c.vendue_a = a.id
+          order by c.id desc
+          limit 50
+        ) t
+      ), '[]'::json),
+      'marche_cartes', coalesce((
+        select json_agg(json_build_object(
+          'id', t.id,
+          'createur', t.pseudo,
+          'titre', t.titre,
+          'fichier', t.fichier,
+          'prix', t.prix,
+          'vendeuse', t.vendeuse
+        ) order by t.prix)
+        from (
+          select c.id, p.pseudo, c.titre, c.fichier, c.prix,
+                 av.nom as vendeuse
+          from public.cartes_alliances c
+            join public.profils p on p.id = c.createur
+            join public.alliances av on av.id = c.alliance
+          where c.en_vente and c.vendue_a is null and c.alliance <> a.id
+        ) t
+      ), '[]'::json),
       -- v0.2.86 : les avants-postes de l'alliance (lieux réels où le
       -- tableau se lit) et MA nomination pendante (le siège attend
       -- mon passage à un avant-poste, ou null).
@@ -1035,7 +1087,8 @@ begin
   if nouveau is null or nouveau not in ('gm', 'chancelier', 'tresorier',
       'diplomate', 'carto', 'archiviste', 'naturaliste', 'ornitho',
       'marechal', 'intendant', 'eclaireur', 'herboriste', 'phyto',
-      'guetteur', 'compteur', 'compagnon') then
+      'guetteur', 'compteur', 'compagnon', 'cartothequaire',
+      'negociateur') then
     return 'role_inconnu';
   end if;
   -- le Chancelier s'arrête sous le rang de conseiller : jamais le
@@ -1052,13 +1105,17 @@ begin
   -- nommer un Compagnon vers un de ses sièges, ou rétrograder vers
   -- Compagnon le titulaire d'un de ses sièges. Jamais un autre
   -- domaine, jamais un autre conseiller, jamais au-dessus.
-  if ma_ligne.role in ('tresorier', 'carto', 'naturaliste', 'ornitho')
+  -- v0.2.114 : le Diplomate nomme le Négociateur de cartes,
+  -- l'Archiviste nomme le Cartothécaire.
+  if ma_ligne.role in ('tresorier', 'carto', 'naturaliste', 'ornitho',
+      'diplomate', 'archiviste')
       and not exists (
       select 1 from (values
         ('carto', 'marechal'), ('carto', 'eclaireur'),
         ('tresorier', 'intendant'),
         ('naturaliste', 'herboriste'), ('naturaliste', 'phyto'),
-        ('ornitho', 'guetteur'), ('ornitho', 'compteur')
+        ('ornitho', 'guetteur'), ('ornitho', 'compteur'),
+        ('archiviste', 'cartothequaire'), ('diplomate', 'negociateur')
       ) as domaines(conseiller, assistant)
       where domaines.conseiller = ma_ligne.role
         and (
@@ -1180,7 +1237,7 @@ begin
   if siege is null or siege not in ('chancelier', 'tresorier', 'diplomate',
       'carto', 'archiviste', 'naturaliste', 'ornitho', 'marechal',
       'intendant', 'eclaireur', 'herboriste', 'phyto', 'guetteur',
-      'compteur') then
+      'compteur', 'cartothequaire', 'negociateur') then
     return 'siege_inconnu';
   end if;
   select * into ma_ligne from public.membres_alliances
@@ -1256,15 +1313,17 @@ begin
     null;
   elsif ma_ligne.role = 'chancelier' and la_demande.siege in
       ('marechal', 'intendant', 'eclaireur', 'herboriste', 'phyto',
-       'guetteur', 'compteur') then
+       'guetteur', 'compteur', 'cartothequaire', 'negociateur') then
     null;
-  elsif ma_ligne.role in ('tresorier', 'carto', 'naturaliste', 'ornitho')
+  elsif ma_ligne.role in ('tresorier', 'carto', 'naturaliste', 'ornitho',
+      'diplomate', 'archiviste')
       and exists (
         select 1 from (values
           ('carto', 'marechal'), ('carto', 'eclaireur'),
           ('tresorier', 'intendant'),
           ('naturaliste', 'herboriste'), ('naturaliste', 'phyto'),
-          ('ornitho', 'guetteur'), ('ornitho', 'compteur')
+          ('ornitho', 'guetteur'), ('ornitho', 'compteur'),
+          ('archiviste', 'cartothequaire'), ('diplomate', 'negociateur')
         ) as domaines(conseiller, assistant)
         where domaines.conseiller = ma_ligne.role
           and domaines.assistant = la_demande.siege
@@ -1600,7 +1659,7 @@ create policy feuilles_lues_par_les_membres
 create table if not exists public.expeditions (
   id bigint generated always as identity primary key,
   alliance bigint not null references public.alliances (id) on delete cascade,
-  type text not null check (type in ('feuilles', 'cartographe', 'naturaliste')),
+  type text not null check (type in ('feuilles', 'cartographe', 'naturaliste', 'complete')),
   objectif integer not null,
   marche integer not null default 0,
   recompense integer not null,
@@ -1622,6 +1681,27 @@ create policy expeditions_lues_par_les_membres
     )
   );
 
+-- v0.2.113 : L'EXPÉDITION COMPLÈTE (demande de Benjamin du 2026-12-27 :
+-- « il faut également ajouter un nouveau type d'expédition :
+-- l'expédition complète qui comprend 5 feuille par membre, 1 quête
+-- de cartographie par membre et 1 quête de naturaliste par membre »,
+-- arbitrée le même jour : récompense et coût identiques aux autres,
+-- 200 florins par membre). Le type 'complete' rejoint la contrainte
+-- (recollée ci-dessous, la table existe déjà en production) et la
+-- ligne gagne les compteurs de ses quêtes : les feuilles restent
+-- dans marche/objectif, les quêtes de cartographe et de naturaliste
+-- vivent dans pas_carto/cible_carto et pas_nat/cible_nat (nulles
+-- pour les autres types).
+alter table public.expeditions
+  drop constraint if exists expeditions_type_check;
+alter table public.expeditions
+  add constraint expeditions_type_check
+  check (type in ('feuilles', 'cartographe', 'naturaliste', 'complete'));
+alter table public.expeditions add column if not exists cible_carto integer;
+alter table public.expeditions add column if not exists pas_carto integer not null default 0;
+alter table public.expeditions add column if not exists cible_nat integer;
+alter table public.expeditions add column if not exists pas_nat integer not null default 0;
+
 -- Lancer l'expédition : le sceau du Grand Maître ou du Chancelier
 -- (patron de acheter_ornement), la Caisse paie 200 florins pour
 -- 24 heures, jamais deux expéditions à la fois. L'objectif et la
@@ -1640,7 +1720,7 @@ begin
   if moi is null then
     return 'hors_session';
   end if;
-  if objectif is null or objectif not in ('feuilles', 'cartographe', 'naturaliste') then
+  if objectif is null or objectif not in ('feuilles', 'cartographe', 'naturaliste', 'complete') then
     return 'objectif_invalide';
   end if;
   select * into ma_ligne from public.membres_alliances where arpenteur = moi;
@@ -1675,12 +1755,19 @@ begin
   -- membre, trop), et la récompense triple : 200 florins par membre
   -- (600 pour 3 membres, contre les 200 du lancement). Les quêtes
   -- restent à 3 par membre.
-  insert into public.expeditions (alliance, type, objectif, recompense)
+  -- v0.2.113 : l'expédition complète grave SES trois cibles : 5
+  -- feuilles, 1 quête de cartographe et 1 quête de naturaliste par
+  -- membre (récompense et coût identiques aux autres, 200 florins
+  -- par membre) ; les autres types laissent les cibles de quêtes
+  -- nulles.
+  insert into public.expeditions (alliance, type, objectif, recompense, cible_carto, cible_nat)
     values (
       ma_ligne.alliance,
       objectif,
-      (case objectif when 'feuilles' then 10 else 3 end) * greatest(membres, 1),
-      200 * greatest(membres, 1)
+      (case objectif when 'feuilles' then 10 when 'complete' then 5 else 3 end) * greatest(membres, 1),
+      200 * greatest(membres, 1),
+      case objectif when 'complete' then greatest(membres, 1) end,
+      case objectif when 'complete' then greatest(membres, 1) end
     );
   insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
     values (ma_ligne.alliance, moi, 'depense', 200, 'expédition : ' || objectif);
@@ -1722,7 +1809,7 @@ begin
   select * into l_expedition
     from public.expeditions e
     where e.alliance = ma_ligne.alliance
-      and e.type = metier
+      and (e.type = metier or e.type = 'complete')
       and e.atteinte_le is null
       and e.lancee_le + (e.duree_heures * interval '1 hour') > now()
     order by e.id desc
@@ -1730,11 +1817,29 @@ begin
   if not found then
     return 'sans_expedition';
   end if;
-  update public.expeditions
-    set marche = marche + 1
-    where id = l_expedition.id
-    returning * into l_expedition;
-  if l_expedition.marche >= l_expedition.objectif then
+  -- v0.2.113 : l'expédition complète compte la quête dans SA colonne
+  -- à elle ; les autres types gardent leur compteur unique.
+  if l_expedition.type = 'complete' then
+    if metier = 'cartographe' then
+      update public.expeditions
+        set pas_carto = pas_carto + 1
+        where id = l_expedition.id
+        returning * into l_expedition;
+    else
+      update public.expeditions
+        set pas_nat = pas_nat + 1
+        where id = l_expedition.id
+        returning * into l_expedition;
+    end if;
+  else
+    update public.expeditions
+      set marche = marche + 1
+      where id = l_expedition.id
+      returning * into l_expedition;
+  end if;
+  if l_expedition.marche >= l_expedition.objectif
+     and (l_expedition.cible_carto is null or l_expedition.pas_carto >= l_expedition.cible_carto)
+     and (l_expedition.cible_nat is null or l_expedition.pas_nat >= l_expedition.cible_nat) then
     update public.expeditions
       set atteinte_le = now()
       where id = l_expedition.id;
@@ -1807,12 +1912,18 @@ begin
     end if;
     -- L'expédition des feuilles compte les feuilles NOUVELLES de
     -- TOUS les membres ; l'objectif tombé encaisse la récompense.
-    if l_expedition.id is not null and l_expedition.type = 'feuilles' then
+    -- v0.2.113 : l'expédition complète compte ses feuilles dans
+    -- marche aussi, mais l'objectif ne tombe qu'avec les TROIS
+    -- cibles atteintes (les quêtes vivent dans leurs colonnes).
+    if l_expedition.id is not null and l_expedition.type in ('feuilles', 'complete') then
       update public.expeditions
         set marche = marche + nouvelles
         where id = l_expedition.id
         returning * into l_expedition;
-      if l_expedition.atteinte_le is null and l_expedition.marche >= l_expedition.objectif then
+      if l_expedition.atteinte_le is null
+         and l_expedition.marche >= l_expedition.objectif
+         and (l_expedition.cible_carto is null or l_expedition.pas_carto >= l_expedition.cible_carto)
+         and (l_expedition.cible_nat is null or l_expedition.pas_nat >= l_expedition.cible_nat) then
         update public.expeditions
           set atteinte_le = now()
           where id = l_expedition.id;
@@ -2798,6 +2909,378 @@ create policy rencontre_diffuse_par_son_proprietaire
     realtime.messages.extension in ('broadcast')
     and (select realtime.topic()) = 'rencontre:' || auth.uid()::text
   );
+
+-- ---------- 6octies. La Cartothèque de l'alliance (v0.2.114) ----------
+-- Redressement de Benjamin du 2026-12-27 : la cartothèque est une
+-- fonction de l'ALLIANCE. Tout membre grave sa feuille (le bouton 🖼
+-- de script.js) et la PROPOSE ; l'Archiviste et le Cartothécaire
+-- (son nouvel assistant) exposent la proposition dans la galerie ou
+-- l'écartent ; le Négociateur de cartes (nouvel assistant du
+-- Diplomate) FIXE le prix de vente (1 à 10 000 florins : il ne
+-- négocie pas, il fixe) ; le Diplomate met en vente, vend et achète
+-- de Caisse à Caisse ; la carte vendue devient un TROPHÉE chez
+-- l'alliance acheteuse. Le PNG vit dans un bucket Storage PUBLIC
+-- « cartes » (2 Mo par feuille, cap de 20 cartes vivantes par
+-- alliance) : le dépôt part du navigateur du membre, la proposition
+-- et tous les verdicts passent par les RPC security definer.
+
+-- Le bucket public : créé au recollage (idempotent), lisible par
+-- son URL publique (aucune police select nécessaire).
+insert into storage.buckets (id, name, public)
+values ('cartes', 'cartes', true)
+on conflict (id) do nothing;
+
+-- Le dépôt : un membre authentifié pose sa feuille dans le dossier
+-- de SON alliance (cartes/<alliance>/<feuille>.png). Jamais
+-- d'écrase ni d'effacement client : un retrait supprime la ligne,
+-- l'objet orphelin reste au bucket (le Dashboard le balaie).
+drop policy if exists cartes_deposees_par_les_membres on storage.objects;
+create policy cartes_deposees_par_les_membres
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'cartes'
+    and (storage.foldername(name))[1] = 'cartes'
+    and exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance::text = (storage.foldername(name))[2]
+    )
+  );
+
+-- La table des cartes : la proposition (exposee = false), la
+-- galerie (exposee = true), la vente (prix + en_vente) et le
+-- trophée (vendue_a). Le prix reste libre jusqu'à ce que le
+-- Négociateur le fixe dans ses bornes.
+create table if not exists public.cartes_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  createur uuid not null references public.profils (id) on delete cascade,
+  titre text not null default '',
+  fichier text not null,
+  exposee boolean not null default false,
+  prix integer,
+  en_vente boolean not null default false,
+  vendue_a bigint references public.alliances (id) on delete set null,
+  proposee_le timestamptz not null default now(),
+  vendue_le timestamptz,
+  constraint cartes_prix_juste check (prix is null or (prix >= 1 and prix <= 10000))
+);
+
+comment on table public.cartes_alliances is
+  'La Cartothèque de l''alliance : feuilles proposées, exposées, mises en vente et trophées achetés.';
+
+alter table public.cartes_alliances enable row level security;
+
+-- La lecture : les membres voient TOUTE la vie de leur alliance
+-- (propositions, galerie, vendues) et leurs trophées (vendue_a) ;
+-- les cartes EN VENTE se lisent de toute alliance authentifiée
+-- (c'est le Marché). Aucune écriture directe : tout passe par RPC.
+drop policy if exists cartes_lues_par_le_marche on public.cartes_alliances;
+create policy cartes_lues_par_le_marche
+  on public.cartes_alliances for select to authenticated
+  using (
+    exists (
+      select 1 from public.membres_alliances m1
+      where m1.arpenteur = auth.uid()
+        and (m1.alliance = cartes_alliances.alliance
+         or m1.alliance = cartes_alliances.vendue_a)
+    )
+    or cartes_alliances.en_vente
+  );
+
+-- Proposer sa feuille : tout membre, la feuille doit vivre dans le
+-- dossier de SON alliance, la Cartothèque plafonne à 20 cartes
+-- vivantes (propositions + galerie + trophées non vendus... : les
+-- cartes vendues ne comptent plus, les trophées restent).
+create or replace function public.proposer_carte(titre text, fichier text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  le_titre text;
+  le_chemin text;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  le_titre := trim(coalesce(titre, ''));
+  if le_titre = '' or length(le_titre) > 80 then
+    return 'titre_invalide';
+  end if;
+  le_chemin := trim(coalesce(fichier, ''));
+  if le_chemin not like 'cartes/' || ma_ligne.alliance || '/%' then
+    return 'fichier_invalide';
+  end if;
+  if (select count(*) from public.cartes_alliances
+      where alliance = ma_ligne.alliance and vendue_a is null) >= 20 then
+    return 'pleine';
+  end if;
+  insert into public.cartes_alliances (alliance, createur, titre, fichier)
+    values (ma_ligne.alliance, moi, le_titre, le_chemin);
+  return 'proposee';
+end;
+$$;
+
+-- Exposer la proposition (ou rien) : la main de l'Archiviste, du
+-- Cartothécaire ou du Grand Maître. La carte reste à son alliance,
+-- jamais une carte déjà vendue.
+create or replace function public.exposer_carte(carte bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_carte public.cartes_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if ma_ligne.role not in ('archiviste', 'cartothequaire', 'gm') then
+    return 'interdit';
+  end if;
+  select * into la_carte from public.cartes_alliances where id = carte;
+  if la_carte.id is null then
+    return 'inconnue';
+  end if;
+  if la_carte.alliance <> ma_ligne.alliance then
+    return 'hors_alliance';
+  end if;
+  if la_carte.vendue_a is not null then
+    return 'deja_vendue';
+  end if;
+  update public.cartes_alliances set exposee = true
+    where id = la_carte.id;
+  return 'exposee';
+end;
+$$;
+
+-- Écarter une proposition ou retirer une feuille de la galerie :
+-- la LIGNE disparaît (l'objet du bucket reste, le Dashboard balaie).
+create or replace function public.retirer_carte(carte bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_carte public.cartes_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if ma_ligne.role not in ('archiviste', 'cartothequaire', 'gm') then
+    return 'interdit';
+  end if;
+  select * into la_carte from public.cartes_alliances where id = carte;
+  if la_carte.id is null then
+    return 'inconnue';
+  end if;
+  if la_carte.alliance <> ma_ligne.alliance then
+    return 'hors_alliance';
+  end if;
+  if la_carte.vendue_a is not null then
+    return 'deja_vendue';
+  end if;
+  delete from public.cartes_alliances where id = la_carte.id;
+  return 'retiree';
+end;
+$$;
+
+-- Fixer le prix : la main du Négociateur de cartes ou du Grand
+-- Maître, sur une carte EXPOSÉE de son alliance. Il ne négocie
+-- pas, il fixe : 1 à 10 000 florins.
+create or replace function public.fixer_prix_carte(carte bigint, prix integer)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_carte public.cartes_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if ma_ligne.role not in ('negociateur', 'gm') then
+    return 'interdit';
+  end if;
+  if prix is null or prix < 1 or prix > 10000 then
+    return 'prix_invalide';
+  end if;
+  select * into la_carte from public.cartes_alliances where id = carte;
+  if la_carte.id is null then
+    return 'inconnue';
+  end if;
+  if la_carte.alliance <> ma_ligne.alliance then
+    return 'hors_alliance';
+  end if;
+  if la_carte.vendue_a is not null then
+    return 'deja_vendue';
+  end if;
+  if not la_carte.exposee then
+    return 'pas_exposee';
+  end if;
+  update public.cartes_alliances set prix = prix
+    where id = la_carte.id;
+  return 'fixe';
+end;
+$$;
+
+-- Mettre en vente (ou retirer de la vente) : la main du Diplomate
+-- ou du Grand Maître. La vente exige une carte exposée et un prix
+-- fixé.
+create or replace function public.mettre_en_vente(carte bigint, vendre boolean)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_carte public.cartes_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if ma_ligne.role not in ('diplomate', 'gm') then
+    return 'interdit';
+  end if;
+  select * into la_carte from public.cartes_alliances where id = carte;
+  if la_carte.id is null then
+    return 'inconnue';
+  end if;
+  if la_carte.alliance <> ma_ligne.alliance then
+    return 'hors_alliance';
+  end if;
+  if la_carte.vendue_a is not null then
+    return 'deja_vendue';
+  end if;
+  if vendre and not la_carte.exposee then
+    return 'pas_exposee';
+  end if;
+  if vendre and la_carte.prix is null then
+    return 'prix_manquant';
+  end if;
+  update public.cartes_alliances set en_vente = vendre
+    where id = la_carte.id;
+  if vendre then
+    return 'en_vente';
+  end if;
+  return 'hors_vente';
+end;
+$$;
+
+-- Acheter la carte d'une AUTRE alliance : la main du Diplomate ou
+-- du Grand Maître de l'acheteuse. Le prix passe de Caisse à Caisse,
+-- deux écritures rejoignent les journaux, l'annonce part au
+-- tableau des DEUX alliances, et la carte devient un trophée chez
+-- l'acheteuse.
+create or replace function public.acheter_carte(carte bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_carte public.cartes_alliances%rowtype;
+  le_prix integer;
+  nom_acheteuse text;
+  nom_vendeuse text;
+  le_pseudo text;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if ma_ligne.role not in ('diplomate', 'gm') then
+    return 'interdit';
+  end if;
+  select * into la_carte from public.cartes_alliances where id = carte;
+  if la_carte.id is null then
+    return 'inconnue';
+  end if;
+  if la_carte.alliance = ma_ligne.alliance then
+    return 'chez_soi';
+  end if;
+  if la_carte.vendue_a is not null then
+    return 'deja_vendue';
+  end if;
+  if not la_carte.en_vente or not la_carte.exposee then
+    return 'hors_vente';
+  end if;
+  if la_carte.prix is null then
+    return 'prix_manquant';
+  end if;
+  le_prix := la_carte.prix;
+  if (select tresorerie from public.alliances where id = ma_ligne.alliance) < le_prix then
+    return 'caisse_insuffisante';
+  end if;
+  select nom into nom_acheteuse from public.alliances where id = ma_ligne.alliance;
+  select nom into nom_vendeuse from public.alliances where id = la_carte.alliance;
+  select pseudo into le_pseudo from public.profils where id = moi;
+  update public.alliances
+    set tresorerie = tresorerie + le_prix
+    where id = la_carte.alliance;
+  update public.alliances
+    set tresorerie = tresorerie - le_prix
+    where id = ma_ligne.alliance;
+  update public.cartes_alliances
+    set vendue_a = ma_ligne.alliance, vendue_le = now(), en_vente = false
+    where id = la_carte.id;
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (la_carte.alliance, moi, 'vente', le_prix,
+            'carte vendue : « ' || la_carte.titre || ' » à ' || nom_acheteuse);
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (ma_ligne.alliance, moi, 'carte', le_prix,
+            'carte achetée : « ' || la_carte.titre || ' » chez ' || nom_vendeuse);
+  insert into public.tableau_alliances (alliance, auteur, nature, texte)
+    values (la_carte.alliance, moi, 'carte',
+            'Carte vendue : « ' || la_carte.titre || ' » part chez ' || nom_acheteuse ||
+            ' pour ' || le_prix || ' florins.');
+  insert into public.tableau_alliances (alliance, auteur, nature, texte)
+    values (ma_ligne.alliance, moi, 'carte',
+            'Carte achetée : « ' || la_carte.titre || ' » arrive de ' || nom_vendeuse ||
+            ' pour ' || le_prix || ' florins, elle rejoint les trophées.');
+  return 'achetee';
+end;
+$$;
 
 -- ---------- 7. Le Nuage : la sauvegarde de compte (v0.2.73) ----------
 -- Incident du 2026-12-26 : « Effacer et réinitialiser » du site emporte

@@ -80,8 +80,18 @@
    v0.2.112 : le nom change pour livrer la carte qui rejoint
    l'arpenteur à l'ouverture : le premier fix GPS recentre la vue
    d'elle-même, le bouton Localiser garde son métier (script.js
-   est servi à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-112";
+   est servi à l'arpenteur, la règle s'applique).
+   v0.2.113 : le nom change pour livrer l'expédition complète :
+   5 feuilles, 1 quête de cartographe et 1 quête de naturaliste
+   par membre, les trois cibles ensemble (alliance.js est servi à
+   l'arpenteur, la règle s'applique).
+   v0.2.114 : le nom change pour livrer la Cartothèque de
+   l'alliance : chaque membre propose sa feuille gravée,
+   l'Archiviste et le Cartothécaire l'exposent, le Négociateur
+   fixe le prix, le Diplomate vend et achète au Marché des cartes
+   (alliance.js et script.js sont servis à l'arpenteur, la règle
+   s'applique). */
+var CACHE = "guilde-cartographes-v0-2-114";
 var ASSETS = [
   "./",
   "./index.html",
