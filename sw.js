@@ -54,8 +54,21 @@
    portée de main : le 401 du Cabinet nomme son vrai coupable
    (relais Supabase ou Pl@ntNet) et le volet 🌿 permet de changer
    une clé déjà enregistrée (naturaliste.js est servi à
+   l'arpenteur, la règle s'applique).
+   v0.2.108 : le nom change pour livrer le but collectif des
+   expéditions : l'objectif « Feuilles trouvées » se compte au
+   total de l'alliance, plus par membre (alliance.js est servi à
+   l'arpenteur, la règle s'applique) ; le saut rattrape au passage
+   les livraisons 105 à 107, qui avaient changé le commentaire
+   mais laissé le nom figé à v0-2-104 (le service worker changé
+   octet par octet forçait déjà le remplissage cache: "reload",
+   aucun arpenteur n'a été servi figé).
+   v0.2.109 : le nom change pour livrer le rythme par membre des
+   expéditions (10 feuilles par membre, récompense 200 florins par
+   membre) et le barème des Charges décalé d'un cran vers la
+   Caisse, Grand Maître compris (alliance.js est servi à
    l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-104";
+var CACHE = "guilde-cartographes-v0-2-109";
 var ASSETS = [
   "./",
   "./index.html",

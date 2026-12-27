@@ -252,7 +252,36 @@
    consommé à la peinture du bloc) porte l'approche
    (regarderApproche, appelée par chaque fix GPS de script.js) et
    le clic ⛺ (ouvrirAvantPoste) : le panneau s'ouvre LUI-MÊME à
-   250 m du poste le plus proche. AUCUN SQL. */
+   250 m du poste le plus proche. AUCUN SQL.
+   v0.2.108 : LE BUT COLLECTIF DES EXPÉDITIONS (demande de
+   Benjamin du 2026-12-27 : « pour les expéditions cartographiques,
+   50 nouvelles feuilles par membre c'est trop, il faut 50
+   nouvelles feuilles au total à 3 membres »). L'objectif
+   « Feuilles trouvées » se grave à 50 AU TOTAL de l'alliance,
+   quel que soit son nombre de membres : le multiplicateur par
+   membre quitte les feuilles (il reste aux quêtes, 3 par membre,
+   et à la récompense, 25 florins par membre). Le verdict vit au
+   serveur dans lancer_expedition (schéma à recoller), le volet
+   n'affiche que l'objectif gravé, son détail dit « au total ».
+   v0.2.109 : LE RYTHME PAR MEMBRE ET LE BARÈME DÉCALÉ (demande de
+   Benjamin du 2026-12-27 : « il faut que cela augmente de manière
+   logique en fonction des membres, on va plutôt dire 10 feuilles
+   par membre pour les expéditions carto. Il faut également que
+   les récompenses soient plus importantes [...] je suis grand
+   maître et je touche 40 % des charges alors que je devrais
+   toucher 20 % et le reste aller à la guilde, pourquoi ? »).
+   Expéditions : l'objectif FEUILLES passe à 10 PAR MEMBRE (le
+   total fixe de la v0.2.108 ne grandissait pas avec l'alliance) et
+   la récompense triple à 200 florins PAR MEMBRE (elle va entière
+   à la Caisse, qui paie 200 pour lancer ; arbitré : 200 fl par
+   membre), le verdict vit au serveur dans lancer_expedition
+   (schéma à recoller). Charges : NON, le 40/60 du Grand Maître
+   n'était pas un bug mais l'arbitrage v0.2.77 (plus le siège est
+   haut, plus large va la Caisse ; le serveur ne revalide pas la
+   part, il crédite le montant versé) ; arbitré à présent :
+   l'échelle ENTIÈRE se décale d'un cran vers la Caisse (Compagnon
+   60/40, officiers 50/50, conseillers 40/60, Chancelier 30/70,
+   Grand Maître 20/80), le barème vit dans PARTS_CAISSE. */
 (function () {
   "use strict";
 
@@ -1339,13 +1368,16 @@
   // La part de la récompense qui va à la CAISSE, par siège : plus le siège
   // est haut dans la hiérarchie, plus large va la Caisse (arbitré par
   // Benjamin le 2026-12-27 : « plus on monte dans la hiérarchie, moins on
-  // gagne de florins proportionnellement »).
+  // gagne de florins proportionnellement » ; décalé le même jour en
+  // v0.2.109 : « je suis grand maître et je touche 40 % des charges
+  // alors que je devrais toucher 20 % et le reste aller à la guilde »,
+  // toute l'échelle glisse d'un cran vers la Caisse).
   var PARTS_CAISSE = {
-    compagnon: 20,
-    eclaireur: 30, intendant: 30, marechal: 35,
-    archiviste: 40, carto: 40, diplomate: 40, naturaliste: 40, ornitho: 40,
-    tresorier: 50, chancelier: 50,
-    gm: 60
+    compagnon: 40,
+    eclaireur: 50, intendant: 50, marechal: 50,
+    archiviste: 60, carto: 60, diplomate: 60, naturaliste: 60, ornitho: 60,
+    tresorier: 70, chancelier: 70,
+    gm: 80
   };
 
   // Les Charges de chaque siège : deux par siège au premier étage, chacune
@@ -2560,7 +2592,7 @@
   // les mêmes) : les feuilles marchées, les quêtes de cartographe
   // rendues, les quêtes de naturaliste rendues.
   var TYPES_EXPEDITION = [
-    { cle: "feuilles", nom: "Feuilles trouvées", detail: "50 feuilles nouvelles par membre" },
+    { cle: "feuilles", nom: "Feuilles trouvées", detail: "10 feuilles nouvelles par membre" },
     { cle: "cartographe", nom: "Quêtes de cartographe", detail: "3 commissions rendues par membre" },
     { cle: "naturaliste", nom: "Quêtes de naturaliste", detail: "3 commissions de botanique par membre" }
   ];

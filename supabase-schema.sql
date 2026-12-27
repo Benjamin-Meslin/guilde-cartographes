@@ -1664,12 +1664,23 @@ begin
   update public.alliances
     set tresorerie = tresorerie - 200
     where id = ma_ligne.alliance;
+  -- v0.2.109 : arbitrage de Benjamin du 2026-12-27 (« il faut que
+  -- cela augmente de manière logique en fonction des membres, on va
+  -- plutôt dire 10 feuilles par membre pour les expéditions carto.
+  -- Il faut également que les récompenses soient plus importantes,
+  -- puisqu'une bonne partie va à la Guilde et que les expéditions
+  -- coûtent 200 florins ») : l'objectif FEUILLES revient AU RYTHME
+  -- PAR MEMBRE, à 10 feuilles (le v0.2.108 comptait 50 au total,
+  -- raide pour une petite alliance ; le v0.2.85 comptait 50 par
+  -- membre, trop), et la récompense triple : 200 florins par membre
+  -- (600 pour 3 membres, contre les 200 du lancement). Les quêtes
+  -- restent à 3 par membre.
   insert into public.expeditions (alliance, type, objectif, recompense)
     values (
       ma_ligne.alliance,
       objectif,
-      (case objectif when 'feuilles' then 50 else 3 end) * greatest(membres, 1),
-      25 * greatest(membres, 1)
+      (case objectif when 'feuilles' then 10 else 3 end) * greatest(membres, 1),
+      200 * greatest(membres, 1)
     );
   insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
     values (ma_ligne.alliance, moi, 'depense', 200, 'expédition : ' || objectif);
