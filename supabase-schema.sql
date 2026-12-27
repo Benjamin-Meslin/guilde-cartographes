@@ -738,7 +738,80 @@ begin
           where d.alliance = a.id and d.verdict is null
           order by d.id desc
         ) t
-      ), '[]'::json)
+      ), '[]'::json),
+      -- v0.2.83 : les ornements de banderole possédés (achetés à la
+      -- Caisse), et les primes versées aux membres, les 10 dernières
+      -- d'abord ('a_moi' dit si l'une m'attend encore à prendre).
+      'ornements', coalesce((
+        select json_agg(o.article order by o.id)
+        from public.ornements_alliances o
+        where o.alliance = a.id
+      ), '[]'::json),
+      'primes', coalesce((
+        select json_agg(json_build_object(
+          'id', t.id,
+          'donateur', t.donateur_pseudo,
+          'beneficiaire', t.beneficiaire_pseudo,
+          'montant', t.montant,
+          'libelle', t.libelle,
+          'quand', extract(epoch from t.quand),
+          'prise', t.prise_le is not null,
+          'a_moi', t.beneficiaire = moi
+        ))
+        from (
+          select pr.id, pa.pseudo as donateur_pseudo, pb.pseudo as beneficiaire_pseudo,
+                 pr.beneficiaire, pr.montant, pr.libelle, pr.quand, pr.prise_le
+          from public.primes_alliances pr
+            join public.profils pa on pa.id = pr.donateur
+            join public.profils pb on pb.id = pr.beneficiaire
+          where pr.alliance = a.id
+          order by pr.id desc
+          limit 10
+        ) t
+      ), '[]'::json),
+      -- v0.2.85 : l'expédition en cours (ou null) : le type, la
+      -- marche, l'objectif, la récompense et l'heure de fin ; le
+      -- volet Alliance en tire la barre et le compte à rebours.
+      'expedition', (
+        select json_build_object(
+          'type', e.type,
+          'objectif', e.objectif,
+          'marche', e.marche,
+          'recompense', e.recompense,
+          'fin', extract(epoch from e.lancee_le) + (e.duree_heures * 3600),
+          'atteinte', (e.atteinte_le is not null)
+        )
+        from public.expeditions e
+        where e.alliance = a.id
+          and e.lancee_le + (e.duree_heures * interval '1 hour') > now()
+        order by e.id desc
+        limit 1
+      ),
+      -- v0.2.86 : les avants-postes de l'alliance (lieux réels où le
+      -- tableau se lit) et MA nomination pendante (le siège attend
+      -- mon passage à un avant-poste, ou null).
+      'avant_postes', coalesce((
+        select json_agg(json_build_object(
+          'id', o.id,
+          'nom', o.nom,
+          'lat', o.latitude,
+          'lon', o.longitude
+        ) order by o.id)
+        from public.avant_postes o
+        where o.alliance = a.id
+      ), '[]'::json),
+      'ma_nomination', (
+        select json_build_object(
+          'nouveau', n.nouveau_role,
+          'acteur', pa.pseudo,
+          'quand', extract(epoch from n.quand)
+        )
+        from public.nominations n
+          join public.profils pa on pa.id = n.acteur
+        where n.membre = moi and n.acceptee_le is null
+        order by n.id desc
+        limit 1
+      )
     )
     from public.alliances a
     where a.id = ma_ligne.alliance
@@ -823,6 +896,13 @@ $$;
 -- reste locale au premier étage (mêmes moteurs que les commissions) ;
 -- la validation serveur de la progression viendra avec les Charges
 -- authentifiées côté base (design v1, point (e)).
+-- v0.2.83 : la prime porte AUSSI la renommée, 10 points fixes par
+-- Charge finie (arbitré par Benjamin le 2026-12-27), et le niveau
+-- suit les paliers (100, 300, 700, 1500 points). L'ancienne fonction
+-- tombe avant la nouvelle (remède 42P13, déjà appliqué à mes_amis et
+-- envoyer_pigeon).
+drop function if exists public.verser_prime_charge(integer, text);
+
 create or replace function public.verser_prime_charge(montant integer, libelle text)
 returns text
 language plpgsql
@@ -845,7 +925,9 @@ begin
     return 'pas_membre';
   end if;
   update public.alliances
-    set tresorerie = tresorerie + montant
+    set tresorerie = tresorerie + montant,
+        renommee = renommee + 10,
+        niveau = public.niveau_alliance(renommee + 10)
     where id = ma_ligne.alliance;
   insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
     values (ma_ligne.alliance, moi, 'prime', montant,
@@ -907,6 +989,7 @@ declare
   sa_ligne public.membres_alliances%rowtype;
   ancien text;
   occupant integer;
+  le_pseudo text;
 begin
   if moi is null then
     return 'hors_session';
@@ -993,19 +1076,33 @@ begin
     end if;
   end if;
   ancien := sa_ligne.role;
-  update public.membres_alliances set role = nouveau, nomme_par = moi
-    where arpenteur = membre;
-  -- le transfert du titre : l'ancien Grand Maître rejoint le corps.
-  if nouveau = 'gm' then
-    update public.membres_alliances set role = 'compagnon'
-      where arpenteur = moi;
-  end if;
-  insert into public.nominations (alliance, acteur, membre, ancien_role, nouveau_role)
-    values (ma_ligne.alliance, moi, membre, ancien, nouveau);
+  select pseudo into le_pseudo from public.profils where id = membre;
+  insert into public.nominations (alliance, acteur, membre, ancien_role, nouveau_role, acceptee_le)
+    values (ma_ligne.alliance, moi, membre, ancien, nouveau,
+            case when nouveau = 'compagnon' then now() else null end);
   -- v0.2.81 : une fois nommé, l'arpenteur n'a plus de demande de
   -- siège en attente : elle est exaucée ou dépassée.
   delete from public.demandes_postes
     where demandeur = membre and verdict is null;
+  -- v0.2.86 (arbitrage de Benjamin) : les RÔLES se prennent SUR
+  -- PLACE, à un avant-poste de l'alliance, et l'officialisation est
+  -- PUBLIQUE. Une rétrogradation n'attend personne : le siège se
+  -- quitte sans l'accord du rétrogradé, l'annonce rejoint le tableau.
+  if nouveau = 'compagnon' then
+    update public.membres_alliances set role = 'compagnon', nomme_par = moi
+      where arpenteur = membre;
+    insert into public.tableau_alliances (alliance, auteur, nature, texte)
+      values (ma_ligne.alliance, moi, 'role',
+              'Rétrogradation : ' || le_pseudo || ' redevient compagnon.');
+    return 'retrograde';
+  end if;
+  -- une promotion grave la nomination PENDANTE : le rôle ne change
+  -- de main que lorsque le nommé l'accepte à un avant-poste, et
+  -- l'annonce publique prévient toute l'alliance.
+  insert into public.tableau_alliances (alliance, auteur, nature, texte)
+    values (ma_ligne.alliance, moi, 'role',
+            'La Cour nomme ' || le_pseudo || ' au siège de ' || nouveau ||
+            ' : rendez-vous à un avant-poste pour l''accepter.');
   return 'nomme';
 end;
 $$;
@@ -1172,6 +1269,800 @@ begin
   -- siège déjà tenu, main dépassée, membre parti : la demande
   -- reste sur la table, le verdict se lit et se juge.
   return verdict;
+end;
+$$;
+
+-- ----- La renommée, les niveaux, la Boutique et les primes (v0.2.83) -----
+-- Design « Alliances vivantes » point (d), arbitré par Benjamin le
+-- 2026-12-27 : la renommée est une JAUGE COLLECTIVE, pas de l'argent
+-- (« la Caisse achète, la jauge fait grandir »). Chaque Charge finie
+-- verse 10 POINTS DE RENOMMÉE (points fixes, arbitré), les paliers
+-- montent l'alliance de NIVEAU : 100, 300, 700 puis 1500 points.
+-- Chaque palier ouvre UNE PLACE DE CHARGE en plus et, selon le
+-- palier, un ornement de banderole (niveaux 2 et 4) ou un sceau
+-- amélioré (niveaux 3 et 5) : ces gains de palier se déduisent du
+-- niveau côté client, rien ne se grave ici.
+-- La Boutique achète des ornements de banderole À LA CAISSE et les
+-- primes versées aux membres y puisent aussi : JAMAIS de retrait
+-- personnel (le garde-fou du Comptoir tient : pas de prime à
+-- soi-même), le Trésorier opère jusqu'à 100 florins, au-delà le
+-- sceau du Grand Maître ou du Chancelier est requis (design : ici
+-- tranché par le rôle de l'appelant, sans workflow d'approbation).
+-- Tout passe par RPC : le catalogue des ornements est gravé côté
+-- serveur, le client n'en tient que le miroir d'affichage.
+
+-- Le niveau d'une alliance, miroir des paliers de renommée.
+create or replace function public.niveau_alliance(points integer)
+returns integer
+language sql
+as $$
+  select case
+    when points >= 1500 then 5
+    when points >= 700 then 4
+    when points >= 300 then 3
+    when points >= 100 then 2
+    else 1
+  end;
+$$;
+
+-- Les ornements de banderole possédés : un par alliance et article,
+-- gravés à l'achat (le RPC seul écrit, jamais le navigateur).
+create table if not exists public.ornements_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  article text not null,
+  achete uuid not null references public.profils (id) on delete cascade,
+  quand timestamptz not null default now(),
+  unique (alliance, article)
+);
+
+alter table public.ornements_alliances enable row level security;
+
+drop policy if exists ornements_lus_par_les_membres on public.ornements_alliances;
+create policy ornements_lus_par_les_membres
+  on public.ornements_alliances for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = ornements_alliances.alliance
+    )
+  );
+
+-- Acheter un ornement : le catalogue est gravé ICI (le client n'en
+-- tient que le miroir). Tout ornement coûte plus de 100 florins :
+-- l'achat vit au sceau du Grand Maître ou du Chancelier, le
+-- Trésorier reçoit 'accord_requis' (le garde-fou du design).
+create or replace function public.acheter_ornement(ornement text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  l_article text;
+  le_prix integer;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  l_article := trim(coalesce(ornement, ''));
+  le_prix := case l_article
+    when 'lauriers' then 250
+    when 'etoile' then 500
+    when 'rose' then 1000
+    when 'couronne' then 2500
+    else null
+  end;
+  if le_prix is null then
+    return 'article_inconnu';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if ma_ligne.role not in ('gm', 'chancelier') then
+    return 'accord_requis';
+  end if;
+  if exists (
+    select 1 from public.ornements_alliances
+    where alliance = ma_ligne.alliance and article = l_article
+  ) then
+    return 'deja_achete';
+  end if;
+  if (select tresorerie from public.alliances where id = ma_ligne.alliance) < le_prix then
+    return 'caisse_insuffisante';
+  end if;
+  update public.alliances
+    set tresorerie = tresorerie - le_prix
+    where id = ma_ligne.alliance;
+  insert into public.ornements_alliances (alliance, achete, article)
+    values (ma_ligne.alliance, moi, l_article);
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (ma_ligne.alliance, moi, 'depense', le_prix, 'ornement de banderole : ' || l_article);
+  return 'ornement_achete';
+end;
+$$;
+
+-- Les primes versées aux membres depuis la Caisse : la prime se
+-- RÉCLAME par son bénéficiaire (la bourse reste LOCALE, le serveur
+-- ne la voit jamais : prendre_prime marque la prime, le client
+-- crédite alors sa bourse, même patron que le colis du pigeon).
+create table if not exists public.primes_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  donateur uuid not null references public.profils (id) on delete cascade,
+  beneficiaire uuid not null references public.profils (id) on delete cascade,
+  montant integer not null check (montant >= 1),
+  libelle text not null default '',
+  quand timestamptz not null default now(),
+  prise_le timestamptz
+);
+
+alter table public.primes_alliances enable row level security;
+
+drop policy if exists primes_lues_par_les_membres on public.primes_alliances;
+create policy primes_lues_par_les_membres
+  on public.primes_alliances for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = primes_alliances.alliance
+    )
+  );
+
+-- Verser une prime à un membre : le Grand Maître et le Chancelier
+-- opèrent jusqu'à 1000 florins, le Trésorier jusqu'à 100 (au-delà :
+-- accord_requis, le garde-fou du design), personne ne se prime
+-- soi-même (jamais de retrait personnel). La Caisse paie à la
+-- signature, la prime attend son bénéficiaire.
+create or replace function public.verser_prime_membre(beneficiaire uuid, montant integer, libelle text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  sa_ligne public.membres_alliances%rowtype;
+  son_pseudo text;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if montant is null or montant < 1 or montant > 1000 then
+    return 'montant_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if beneficiaire is null or beneficiaire = moi then
+    return 'pas_soi_meme';
+  end if;
+  if ma_ligne.role not in ('gm', 'chancelier', 'tresorier') then
+    return 'interdit';
+  end if;
+  if ma_ligne.role = 'tresorier' and montant > 100 then
+    return 'accord_requis';
+  end if;
+  select * into sa_ligne from public.membres_alliances
+  where arpenteur = beneficiaire and alliance = ma_ligne.alliance;
+  if not found then
+    return 'destinataire_inconnu';
+  end if;
+  if (select tresorerie from public.alliances where id = ma_ligne.alliance) < montant then
+    return 'caisse_insuffisante';
+  end if;
+  select pseudo into son_pseudo from public.profils where id = beneficiaire;
+  update public.alliances
+    set tresorerie = tresorerie - montant
+    where id = ma_ligne.alliance;
+  insert into public.primes_alliances (alliance, donateur, beneficiaire, montant, libelle)
+    values (ma_ligne.alliance, moi, beneficiaire, montant,
+      coalesce(nullif(trim(libelle), ''), 'prime de la Guilde'));
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (ma_ligne.alliance, moi, 'prime', montant, 'prime à ' || coalesce(son_pseudo, 'un arpenteur'));
+  return 'prime_versee';
+end;
+$$;
+
+-- Prendre sa prime : le bénéficiaire seul, une fois. Le montant a
+-- déjà quitté la Caisse au versement ; la prise ne fait que marquer
+-- (le client crédite alors sa bourse locale, au verdict 'prise').
+create or replace function public.prendre_prime(la_prime bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  la_ligne public.primes_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into la_ligne from public.primes_alliances
+  where id = la_prime for update;
+  if not found then
+    return 'introuvable';
+  end if;
+  if la_ligne.beneficiaire <> moi then
+    return 'interdit';
+  end if;
+  if la_ligne.prise_le is not null then
+    return 'deja_prise';
+  end if;
+  update public.primes_alliances
+    set prise_le = now()
+    where id = la_prime;
+  return 'prise';
+end;
+$$;
+
+-- ---------- 6bis. La part cartographiée de l'alliance (v0.2.84 + v0.2.85) ----------
+-- Demande de Benjamin le 2026-12-27 : « la cartographie faite par un
+-- membre de l'alliance cartographie également pour les autres membres
+-- (+0,5 florin par feuille cartographiée pour l'alliance) », retouchée
+-- quatre fois le jour même. Design final : TOUTE feuille NOUVELLE
+-- marchée par un membre, même hors expédition, verse un DEMI-FLORIN
+-- à la Caisse commune (le fin gravier marchée du Core, jamais le
+-- papier pré-cartographié de la Guilde) ; le client annonce les CLÉS
+-- de ses feuilles (morcelées par 1000, borne anti-spam), le serveur
+-- dédoublonne par alliance : une feuille ne paie qu'une fois. La
+-- Caisse est en florins ENTIERS, les demi-florins se bankent dans le
+-- compteur feuilles_partagees (1 florin versé toutes les 2 feuilles,
+-- jamais perdu, jamais arrondi). Les clés servent AUSSI d'Atlas
+-- partagé : pendant une expédition (6ter), les feuilles nouvelles
+-- rejoignent la carte des autres membres ; hors expédition, la
+-- feuille paie pour la Caisse mais NE rejoint PAS l'atlas, rien ne
+-- se simplifie au seul pas GPS (arbitrage de Benjamin). Le client ne
+-- CRÉDITE RIEN : le serveur tient la Caisse et l'atlas.
+
+alter table public.alliances
+  add column if not exists feuilles_partagees integer not null default 0;
+
+comment on column public.alliances.feuilles_partagees is
+  'Les feuilles cartographiées par les membres : un demi-florin chacune, bankées ici et versées à la Caisse par florins entiers (1 toutes les 2 feuilles).';
+
+-- L'Atlas de l'alliance : une ligne par feuille NOUVELLE annoncée par
+-- un membre (cle = la cellule du fin gravier, la même que le
+-- brouillard du Core). Le serveur dédoublonne par (alliance, cle) :
+-- personne ne paie ni ne partage deux fois la même feuille. La
+-- colonne partagee dit si la feuille a rejoint l'Atlas partagé (elle
+-- ne le fait que pendant une expédition, voir 6ter).
+create table if not exists public.feuilles_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  cle text not null,
+  par uuid not null references public.profils (id) on delete cascade,
+  partagee boolean not null default false,
+  quand timestamptz not null default now(),
+  unique (alliance, cle)
+);
+
+alter table public.feuilles_alliances enable row level security;
+
+drop policy if exists feuilles_lues_par_les_membres on public.feuilles_alliances;
+create policy feuilles_lues_par_les_membres
+  on public.feuilles_alliances for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = feuilles_alliances.alliance
+    )
+  );
+
+-- ---------- 6ter. Les expéditions de l'alliance (v0.2.85) ----------
+-- Arbitrage final de Benjamin (2026-12-27) : « les florins de
+-- l'alliance servent en fait à lancer des expéditions (par exemple
+-- 200 florins = un jour d'expédition) » ; le lanceur, Grand Maître
+-- ou Chancelier, CHOISIT l'objectif : feuilles trouvées, quêtes de
+-- cartographe rendues ou quêtes de naturaliste rendues (les
+-- commissions de botanique comptent naturaliste, les autres
+-- cartographe) ; « il faudrait tout de même que tout le monde
+-- puisse participer » : l'objectif compte les pas de TOUS les
+-- membres, et l'objectif comme la récompense suivent la TAILLE de
+-- l'alliance pour ne pas défavoriser les petites (50 feuilles ou
+-- 3 quêtes PAR MEMBRE, 25 florins PAR MEMBRE). Pendant l'expédition,
+-- l'ATLAS PARTAGÉ s'ouvre : les feuilles NOUVELLES marchées
+-- rejoignent la carte des autres membres (sans payer la prime ni la
+-- part, elles ne re-contribuent jamais : seules TES feuilles
+-- partent). Une expédition à la fois, une seule récompense par
+-- expédition, le serveur tranche tout.
+
+create table if not exists public.expeditions (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  type text not null check (type in ('feuilles', 'cartographe', 'naturaliste')),
+  objectif integer not null,
+  marche integer not null default 0,
+  recompense integer not null,
+  lancee_le timestamptz not null default now(),
+  duree_heures integer not null default 24,
+  atteinte_le timestamptz
+);
+
+alter table public.expeditions enable row level security;
+
+drop policy if exists expeditions_lues_par_les_membres on public.expeditions;
+create policy expeditions_lues_par_les_membres
+  on public.expeditions for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = expeditions.alliance
+    )
+  );
+
+-- Lancer l'expédition : le sceau du Grand Maître ou du Chancelier
+-- (patron de acheter_ornement), la Caisse paie 200 florins pour
+-- 24 heures, jamais deux expéditions à la fois. L'objectif et la
+-- récompense se gravent ICI, à la taille de l'alliance du jour.
+create or replace function public.lancer_expedition(objectif text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  membres integer;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if objectif is null or objectif not in ('feuilles', 'cartographe', 'naturaliste') then
+    return 'objectif_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if ma_ligne.role not in ('gm', 'chancelier') then
+    return 'accord_requis';
+  end if;
+  if exists (
+    select 1 from public.expeditions e
+    where e.alliance = ma_ligne.alliance
+      and e.lancee_le + (e.duree_heures * interval '1 hour') > now()
+  ) then
+    return 'expedition_en_cours';
+  end if;
+  if (select tresorerie from public.alliances where id = ma_ligne.alliance) < 200 then
+    return 'caisse_insuffisante';
+  end if;
+  select count(*) into membres from public.membres_alliances where alliance = ma_ligne.alliance;
+  update public.alliances
+    set tresorerie = tresorerie - 200
+    where id = ma_ligne.alliance;
+  insert into public.expeditions (alliance, type, objectif, recompense)
+    values (
+      ma_ligne.alliance,
+      objectif,
+      (case objectif when 'feuilles' then 50 else 3 end) * greatest(membres, 1),
+      25 * greatest(membres, 1)
+    );
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (ma_ligne.alliance, moi, 'depense', 200, 'expédition : ' || objectif);
+  -- v0.2.86 : l'annonce part SEULE au tableau, l'alliance entière la
+  -- lit aux avants-postes.
+  insert into public.tableau_alliances (alliance, auteur, nature, texte)
+    values (ma_ligne.alliance, moi, 'expedition',
+            'Une expédition part : ' || objectif ||
+            '. L''Atlas partagé est ouvert, bonne route à tous.');
+  return 'expedition_lancee';
+end;
+$$;
+
+-- La quête rendue compte pour l'expédition du même métier : le client
+-- honnête ne compte que les commissions réellement accomplies (même
+-- confiance que les feuilles), le serveur borne le reste, une seule
+-- récompense par expédition.
+create or replace function public.rendre_quete(metier text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  l_expedition public.expeditions%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if metier is null or metier not in ('cartographe', 'naturaliste') then
+    return 'metier_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  select * into l_expedition
+    from public.expeditions e
+    where e.alliance = ma_ligne.alliance
+      and e.type = metier
+      and e.atteinte_le is null
+      and e.lancee_le + (e.duree_heures * interval '1 hour') > now()
+    order by e.id desc
+    limit 1;
+  if not found then
+    return 'sans_expedition';
+  end if;
+  update public.expeditions
+    set marche = marche + 1
+    where id = l_expedition.id
+    returning * into l_expedition;
+  if l_expedition.marche >= l_expedition.objectif then
+    update public.expeditions
+      set atteinte_le = now()
+      where id = l_expedition.id;
+    update public.alliances
+      set tresorerie = tresorerie + l_expedition.recompense
+      where id = ma_ligne.alliance;
+    insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+      values (ma_ligne.alliance, moi, 'expedition', l_expedition.recompense,
+              'objectif d''expédition atteint : ' || metier);
+    return 'objectif_atteint';
+  end if;
+  return 'quete_comptee';
+end;
+$$;
+
+-- Remède 42P13 : la signature de la part cartographiée change (le
+-- nombre devient un tableau de clés), l'ancienne tombe d'abord.
+drop function if exists public.cartographier_feuilles(nb integer);
+
+create or replace function public.cartographier_feuilles(cles text[])
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  la_ligne public.alliances%rowtype;
+  l_expedition public.expeditions%rowtype;
+  nouvelles integer;
+  vers integer;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if cles is null or cardinality(cles) < 1 or cardinality(cles) > 1000 then
+    return 'montant_invalide';
+  end if;
+  select a.* into la_ligne
+    from public.alliances a
+    join public.membres_alliances m on m.alliance = a.id
+    where m.arpenteur = moi;
+  if la_ligne.id is null then
+    return 'pas_membre';
+  end if;
+  -- L'expédition en cours (s'il y en a une) ouvre l'Atlas partagé.
+  select * into l_expedition
+    from public.expeditions e
+    where e.alliance = la_ligne.id
+      and e.lancee_le + (e.duree_heures * interval '1 hour') > now()
+    order by e.id desc
+    limit 1;
+  insert into public.feuilles_alliances (alliance, cle, par, partagee)
+    select la_ligne.id, c, moi, (l_expedition.id is not null)
+      from unnest(cles) as c
+    on conflict (alliance, cle) do nothing;
+  get diagnostics nouvelles = row_count;
+  if nouvelles > 0 then
+    update public.alliances a
+      set feuilles_partagees = a.feuilles_partagees + nouvelles
+      where a.id = la_ligne.id
+      returning a.* into la_ligne;
+    vers := (la_ligne.feuilles_partagees / 2) - ((la_ligne.feuilles_partagees - nouvelles) / 2);
+    if vers > 0 then
+      update public.alliances
+        set tresorerie = tresorerie + vers
+        where id = la_ligne.id;
+      insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+        values (la_ligne.id, moi, 'cartographie', vers, 'cartographie de l''alliance');
+    end if;
+    -- L'expédition des feuilles compte les feuilles NOUVELLES de
+    -- TOUS les membres ; l'objectif tombé encaisse la récompense.
+    if l_expedition.id is not null and l_expedition.type = 'feuilles' then
+      update public.expeditions
+        set marche = marche + nouvelles
+        where id = l_expedition.id
+        returning * into l_expedition;
+      if l_expedition.atteinte_le is null and l_expedition.marche >= l_expedition.objectif then
+        update public.expeditions
+          set atteinte_le = now()
+          where id = l_expedition.id;
+        update public.alliances
+          set tresorerie = tresorerie + l_expedition.recompense
+          where id = la_ligne.id;
+        insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+          values (la_ligne.id, moi, 'expedition', l_expedition.recompense,
+                  'objectif d''expédition atteint : feuilles');
+        return 'objectif_atteint';
+      end if;
+    end if;
+  end if;
+  return 'feuilles_partagees';
+end;
+$$;
+
+-- Le tirage de l'Atlas partagé : pages de 5000 depuis un curseur, les
+-- feuilles PARTAGÉES seules (partagee = true), les membres seuls.
+create or replace function public.feuilles_de_l_alliance(depuis bigint)
+returns table (cle text, curseur bigint)
+language sql
+security definer
+set search_path = public
+as $$
+  select f.cle, f.id
+    from public.feuilles_alliances f
+    join public.membres_alliances m on m.alliance = f.alliance
+    where m.arpenteur = auth.uid()
+      and f.partagee
+      and f.id > coalesce(depuis, 0)
+    order by f.id
+    limit 5000;
+$$;
+
+-- ---------- 6quater. Les avants-postes et le tableau (v0.2.86) ----------
+-- Demande de Benjamin du 2026-12-27 : « les avants-postes, des vrais
+-- lieux sur le terrain, permettent d'envoyer et recevoir des messages
+-- groupés sur le tableau de l'alliance. Un message y est
+-- automatiquement envoyé quand une expédition/quête collective est
+-- lancée. Des quêtes individuelles peuvent toujours être envoyées
+-- par pigeon voyageur aux membres de l'alliance. C'est aussi le
+-- lieu où peuvent être acceptés les nouveaux rôles et où ils sont
+-- officialisés : ces décisions sont publiques pour tous. »
+-- Arbitré : avants-postes AUTOMATIQUES et GRATUITS, ancrés sur le
+-- POI réel le plus proche (le client propose, à 1 km au plus, repli
+-- sur les voies piétonnes), et chaque membre en a TOUJOURS un à
+-- proximité (le volet en plante un s'il n'y en a pas à 1 km). Le
+-- TABLEAU est UN par alliance : les avants-postes en sont les points
+-- d'accès, la proximité de 250 m se vérifie CÔTÉ CLIENT (la position
+-- ne quitte jamais l'appareil, la confiance est la même que les
+-- feuilles et les pigeons).
+
+-- Les nominations s'acceptent sur place : NULL = pendante.
+alter table public.nominations add column if not exists acceptee_le timestamptz;
+
+-- Un avant-poste : un LIEU PUBLIC (jamais une position personnelle),
+-- posé par un membre, dédoublonné par une grille d'environ 25 m.
+create table if not exists public.avant_postes (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  nom text not null,
+  latitude double precision not null,
+  longitude double precision not null,
+  cle text not null,
+  pose_par uuid references public.profils (id) on delete set null,
+  quand timestamptz not null default now(),
+  unique (alliance, cle)
+);
+
+alter table public.avant_postes enable row level security;
+
+drop policy if exists avant_postes_lus_par_les_membres on public.avant_postes;
+create policy avant_postes_lus_par_les_membres
+  on public.avant_postes for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = avant_postes.alliance
+    )
+  );
+
+-- Le tableau de l'alliance : UN par alliance, lu aux avants-postes.
+-- Auteur NULL : le message du système.
+create table if not exists public.tableau_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  auteur uuid references public.profils (id) on delete set null,
+  nature text not null,
+  texte text not null,
+  quand timestamptz not null default now()
+);
+
+alter table public.tableau_alliances enable row level security;
+
+drop policy if exists tableau_lu_par_les_membres on public.tableau_alliances;
+create policy tableau_lu_par_les_membres
+  on public.tableau_alliances for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = tableau_alliances.alliance
+    )
+  );
+
+-- Poser un avant-poste : membre, gratuit, la cle de grille évite les
+-- doublons posés par deux membres au même endroit, cap de 50 par
+-- alliance (la couverture d'un territoire n'en demandera jamais tant).
+create or replace function public.planter_avant_poste(latitude double precision, longitude double precision, nom text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_cle text;
+  combien integer;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if latitude is null or longitude is null
+      or latitude < -90 or latitude > 90
+      or longitude < -180 or longitude > 180 then
+    return 'coordonnees_invalides';
+  end if;
+  if nom is null or char_length(trim(nom)) < 1 or char_length(nom) > 60 then
+    return 'nom_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  select count(*) into combien from public.avant_postes
+    where alliance = ma_ligne.alliance;
+  if combien >= 50 then
+    return 'trop_d_avant_postes';
+  end if;
+  la_cle := (round((latitude / 0.0002)::numeric))::int::text || '|' ||
+            (round((longitude / 0.0002)::numeric))::int::text;
+  insert into public.avant_postes (alliance, nom, latitude, longitude, cle, pose_par)
+    values (ma_ligne.alliance, trim(nom), latitude, longitude, la_cle, moi)
+    on conflict (alliance, cle) do nothing;
+  if not found then
+    return 'deja_la';
+  end if;
+  return 'avant_poste_plante';
+end;
+$$;
+
+-- Lire le tableau : pages de 30 depuis un curseur, membres seuls.
+create or replace function public.lire_le_tableau(depuis bigint)
+returns table (id bigint, auteur text, nature text, texte text, quand bigint)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select t.id, coalesce(p.pseudo, 'L''Alliance'), t.nature, t.texte,
+         extract(epoch from t.quand)::bigint
+    from public.tableau_alliances t
+    left join public.profils p on p.id = t.auteur
+    join public.membres_alliances m on m.alliance = t.alliance
+    where m.arpenteur = auth.uid()
+      and t.id > coalesce(depuis, 0)
+    order by t.id
+    limit 30;
+$$;
+
+-- Épingler un message au tableau : membre, 240 caractères au plus.
+create or replace function public.ecrire_au_tableau(texte text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  if texte is null or char_length(trim(texte)) < 1
+      or char_length(texte) > 240 then
+    return 'texte_invalide';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  insert into public.tableau_alliances (alliance, auteur, nature, texte)
+    values (ma_ligne.alliance, moi, 'message', trim(texte));
+  return 'message_ecrit';
+end;
+$$;
+
+-- Accepter SA nomination, sur place : les quotas se revalident (l'état
+-- a pu changer depuis la nomination), le titre se transfère, et
+-- l'officialisation rejoint le tableau pour toute l'alliance.
+create or replace function public.accepter_nomination()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  la_nomination public.nominations%rowtype;
+  occupant integer;
+  le_pseudo text;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  select * into la_nomination from public.nominations
+    where membre = moi and acceptee_le is null
+    order by id desc
+    limit 1;
+  if la_nomination.id is null then
+    return 'aucune_nomination';
+  end if;
+  if la_nomination.alliance <> ma_ligne.alliance then
+    return 'hors_alliance';
+  end if;
+  -- le rôle a changé depuis la nomination (un autre siège pris et
+  -- accepté entre-temps) : la nomination est dépassée.
+  if ma_ligne.role <> la_nomination.ancien_role then
+    return 'caduc';
+  end if;
+  -- les quotas se reprennent : le siège a pu se remplir pendant
+  -- l'attente (le transfert du titre vide le siège de l'ancien).
+  if la_nomination.nouveau_role = 'gm' then
+    select count(*) into occupant from public.membres_alliances
+      where alliance = ma_ligne.alliance and role = 'gm'
+        and arpenteur <> moi and arpenteur <> la_nomination.acteur;
+    if occupant > 0 then
+      return 'siege_pris';
+    end if;
+  elsif la_nomination.nouveau_role = 'chancelier' then
+    select count(*) into occupant from public.membres_alliances
+      where alliance = ma_ligne.alliance and role = 'chancelier'
+        and arpenteur <> moi;
+    if occupant >= 2 then
+      return 'siege_pris';
+    end if;
+  elsif la_nomination.nouveau_role in ('tresorier', 'diplomate', 'carto',
+      'archiviste', 'naturaliste', 'ornitho') then
+    select count(*) into occupant from public.membres_alliances
+      where alliance = ma_ligne.alliance and role = la_nomination.nouveau_role;
+    if occupant >= 1 then
+      return 'siege_pris';
+    end if;
+  end if;
+  select pseudo into le_pseudo from public.profils where id = moi;
+  update public.membres_alliances
+    set role = la_nomination.nouveau_role, nomme_par = la_nomination.acteur
+    where arpenteur = moi;
+  -- le transfert du titre : l'ancien Grand Maître rejoint le corps.
+  if la_nomination.nouveau_role = 'gm' then
+    update public.membres_alliances set role = 'compagnon'
+      where arpenteur = la_nomination.acteur and role = 'gm';
+  end if;
+  update public.nominations set acceptee_le = now()
+    where id = la_nomination.id;
+  delete from public.nominations
+    where membre = moi and acceptee_le is null and id <> la_nomination.id;
+  insert into public.tableau_alliances (alliance, auteur, nature, texte)
+    values (ma_ligne.alliance, moi, 'role',
+            'Nomination officialisée : ' || le_pseudo ||
+            ' prend le siège de ' || la_nomination.nouveau_role || '.');
+  return 'siege_accepte';
 end;
 $$;
 

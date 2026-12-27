@@ -1092,6 +1092,33 @@ html, body {
   font-size: 12px;
   color: rgba(46, 38, 24, 0.7);
 }
+/* v0.2.83 : les ornements du fronton et la jauge de renommée */
+.alliance-fronton {
+  font-size: 15px;
+  letter-spacing: 0.08em;
+}
+.alliance-jauge {
+  height: 10px;
+  margin: 2px 0 4px;
+  border: 1px solid rgba(46, 38, 24, 0.55);
+  border-radius: 5px;
+  background: rgba(46, 38, 24, 0.08);
+  overflow: hidden;
+}
+.alliance-jauge-remplie {
+  height: 100%;
+  background: rgba(46, 38, 24, 0.55);
+}
+.alliance-jauge-pleine {
+  background: rgba(46, 38, 24, 0.55);
+}
+.boutique-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
 .arbre-defile {
   overflow-x: auto;
   border: 1px solid rgba(46, 38, 24, 0.35);

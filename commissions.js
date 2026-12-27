@@ -112,6 +112,13 @@
  * et Wallace (Théophraste, Dioscoride, Pline, Linné, Jussieu,
  * Bonpland, de Candolle, Flahault, Gaussen), et le coffre annonce
  * les douze fiches naturalistes du second livre.
+ * v0.2.86 : L'AVANT-POSTE. Les avants-postes d'alliance s'ancrent
+ * sur le POI réel le plus proche : suggererAvantPoste (exposé à
+ * l'API) cherche à 1 km les lieux publics (mairie, panneau, arrêt,
+ * mémorial, point de vue, banc, fontaine) et rend le plus proche ;
+ * sans POI, il rend le point d'une voie piétonne à 400 m ; sans
+ * rien, l'appelant replie sur la position brute. Le tableau de
+ * l'alliance vit dans ces lieux, les nominations s'y officialisent.
  */
 "use strict";
 
@@ -475,6 +482,44 @@ window.Commissions = (function () {
       v.push(pool[i]);
     }
     return v;
+  }
+
+  // v0.2.86 : le lieu d'un AVANT-POSTE d'alliance, un vrai lieu sur le
+  // terrain. Le POI réel le plus proche à 1 km (lieux publics : mairie,
+  // panneau, arrêt, mémorial, point de vue, banc, fontaine), sinon un
+  // point d'une voie piétonne à 400 m, sinon le rejet : l'appelant
+  // (le volet Alliance) replie sur la position brute. Rend
+  // { lat, lon, nom } (le nom peut être null).
+  function suggererAvantPoste(lat, lon) {
+    return overpass(lat, lon, ["mairie", "panneau", "arret", "memorial", "pointDeVue", "banc", "fontaine"], 1000)
+      .then(function (res) {
+        var pool = [];
+        for (var k in res) {
+          for (var i = 0; i < res[k].length; i++) pool.push(res[k][i]);
+        }
+        var meilleur = plusProche(pool, lat, lon);
+        if (meilleur) {
+          return { lat: meilleur.lat, lon: meilleur.lon, nom: meilleur.nom || null };
+        }
+        return overpassVoies(lat, lon, 400).then(function (data) {
+          var point = null;
+          var dMin = Infinity;
+          var elems = (data && data.elements) || [];
+          for (var w = 0; w < elems.length; w++) {
+            var geom = elems[w].geometry;
+            if (!geom) continue;
+            for (var g = 0; g < geom.length; g++) {
+              var d = Core.distanceMetres(lat, lon, geom[g].lat, geom[g].lon);
+              if (d < dMin) {
+                dMin = d;
+                point = { lat: geom[g].lat, lon: geom[g].lon, nom: null };
+              }
+            }
+          }
+          if (!point) throw new Error("aucune voie");
+          return point;
+        });
+      });
   }
 
   // ------------------------------------------------------------------
@@ -2956,6 +3001,13 @@ window.Commissions = (function () {
       messageItineraire = "Destination atteinte : itinéraire effacé de la carte.";
     }
     etat.faites++;
+    // v0.2.85 : l'expédition de l'alliance compte la quête rendue, si
+    // une expédition du bon métier est en cours (les commissions de
+    // botanique comptent naturaliste, les autres cartographe) ; garde
+    // défensive si le volet Alliance manque.
+    if (window.ALLIANCE && typeof window.ALLIANCE.annoncerQuete === "function") {
+      window.ALLIANCE.annoncerQuete((c.type === "herbier" || c.type === "croquisBotanique") ? "naturaliste" : "cartographe");
+    }
     var pnj = H.PNJ[c.pnj];
     var xpGagne = c.xp;
     var galette = etat.bonusXp > 0;
@@ -6020,6 +6072,7 @@ window.Commissions = (function () {
     recevoirPourVoliere: recevoirPourVoliere,  // v0.2.67 : un colis se dépose (si la place est là)
     tracerItineraire: tracerItineraire,
     effacerItineraire: effacerItineraire,
+    suggererAvantPoste: suggererAvantPoste,   // v0.2.86 : le lieu d'un avant-poste d'alliance (POI, sinon voie)
     _test: {
       lireLettre: lireLettre,
       lancerMiniJeu: lancerMiniJeu, // v0.2.50 : le carnet reçoit les pages réussies (harnais)

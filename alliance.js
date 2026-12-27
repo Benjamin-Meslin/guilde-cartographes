@@ -87,7 +87,75 @@
    l'arbre et le Comptoir (bloc replié de window.VOLIERE.blocAlliance,
    garde défensive si la volière manque) ; le rayon 🕊 de la roue reste
    un raccourci : VOLIERE.ouvrirAlliance ouvre ce volet et le bloc
-   volière y arrive déplié, une fois. */
+   volière y arrive déplié, une fois.
+   v0.2.83 : LA RENOMMÉE ET LA BOUTIQUE (design « Alliances vivantes »,
+   point (d) arbitré par Benjamin le 2026-12-27). Chaque Charge
+   finie verse 10 POINTS DE RENOMMÉE à l'alliance (le RPC
+   verser_prime_charge recalcule le niveau au serveur) ; les
+   paliers 100/300/700/1500 montent l'alliance de niveau, chaque
+   palier ouvre UNE PLACE DE CHARGE en plus et, selon le palier,
+   apporte un ORNEMENT DE BANDEROLE (niveaux 2 et 4) ou un SCEAU
+   AMÉLIORÉ (niveaux 3 et 5), déduits du niveau côté client (rien à
+   graver). La JAUGE sous l'entête montre le chemin vers le prochain
+   palier. La Boutique, entre le Comptoir et le Registre, achète des
+   ornements de banderole À LA CAISSE (catalogue gravé côté serveur :
+   lauriers 250, étoile 500, rose des vents 1000, couronne 2500 ;
+   achat au sceau du Grand Maître ou du Chancelier, le Trésorier
+   reçoit accord_requis) et verse des PRIMES aux membres (Grand
+   Maître/Chancelier jusqu'à 1000 florins, Trésorier jusqu'à 100,
+   jamais à soi-même) : la prime se RÉCLAME et crédite la bourse
+   LOCALE au verdict « prise », même patron que le colis du pigeon.
+   v0.2.84 : LA PART CARTOGRAPHIÉE (demande de Benjamin du 2026-12-27 :
+   « la cartographie faite par un membre de l'alliance cartographie
+   également pour les autres membres de cette alliance (+0,5 florin
+   par feuille cartographiée pour l'alliance) »). Chaque feuille
+   NOUVELLE MARCHÉE posée par un membre, même hors expédition, verse
+   un DEMI-FLORIN à la Caisse commune : le Core annonce les CLÉS de
+   ses feuilles à ALLIANCE.partagerFeuilles (silencieux, coalescé :
+   un seul vol RPC à la fois, les clés posées pendant un vol
+   repartent après, réseau mort : la file revient au prochain pas),
+   le serveur dédoublonne par alliance et bank les demi-florins dans
+   alliances.feuilles_partagees pour verser à la Caisse par florins
+   ENTIERS (1 toutes les 2 feuilles, jamais arrondi). Sans alliance
+   ou session morte : silence jusqu'au rafraîchissement du volet.
+   Le client ne crédite RIEN, le serveur tient la Caisse.
+   v0.2.85 : LES EXPÉDITIONS ET L'ATLAS PARTAGÉ (arbitrage de
+   Benjamin, quatre retouches le 2026-12-27) : la Caisse finance
+   des EXPÉDITIONS, 200 florins = un jour ; le lanceur, Grand
+   Maître ou Chancelier, CHOISIT l'objectif : feuilles trouvées,
+   quêtes de cartographe ou quêtes de naturaliste (les commissions
+   de botanique comptent naturaliste, les autres cartographe) ;
+   l'objectif et la récompense (50 feuilles ou 3 quêtes et 25
+   florins PAR MEMBRE) suivent la TAILLE de l'alliance pour ne pas
+   défavoriser les petites, et « tout le monde peut participer » :
+   les pas de TOUS les membres comptent. Pendant l'expédition,
+   l'ATLAS PARTAGÉ s'ouvre : les feuilles NOUVELLES marchées
+   rejoignent la carte des autres membres (tirage en pages de 5000,
+   cadence d'une minute, absorbées par Core.absorberAtlas : le
+   brouillard se lève comme le papier de la Guilde, sans payer la
+   prime ni la part, et les feuilles reçues ne repartent JAMAIS au
+   RPC). Hors expédition, la feuille paie pour la Caisse mais ne
+   rejoint PAS l'atlas : rien ne se simplifie au seul pas GPS.
+   v0.2.86 : LES AVANTS-POSTES ET LE TABLEAU (demande de Benjamin du
+   2026-12-27) : « les avants-postes, des vrais lieux sur le
+   terrain, permettent d'envoyer et recevoir des messages groupés
+   sur le tableau de l'alliance. Un message y est automatiquement
+   envoyé quand une expédition/quête collective est lancée. Des
+   quêtes individuelles peuvent toujours être envoyées par pigeon
+   voyageur aux membres de l'alliance. C'est aussi le lieu où
+   peuvent être acceptés les nouveaux rôles et où ils sont
+   officialisés : ces décisions sont publiques pour tous. »
+   Arbitré : les avants-postes sont AUTOMATIQUES et GRATUITS, ancrés
+   sur le POI réel le plus proche (à 1 km au plus, repli sur les
+   voies piétonnes, sinon la position brute), et chaque membre en a
+   TOUJOURS un à proximité (le volet en plante un à 1 km s'il n'y en
+   a pas). Le TABLEAU est UN par alliance : les avants-postes en
+   sont les points d'accès, la proximité de 250 m se vérifie CÔTÉ
+   CLIENT (la position ne quitte jamais l'appareil). Les
+   nominations deviennent PENDANTES : le nommé prend son siège SUR
+   PLACE et l'officialisation rejoint le tableau (les
+   rétrogradations, elles, s'appliquent directement mais
+   l'annonce est publique : pas de véto possible). */
 (function () {
   "use strict";
 
@@ -301,10 +369,18 @@
     return s.toUpperCase();
   }
 
+  // v0.2.83 : les paliers de renommée AMÉLIORENT LES SCEAUX : niveau 3 et
+  // plus, un cercle plein de la couleur d'accent ; niveau 5, un second
+  // cercle pointillé. La variable suit l'alliance affichée (l'exemple
+  // garde le sceau sobre, niveau 1).
+  var NIVEAU_ALLIANCE = 1;
+
   function sceauSVG(pal, couleur, nom) {
     return '<svg viewBox="0 0 40 40" aria-hidden="true">' +
       '<circle cx="20" cy="20" r="18.6" fill="' + pal.papier + '" stroke="' + pal.encre + '" stroke-width="1.3"/>' +
+      (NIVEAU_ALLIANCE >= 3 ? '<circle cx="20" cy="20" r="17.2" fill="none" stroke="' + pal.accent + '" stroke-width="1.2"/>' : '') +
       '<circle cx="20" cy="20" r="14.6" fill="none" stroke="' + couleur + '" stroke-width="0.8" stroke-dasharray="2 1.6"/>' +
+      (NIVEAU_ALLIANCE >= 5 ? '<circle cx="20" cy="20" r="16.2" fill="none" stroke="' + pal.accent + '" stroke-width="0.7" stroke-dasharray="0.9 2.4"/>' : '') +
       '<path d="M20 6 L22.4 17.6 L34 20 L22.4 22.4 L20 34 L17.6 22.4 L6 20 L17.6 17.6 Z" fill="' + couleur + '" opacity="0.35"/>' +
       '<path d="M20 10 L21.4 18.6 L30 20 L21.4 21.4 L20 30 L18.6 21.4 L10 20 L18.6 18.6 Z" fill="' + couleur + '"/>' +
       '<text x="20" y="23.6" text-anchor="middle" font-size="8.5" fill="' + pal.encre + '">' + initiales(nom) + '</text>' +
@@ -592,6 +668,7 @@
     if (!corps) return;
     while (corps.firstChild) corps.removeChild(corps.firstChild);
     MEMBRES = MEMBRES_EXEMPLE.slice();   // v0.2.72 : le retour à l'exemple restaure la distribution
+    NIVEAU_ALLIANCE = 1;   // v0.2.83 : l'alliance d'exemple garde le sceau sobre
 
     corps.appendChild(paragraphe("Le grand livre de l'alliance : qui tient quel sceau, et où chacun marche. Le mode en ligne ouvrira ici la hiérarchie de ta propre coalition ; en attendant, la Guilde montre l'exemple d'une alliance telle qu'elle la dessinera."));
 
@@ -858,6 +935,9 @@
         return;
       }
       etatEnLigne.alliance = a;
+      partageMort = false;   // v0.2.84 : l'alliance respire, la part cartographiée repart
+      tirerAtlas();          // v0.2.85 : l'atlas des autres descend à son tour
+      veillerAvantPoste();   // v0.2.86 : la couverture veille, un avant-poste proche à tout le monde
       rendreAlliance(a);
     }).catch(function () {
       remplir();
@@ -867,7 +947,16 @@
   // ---------- v0.2.77 : le Registre des Charges (design « Alliances vivantes », point (c)) ----------
 
   var CLE_CHARGES = "guilde-cartographes-charges-v1";
-  var CHARGES_ACTIVES_MAX = 2;
+  var CHARGES_BASE = 2;   // v0.2.83 : chaque palier de renommée ouvre une place de Charge en plus
+
+  // v0.2.83 : la place de Charges suit le NIVEAU de l'alliance (miroir
+  // client du SQL niveau_alliance). Le niveau manque (exemple, données
+  // anciennes) : il vaut 1.
+  function chargesMax() {
+    var a = etatEnLigne.alliance;
+    var n = (a && a.niveau) ? a.niveau : 1;
+    return CHARGES_BASE + Math.max(0, n - 1);
+  }
 
   // La part de la récompense qui va à la CAISSE, par siège : plus le siège
   // est haut dans la hiérarchie, plus large va la Caisse (arbitré par
@@ -1047,7 +1136,7 @@
 
   function prendreCharge(id) {
     var etat = etatCharges();
-    if (etat.actives.length >= CHARGES_ACTIVES_MAX) return false;
+    if (etat.actives.length >= chargesMax()) return false;
     for (var i = 0; i < etat.actives.length; i++) {
       if (etat.actives[i].id === id) return false;
     }
@@ -1158,7 +1247,8 @@
     d.appendChild(s);
 
     d.appendChild(paragraphe(
-      "Chaque siège porte ses Charges, deux en cours au plus, prises contre l'état de ta " +
+      "Chaque siège porte ses Charges, " + chargesMax() + " en cours au plus (une de plus par palier " +
+      "de renommée), prises contre l'état de ta " +
       "carte (commissions, feuilles, repères, pigeons, herbier, dons...). La récompense se " +
       "partage entre ta bourse et la Caisse commune : plus le siège est haut, plus large " +
       "va la Caisse."
@@ -1185,7 +1275,7 @@
     // Les Charges en cours
     if (etat.actives.length === 0) {
       d.appendChild(paragraphe(
-        "Aucune Charge en cours : prends-en une (" + CHARGES_ACTIVES_MAX + " au plus), et le Registre comptera."
+        "Aucune Charge en cours : prends-en une (" + chargesMax() + " au plus), et le Registre comptera."
       ));
     } else {
       for (var i = 0; i < etat.actives.length; i++) {
@@ -1253,7 +1343,7 @@
           if (prises) {
             message.textContent = "Charge prise : le Registre compte à partir de maintenant.";
           } else {
-            message.textContent = "Le Registre n'ouvre que " + CHARGES_ACTIVES_MAX + " Charges à la fois.";
+            message.textContent = "Le Registre n'ouvre que " + chargesMax() + " Charges à la fois.";
           }
           if (etatEnLigne.alliance) rendreAlliance(etatEnLigne.alliance);
         };
@@ -1378,7 +1468,10 @@
             if (rep && rep.error) throw new Error("rpc");
             var verdict = rep && rep.data;
             if (verdict === "nomme") {
-              message.textContent = m.pseudo + " prend le siège de " + ROLES[choix.value].titre + ".";
+              message.textContent = m.pseudo + " est nommé au siège de " + ROLES[choix.value].titre + " : c'est à l'avant-poste qu'il l'acceptera.";
+              charger();
+            } else if (verdict === "retrograde") {
+              message.textContent = m.pseudo + " redevient compagnon : l'annonce est épinglée au tableau de l'alliance.";
               charger();
             } else if (verdict === "siege_pris") {
               message.textContent = "Ce siège est déjà tenu : rétrograde son titulaire d'abord.";
@@ -1559,7 +1652,7 @@
               if (rep && rep.error) throw new Error("rpc");
               var verdict = rep && rep.data;
               if (verdict === "accepte") {
-                message.textContent = "La Cour l'entend : « " + dem.pseudo + " » prend le siège de " + titreSiege + ".";
+                message.textContent = "La Cour l'entend : « " + dem.pseudo + " » prendra le siège de " + titreSiege + " à l'avant-poste.";
                 charger();
               } else if (verdict === "deja") {
                 message.textContent = "Cette demande est déjà tranchée.";
@@ -1633,8 +1726,9 @@
     var caisse = (a && typeof a.tresorerie === "number") ? a.tresorerie : 0;
     d.appendChild(paragraphe(
       "La Caisse porte " + caisse + " florins. Elle se remplit par les dons " +
-      "volontaires (et bientôt les quêtes de Charges) : pas de cotisation " +
-      "obligatoire, et jamais de retrait personnel, l'alliance n'est pas " +
+      "volontaires, la part des Charges et la cartographie des membres " +
+      "(un demi-florin par feuille posée, versé par florins entiers) : pas de " +
+      "cotisation obligatoire, et jamais de retrait personnel, l'alliance n'est pas " +
       "une banque, un membre qui part ne récupère rien."
     ));
 
@@ -1728,12 +1822,801 @@
     });
   }
 
+  // ---------- v0.2.83 : la renommée, les niveaux et la Boutique (design « Alliances vivantes », point (d)) ----------
+
+  var RENOMMEE_PAR_CHARGE = 10;   // miroir client du SQL verser_prime_charge
+  var PALIERS_RENOMMEE = [100, 300, 700, 1500];   // miroir client du SQL niveau_alliance
+  var PRIME_MEMBRE_MAX = 1000;   // miroir client du SQL verser_prime_membre
+
+  // Le catalogue de la Boutique : MIROIR CLIENT du catalogue gravé côté
+  // serveur dans acheter_ornement (le serveur reste seul juge des prix,
+  // le client n'affiche que l'étal).
+  var ORNEMENTS_BOUTIQUE = [
+    { id: "lauriers", nom: "Lauriers de la Guilde", emoji: "🌿", prix: 250 },
+    { id: "etoile", nom: "Étoile du Méridien", emoji: "⭐", prix: 500 },
+    { id: "rose", nom: "Rose des vents d'or", emoji: "🧭", prix: 1000 },
+    { id: "couronne", nom: "Couronne du Grand Maître", emoji: "👑", prix: 2500 }
+  ];
+
+  // Les ornements GAGNÉS par les paliers de renommée (niveaux 2 et 4) :
+  // déduits du niveau côté client, rien à graver. Les niveaux 3 et 5
+  // améliorent le SCEAU (voir sceauSVG), pas la banderole.
+  var ORNEMENTS_PALIER = [
+    { niveau: 2, nom: "Gonfanon du Méridien", emoji: "🏳" },
+    { niveau: 4, nom: "Banderole d'or", emoji: "🎗" }
+  ];
+
+  // La Boutique de l'Alliance : ornements de banderole achetés à la
+  // CAISSE (le sceau du Grand Maître ou du Chancelier les veut, le
+  // Trésorier reçoit accord_requis : simplification arbitrée, pas de
+  // workflow d'approbation) et PRIMES aux membres (Grand Maître ou
+  // Chancelier jusqu'à 1000 florins, Trésorier jusqu'à 100, jamais à
+  // soi-même) : la prime se RÉCLAME, et c'est le verdict « prise » du
+  // serveur qui crédite la bourse LOCALE, même patron que le colis du
+  // pigeon (jamais d'écriture client avant le verdict).
+  function blocBoutique(a) {
+    var d = document.createElement("details");
+    d.id = "boutique-alliance";
+    var s = document.createElement("summary");
+    s.textContent = "La Boutique de l'Alliance";
+    d.appendChild(s);
+
+    d.appendChild(paragraphe(
+      "La Caisse pare l'alliance : les ornements de banderole s'achètent sur ses " +
+      "florins (l'achat demande le sceau du Grand Maître ou du Chancelier), et les " +
+      "primes récompensent un membre, qui vient la réclamer ici : elle rejoint sa bourse."
+    ));
+
+    var role = (a && typeof a.mon_role === "string" && ROLES[a.mon_role]) ? a.mon_role : "compagnon";
+    var peutAcheter = (role === "gm" || role === "chancelier");
+    var possedes = (a && Array.isArray(a.ornements)) ? a.ornements : [];
+
+    // L'étal des ornements : au fronton si possédé, bouton d'achat sinon.
+    d.appendChild(paragraphe("Ornements de banderole :"));
+    for (var i = 0; i < ORNEMENTS_BOUTIQUE.length; i++) {
+      (function (art) {
+        var ligne = document.createElement("div");
+        ligne.className = "boutique-ligne";
+        var enStock = possedes.indexOf(art.id) >= 0;
+        var etiquette = document.createElement("span");
+        etiquette.textContent = art.emoji + " " + art.nom + " (" + art.prix +
+          " florins)" + (enStock ? " : au fronton" : "");
+        ligne.appendChild(etiquette);
+        if (!enStock && peutAcheter) {
+          var bouton = document.createElement("button");
+          bouton.type = "button";
+          bouton.className = "comptes-action";
+          bouton.textContent = "Acheter pour la Caisse";
+          var messageAchat = document.createElement("p");
+          ligne.appendChild(bouton);
+          ligne.appendChild(messageAchat);
+          bouton.addEventListener("click", function () {
+            messageAchat.textContent = "La Boutique grave l'ornement...";
+            clientSupabase().then(function (client) {
+              return client.rpc("acheter_ornement", { ornement: art.id });
+            }).then(function (rep) {
+              if (rep && rep.error) throw new Error("rpc");
+              var verdict = rep && rep.data;
+              if (verdict === "ornement_achete") {
+                messageAchat.textContent = "L'ornement rejoint le fronton : " + art.prix + " florins pris à la Caisse.";
+              } else if (verdict === "deja_achete") {
+                messageAchat.textContent = "Cet ornement pare déjà le fronton.";
+              } else if (verdict === "caisse_insuffisante") {
+                messageAchat.textContent = "La Caisse est trop légère : il lui faut " + art.prix + " florins.";
+              } else if (verdict === "accord_requis") {
+                messageAchat.textContent = "L'achat demande le sceau du Grand Maître ou du Chancelier.";
+              } else if (verdict === "article_inconnu") {
+                messageAchat.textContent = "La Boutique ne connaît pas cet ornement.";
+              } else if (verdict === "pas_membre") {
+                messageAchat.textContent = "Tu n'es plus inscrit dans cette alliance.";
+              } else if (verdict === "hors_session") {
+                messageAchat.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+              } else {
+                messageAchat.textContent = "La Boutique répond : " + verdict;
+              }
+              charger();
+            }).catch(function () {
+              messageAchat.textContent = "La Boutique reste fermée (réseau ou clé) : l'ornement attend.";
+            });
+          });
+        } else if (!enStock) {
+          ligne.appendChild(paragraphe("(achat au sceau du Grand Maître ou du Chancelier)"));
+        }
+        d.appendChild(ligne);
+      })(ORNEMENTS_BOUTIQUE[i]);
+    }
+
+    // Les primes aux membres : Grand Maître ou Chancelier jusqu'à 1000
+    // florins, Trésorier jusqu'à 100 (le serveur tranchera pareil).
+    var rolesPrime = (role === "gm" || role === "chancelier" || role === "tresorier");
+    d.appendChild(paragraphe(
+      "Primes aux membres :" +
+      (rolesPrime ? "" : " (le versement demande le sceau du Grand Maître, du Chancelier ou du Trésorier)")
+    ));
+    if (rolesPrime) {
+      var maSession = sessionComptes();
+      var monId = maSession && maSession.user ? maSession.user.id : null;
+      var liste = (a && Array.isArray(a.membres)) ? a.membres : [];
+      var candidats = [];
+      for (var j = 0; j < liste.length; j++) {
+        if (liste[j].id !== monId) candidats.push(liste[j]);
+      }
+      if (candidats.length === 0) {
+        d.appendChild(paragraphe("Aucun autre membre à récompenser pour l'heure."));
+      } else {
+        var carte = document.createElement("div");
+        var champQui = document.createElement("select");
+        champQui.className = "comptes-champ";
+        for (var k = 0; k < candidats.length; k++) {
+          (function (m) {
+            var option = document.createElement("option");
+            option.value = m.id;
+            option.textContent = m.pseudo;
+            champQui.appendChild(option);
+          })(candidats[k]);
+        }
+        var champMontant = document.createElement("input");
+        champMontant.type = "number";
+        champMontant.className = "comptes-champ";
+        champMontant.placeholder = "Montant de la prime (1 à " + PRIME_MEMBRE_MAX + " florins)";
+        champMontant.min = "1";
+        champMontant.max = String(PRIME_MEMBRE_MAX);
+        var champLibelle = document.createElement("input");
+        champLibelle.type = "text";
+        champLibelle.className = "comptes-champ";
+        champLibelle.placeholder = "Libellé (facultatif, 80 caractères au plus)";
+        var boutonPrime = document.createElement("button");
+        boutonPrime.type = "button";
+        boutonPrime.className = "comptes-action";
+        boutonPrime.textContent = "Verser la prime";
+        var messagePrime = document.createElement("p");
+        if (role === "tresorier") {
+          messagePrime.textContent = "Le Trésorier ne signe que les primes jusqu'à 100 florins.";
+        }
+        carte.appendChild(champQui);
+        carte.appendChild(champMontant);
+        carte.appendChild(champLibelle);
+        carte.appendChild(boutonPrime);
+        carte.appendChild(messagePrime);
+        d.appendChild(carte);
+        boutonPrime.addEventListener("click", function () {
+          var n = parseInt(String(champMontant.value || "").trim(), 10);
+          if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > PRIME_MEMBRE_MAX) {
+            messagePrime.textContent = "La prime compte de 1 à " + PRIME_MEMBRE_MAX + " florins.";
+            return;
+          }
+          messagePrime.textContent = "La Cour signe la prime...";
+          clientSupabase().then(function (client) {
+            return client.rpc("verser_prime_membre", {
+              beneficiaire: champQui.value,
+              montant: n,
+              libelle: String(champLibelle.value || "").slice(0, 80)
+            });
+          }).then(function (rep) {
+            if (rep && rep.error) throw new Error("rpc");
+            var verdict = rep && rep.data;
+            if (verdict === "prime_versee") {
+              messagePrime.textContent = n + " florins inscrits en prime : le membre viendra la réclamer.";
+            } else if (verdict === "pas_soi_meme") {
+              messagePrime.textContent = "On ne se prime pas soi-même : la Caisse n'est pas un miroir.";
+            } else if (verdict === "interdit") {
+              messagePrime.textContent = "Le versement demande le sceau du Grand Maître, du Chancelier ou du Trésorier.";
+            } else if (verdict === "accord_requis") {
+              messagePrime.textContent = "Au-delà de 100 florins, la prime demande le sceau du Grand Maître ou du Chancelier.";
+            } else if (verdict === "destinataire_inconnu") {
+              messagePrime.textContent = "Ce nom n'est pas inscrit dans ton alliance.";
+            } else if (verdict === "montant_invalide") {
+              messagePrime.textContent = "La prime compte de 1 à " + PRIME_MEMBRE_MAX + " florins.";
+            } else if (verdict === "caisse_insuffisante") {
+              messagePrime.textContent = "La Caisse est trop légère pour cette prime.";
+            } else if (verdict === "pas_membre") {
+              messagePrime.textContent = "Tu n'es plus inscrit dans cette alliance.";
+            } else if (verdict === "hors_session") {
+              messagePrime.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+            } else {
+              messagePrime.textContent = "La Cour répond : " + verdict;
+            }
+            charger();
+          }).catch(function () {
+            messagePrime.textContent = "La Cour reste fermée (réseau ou clé) : la prime attend.";
+          });
+        });
+      }
+    }
+
+    // Mes primes en attente : elles se réclament ici, et c'est le verdict
+    // « prise » qui crédite la bourse LOCALE (jamais avant).
+    var primes = (a && Array.isArray(a.primes)) ? a.primes : [];
+    for (var p = 0; p < primes.length; p++) {
+      (function (pr) {
+        if (!pr.a_moi || pr.prise) return;
+        d.appendChild(paragraphe("Une prime t'attend : " + pr.montant + " florins de la part de " +
+          pr.donateur + (pr.libelle ? " (" + pr.libelle + ")" : "") + "."));
+        var boutonPrendre = document.createElement("button");
+        boutonPrendre.type = "button";
+        boutonPrendre.className = "comptes-action";
+        boutonPrendre.textContent = "Prendre ma prime";
+        var messagePrendre = document.createElement("p");
+        var lignePrime = document.createElement("div");
+        lignePrime.appendChild(boutonPrendre);
+        lignePrime.appendChild(messagePrendre);
+        d.appendChild(lignePrime);
+        boutonPrendre.addEventListener("click", function () {
+          messagePrendre.textContent = "La Guilde ouvre le registre des primes...";
+          clientSupabase().then(function (client) {
+            return client.rpc("prendre_prime", { la_prime: pr.id });
+          }).then(function (rep) {
+            if (rep && rep.error) throw new Error("rpc");
+            var verdict = rep && rep.data;
+            if (verdict === "prise") {
+              var credited = false;
+              try {
+                if (window.Core && typeof window.Core.ajouterFlorins === "function") {
+                  window.Core.ajouterFlorins(pr.montant);
+                  credited = true;
+                }
+              } catch (e) { /* sans Core, la prime est prisée sans la bourse */ }
+              messagePrendre.textContent = pr.montant + " florins de prime" +
+                (credited ? " rejoignent ta bourse." : " sont notés à ton nom (la bourse n'est pas visible ici).");
+            } else if (verdict === "deja_prise") {
+              messagePrendre.textContent = "Prime déjà réclamée : le registre l'avait inscrit.";
+            } else if (verdict === "introuvable") {
+              messagePrendre.textContent = "Cette prime n'est plus au registre.";
+            } else if (verdict === "interdit") {
+              messagePrendre.textContent = "Cette prime porte un autre nom.";
+            } else if (verdict === "hors_session") {
+              messagePrendre.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+            } else {
+              messagePrendre.textContent = "Le registre répond : " + verdict;
+            }
+            charger();
+          }).catch(function () {
+            messagePrendre.textContent = "Le registre reste fermé (réseau ou clé) : la prime attend.";
+          });
+        });
+      })(primes[p]);
+    }
+
+    // Le journal des primes : les dix dernières, l'Archiviste l'hérite.
+    d.appendChild(paragraphe("Journal des primes :"));
+    if (primes.length === 0) {
+      d.appendChild(paragraphe("Aucune prime encore : la première récompense attend son inscription."));
+    } else {
+      for (var q = 0; q < primes.length; q++) {
+        (function (pr) {
+          var quand = pr.quand ? new Date(pr.quand * 1000).toLocaleDateString("fr-FR") : "—";
+          d.appendChild(paragraphe(quand + " : " + pr.donateur + " a versé " + pr.montant +
+            " florins à " + pr.beneficiaire + (pr.libelle ? " (" + pr.libelle + ")" : "") +
+            (pr.prise ? ", réclamée." : ", en attente.")));
+        })(primes[q]);
+      }
+    }
+    return d;
+  }
+
+  // ---------- v0.2.84 : la part cartographiée de l'alliance (demande de Benjamin du 2026-12-27) ----------
+
+  var FEUILLE_PART_FL = 0.5;   // le demi-florin par feuille, gravé aussi au serveur
+  var FEUILLES_PAR_APPEL_MAX = 1000;   // miroir client de la borne anti-spam du RPC
+  var partageEnCours = false;   // un seul vol de feuilles à la fois
+  var clesEnAttente = [];       // les clés posées pendant un vol repartent après
+  var partageMort = false;      // sans alliance (ou session morte) : silence jusqu'au rafraîchissement du volet
+
+  // Chaque feuille NOUVELLE MARCHÉE (jamais le papier pré-cartographié
+  // de la Guilde) posée par un membre verse un DEMI-FLORIN à la Caisse
+  // commune : la cartographie de l'un profite à tous. Le client ne
+  // crédite RIEN : il annonce les CLÉS de ses feuilles au RPC
+  // cartographier_feuilles (morcelées par 1000), le serveur dédoublonne
+  // par alliance, bank les demi-florins et verse à la Caisse par
+  // florins entiers (1 florin toutes les 2 feuilles). Silencieux à
+  // dessein : le GPS pose des feuilles à chaque pas, le Comptoir
+  // racontera.
+  function partagerFeuilles(cles) {
+    if (!Array.isArray(cles) || cles.length < 1) return;
+    for (var i = 0; i < cles.length; i++) {
+      if (typeof cles[i] === "string") clesEnAttente.push(cles[i]);
+    }
+    if (partageMort || !sessionComptes()) return;
+    if (partageEnCours) return;   // le vol en cours ramènera les siennes
+    envoyerFeuilles();
+  }
+
+  function envoyerFeuilles() {
+    if (clesEnAttente.length < 1) { partageEnCours = false; return; }
+    partageEnCours = true;
+    var morceau = clesEnAttente.splice(0, FEUILLES_PAR_APPEL_MAX);   // le reste attend le vol suivant
+    var echec = false;
+    clientSupabase().then(function (client) {
+      return client.rpc("cartographier_feuilles", { cles: morceau });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "pas_membre" || verdict === "hors_session") {
+        partageMort = true;   // on cesse d'annoncer jusqu'au rafraîchissement du volet
+      }
+      if (verdict === "objectif_atteint") {
+        // v0.2.85 : l'expédition des feuilles a touché son objectif,
+        // la récompense est à la Caisse : le statut le dit, le volet
+        // se rafraîchit.
+        try {
+          if (window.Core && typeof window.Core.statut === "function") {
+            window.Core.statut("L'expédition a atteint son objectif : la récompense rejoint la Caisse commune.");
+          }
+        } catch (e) { /* le statut attend le volet */ }
+        charger();
+      }
+      // 'feuilles_partagees' : la Caisse encaisse, le Comptoir racontera.
+      // 'montant_invalide' : silencieux, la borne du serveur est un garde-fou.
+    }).catch(function () {
+      // réseau ou clé : les feuilles retournent en file, le prochain pas
+      // les relancera ; rien ne se perd, rien ne se crédite deux fois.
+      echec = true;
+      clesEnAttente = morceau.concat(clesEnAttente);
+    }).then(function () {
+      partageEnCours = false;
+      // Le reste d'un envoi morcelé (plus de 1000 feuilles) repart seul
+      // après un verdict ; après un échec, il attend le prochain pas.
+      if (!echec && !partageMort && clesEnAttente.length > 0) envoyerFeuilles();
+    });
+  }
+
+  // ---------- v0.2.85 : les expéditions et l'Atlas partagé (arbitrage de Benjamin du 2026-12-27) ----------
+
+  var COUT_EXPEDITION = 200;    // miroir client : un jour d'expédition, gravé au serveur
+  var EXPEDITION_HEURES = 24;   // miroir client : la durée gravée au serveur
+  var ATLAS_CADENCE_MS = 60000; // le tirage de l'atlas se cadence à la minute
+  var ATLAS_PAGE = 5000;        // miroir client de la page du RPC de tirage
+  var atlasEnCours = false;     // un seul tirage d'atlas à la fois (hors pagination)
+  var atlasDernier = 0;          // la dernière fois que l'atlas est descendu
+
+  // Les types d'objectif que le lanceur peut choisir (le serveur grave
+  // les mêmes) : les feuilles marchées, les quêtes de cartographe
+  // rendues, les quêtes de naturaliste rendues.
+  var TYPES_EXPEDITION = [
+    { cle: "feuilles", nom: "Feuilles trouvées", detail: "50 feuilles nouvelles par membre" },
+    { cle: "cartographe", nom: "Quêtes de cartographe", detail: "3 commissions rendues par membre" },
+    { cle: "naturaliste", nom: "Quêtes de naturaliste", detail: "3 commissions de botanique par membre" }
+  ];
+
+  function nomExpedition(cle) {
+    for (var t = 0; t < TYPES_EXPEDITION.length; t++) {
+      if (TYPES_EXPEDITION[t].cle === cle) return TYPES_EXPEDITION[t].nom;
+    }
+    return cle;
+  }
+
+  // L'atlas des autres membres : il se TIRE du serveur en pages de
+  // 5000 (cadence d'une minute, un seul vol à la fois), le curseur
+  // ne revient jamais en arrière, et Core.absorberAtlas lève le
+  // brouillard sans payer la prime ni la part. Les feuilles reçues ne
+  // repartent JAMAIS au RPC : seules TES feuilles marchées partagent.
+  function tirerAtlas(direct) {
+    var maintenant = Date.now();
+    if (!direct && maintenant - atlasDernier < ATLAS_CADENCE_MS) return;
+    if (!direct && atlasEnCours) return;
+    if (partageMort || !sessionComptes()) return;
+    atlasDernier = maintenant;
+    atlasEnCours = true;
+    var curseur = 0;
+    try {
+      if (window.Core && typeof window.Core.atlasCurseur === "function") {
+        curseur = window.Core.atlasCurseur() || 0;
+      }
+    } catch (e) { curseur = 0; }
+    clientSupabase().then(function (client) {
+      return client.rpc("feuilles_de_l_alliance", { depuis: curseur });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var rangee = (rep && Array.isArray(rep.data)) ? rep.data : [];
+      if (rangee.length > 0) {
+        var cles = [];
+        var dernier = curseur;
+        for (var i = 0; i < rangee.length; i++) {
+          if (rangee[i] && typeof rangee[i].cle === "string") cles.push(rangee[i].cle);
+          if (rangee[i] && typeof rangee[i].curseur === "number") dernier = rangee[i].curseur;
+        }
+        try {
+          if (window.Core && typeof window.Core.absorberAtlas === "function") {
+            window.Core.absorberAtlas(cles, dernier);
+          }
+        } catch (e) { /* l'atlas attend le prochain passage */ }
+        if (rangee.length >= ATLAS_PAGE) tirerAtlas(true);   // la page suivante suit sans délai
+      }
+    }).catch(function () {
+      // l'atlas attend le prochain passage du volet, rien ne se perd
+    }).then(function () {
+      atlasEnCours = false;
+    });
+  }
+
+  // La quête rendue compte pour l'expédition du même métier :
+  // commissions.js l'appelle au verdict de terminerCommission (les
+  // commissions de botanique comptent naturaliste, les autres
+  // cartographe). Le client honnête ne compte que les quêtes
+  // réellement accomplies : la confiance est celle des feuilles.
+  function annoncerQuete(type) {
+    if (partageMort || !sessionComptes()) return;
+    clientSupabase().then(function (client) {
+      return client.rpc("rendre_quete", { metier: type });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "objectif_atteint") {
+        try {
+          if (window.Core && typeof window.Core.statut === "function") {
+            window.Core.statut("L'expédition a atteint son objectif : la récompense rejoint la Caisse commune.");
+          }
+        } catch (e) { /* le statut attend le volet */ }
+        charger();
+      }
+      // 'quete_comptee' : la marche avance, le volet le racontera.
+      // 'sans_expedition' : silencieux, l'expédition finie ne compte plus.
+    }).catch(function () { /* la Caisse attend : la quête ne se rend qu'une fois de toute façon */ });
+  }
+
+  // Le bloc des Expéditions : l'expédition en cours (objectif, marche,
+  // compte à rebours, récompense) ou les trois lancements au sceau du
+  // Grand Maître ou du Chancelier, patron de la Boutique.
+  function blocExpeditions(a) {
+    var d = document.createElement("details");
+    d.id = "expeditions-alliance";
+    var s = document.createElement("summary");
+    s.textContent = "Les Expéditions de l'Alliance";
+    d.appendChild(s);
+
+    var role = (a && typeof a.mon_role === "string" && ROLES[a.mon_role]) ? a.mon_role : "compagnon";
+    var peutLancer = (role === "gm" || role === "chancelier");
+    var exp = (a && a.expedition && typeof a.expedition === "object") ? a.expedition : null;
+
+    if (exp) {
+      // L'expédition en cours : la marche, l'objectif, les heures qui
+      // restent, et la récompense déjà tombée ou encore à prendre.
+      var reste = Math.max(0, Math.floor(((exp.fin || 0) * 1000 - Date.now()) / 3600000));
+      d.appendChild(paragraphe(
+        "L'expédition court encore " + reste + " h : " + nomExpedition(exp.type) +
+        ", " + (exp.marche || 0) + " sur " + (exp.objectif || 0) +
+        (exp.atteinte
+          ? ". L'objectif est tombé : les " + (exp.recompense || 0) + " florins de récompense sont à la Caisse."
+          : ". Récompense de " + (exp.recompense || 0) + " florins à la Caisse si l'objectif tombe.") +
+        " L'Atlas partagé est ouvert : les feuilles nouvelles marchées rejoignent la carte des membres."
+      ));
+    } else {
+      d.appendChild(paragraphe(
+        "La Caisse finance les expéditions : " + COUT_EXPEDITION + " florins pour " + EXPEDITION_HEURES +
+        " h, l'objectif au choix du lanceur (feuilles trouvées, quêtes de cartographe ou quêtes de naturaliste). " +
+        "Pendant l'expédition, l'Atlas partagé ouvre aux membres la cartographie des uns et des autres, et l'objectif " +
+        "tenu verse à la Caisse une récompense indexée sur la taille de l'alliance."
+      ));
+      if (peutLancer) {
+        for (var i = 0; i < TYPES_EXPEDITION.length; i++) {
+          (function (t) {
+            var ligne = document.createElement("div");
+            ligne.className = "boutique-ligne";
+            var etiquette = document.createElement("span");
+            etiquette.textContent = t.nom + " (" + t.detail + ")";
+            ligne.appendChild(etiquette);
+            var bouton = document.createElement("button");
+            bouton.type = "button";
+            bouton.className = "comptes-action";
+            bouton.textContent = "Lancer (" + COUT_EXPEDITION + " fl)";
+            var message = document.createElement("p");
+            ligne.appendChild(bouton);
+            ligne.appendChild(message);
+            bouton.addEventListener("click", function () {
+              message.textContent = "La Caisse arme l'expédition...";
+              clientSupabase().then(function (client) {
+                return client.rpc("lancer_expedition", { objectif: t.cle });
+              }).then(function (rep) {
+                if (rep && rep.error) throw new Error("rpc");
+                var verdict = rep && rep.data;
+                if (verdict === "expedition_lancee") {
+                  message.textContent = "L'expédition part : " + t.nom + " pour " + EXPEDITION_HEURES +
+                    " h, l'Atlas s'ouvre aux membres.";
+                } else if (verdict === "expedition_en_cours") {
+                  message.textContent = "Une expédition court déjà : elle finira d'elle-même.";
+                } else if (verdict === "caisse_insuffisante") {
+                  message.textContent = "La Caisse est trop légère : il lui faut " + COUT_EXPEDITION + " florins.";
+                } else if (verdict === "accord_requis") {
+                  message.textContent = "L'expédition demande le sceau du Grand Maître ou du Chancelier.";
+                } else if (verdict === "objectif_invalide") {
+                  message.textContent = "La Guilde ne connaît pas cet objectif.";
+                } else if (verdict === "pas_membre") {
+                  message.textContent = "Tu n'es plus inscrit dans cette alliance.";
+                } else if (verdict === "hors_session") {
+                  message.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+                } else {
+                  message.textContent = "La Guilde répond : " + verdict;
+                }
+                charger();
+              }).catch(function () {
+                message.textContent = "La Caisse est injoignable (réseau ou clé) : l'expédition attend.";
+              });
+            });
+            d.appendChild(ligne);
+          })(TYPES_EXPEDITION[i]);
+        }
+      } else {
+        d.appendChild(paragraphe("(lancement au sceau du Grand Maître ou du Chancelier)"));
+      }
+    }
+    return d;
+  }
+
+  // ---------- v0.2.86 : les avants-postes et le tableau (demande de Benjamin du 2026-12-27) ----------
+
+  var AVANT_POSTE_RAYON_M = 250;        // sur place : le tableau se lit et s'écrit
+  var AVANT_POSTE_PLANTATION_M = 1000;  // au-delà : le territoire manque d'un avant-poste
+  var PLANTATION_CADENCE_MS = 300000;   // un essai de plantation au plus toutes les 5 min
+  var AVANT_POSTES_MAX = 50;            // miroir client du cap serveur
+  var dernierPlantage = 0;
+
+  var tableauCurseur = 0;
+  var tableauMessages = [];
+
+  // La position du Core vient en [lon, lat] (le format de la carte) :
+  // le module reste autonome, sans Core il n'y a pas de mesure.
+  function positionActuelle() {
+    try {
+      if (window.Core && typeof window.Core.position === "function") {
+        var p = window.Core.position();
+        if (p && typeof p[0] === "number" && typeof p[1] === "number") {
+          return { lon: p[0], lat: p[1] };
+        }
+      }
+    } catch (e) {
+      return null;
+    }
+    return null;
+  }
+
+  function distanceVers(lat, lon) {
+    var p = positionActuelle();
+    if (!p) return null;
+    if (!window.Core || typeof window.Core.distanceMetres !== "function") return null;
+    return window.Core.distanceMetres(p.lat, p.lon, lat, lon);
+  }
+
+  function avantPosteLePlusProche(a) {
+    var postes = (a && Array.isArray(a.avant_postes)) ? a.avant_postes : [];
+    var plusProche = null;
+    var plusProcheM = Infinity;
+    for (var i = 0; i < postes.length; i++) {
+      var p = postes[i];
+      if (!p || typeof p.lat !== "number" || typeof p.lon !== "number") continue;
+      var m = distanceVers(p.lat, p.lon);
+      if (m !== null && m < plusProcheM) {
+        plusProcheM = m;
+        plusProche = p;
+      }
+    }
+    return (plusProche === null) ? null : { poste: plusProche, metres: plusProcheM };
+  }
+
+  // La couverture veille : aucun avant-poste à 1 km, le volet en
+  // PLANTE un, gratuit, sur le POI réel le plus proche (le chercheur
+  // de Commissions), sinon un point des voies piétonnes, sinon la
+  // position brute. La cadence évite de marteler le réseau.
+  function veillerAvantPoste() {
+    var a = etatEnLigne.alliance;
+    if (!a) return;
+    var maintenant = Date.now();
+    if (maintenant - dernierPlantage < PLANTATION_CADENCE_MS) return;
+    var postes = Array.isArray(a.avant_postes) ? a.avant_postes : [];
+    if (postes.length >= AVANT_POSTES_MAX) return;
+    var proche = avantPosteLePlusProche(a);
+    if (proche && proche.metres <= AVANT_POSTE_PLANTATION_M) return;
+    var p = positionActuelle();
+    if (!p) return;
+    dernierPlantage = maintenant;
+    var suggestion = (window.Commissions && typeof window.Commissions.suggererAvantPoste === "function")
+      ? window.Commissions.suggererAvantPoste(p.lat, p.lon).catch(function () { return null; })
+      : Promise.resolve(null);
+    suggestion.then(function (lieu) {
+      var cible = lieu || p;
+      var nom = (lieu && lieu.nom) || ("Avant-poste de " + (a.nom || "la Guilde"));
+      return clientSupabase().then(function (c) {
+        return c.rpc("planter_avant_poste", { latitude: cible.lat, longitude: cible.lon, nom: nom });
+      });
+    }).then(function (rep) {
+      var verdict = rep && rep.data;
+      if (verdict === "avant_poste_plante") {
+        charger();   // l'avant-poste descend avec la liste
+      } else if (verdict === "deja_la") {
+        charger();   // un voisin l'a planté entre-temps : la liste suit
+      }
+    }).catch(function () {
+      /* le terrain se garde : le prochain passage du volet réessaiera */
+    });
+  }
+
+  // Le tableau descend en pages de 30 depuis le curseur ; reprendre
+  // repart du début (après une écriture, le message neuf descend).
+  function lireLeTableau(defile, reprendre) {
+    if (reprendre) {
+      tableauCurseur = 0;
+      tableauMessages = [];
+    }
+    clientSupabase().then(function (c) {
+      return c.rpc("lire_le_tableau", { depuis: tableauCurseur });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var rangee = (rep && Array.isArray(rep.data)) ? rep.data : [];
+      for (var i = 0; i < rangee.length; i++) {
+        tableauMessages.push(rangee[i]);
+        if (typeof rangee[i].id === "number" && rangee[i].id > tableauCurseur) {
+          tableauCurseur = rangee[i].id;
+        }
+      }
+      remplirTableau(defile);
+    }).catch(function () {
+      /* le tableau reste muet : le prochain passage réessaiera */
+    });
+  }
+
+  function remplirTableau(defile) {
+    while (defile.firstChild) defile.removeChild(defile.firstChild);
+    if (tableauMessages.length === 0) {
+      defile.appendChild(paragraphe("(le tableau est encore vierge : épingle le premier message)"));
+      return;
+    }
+    for (var i = 0; i < tableauMessages.length; i++) {
+      var m = tableauMessages[i];
+      var ligne = document.createElement("p");
+      var auteur = (typeof m.auteur === "string" && m.auteur) ? m.auteur : "L'Alliance";
+      if (m.nature === "expedition" || m.nature === "role") {
+        ligne.textContent = "⚑ " + auteur + " : " + m.texte;
+      } else {
+        ligne.textContent = auteur + " : " + m.texte;
+      }
+      defile.appendChild(ligne);
+    }
+  }
+
+  // Le bloc du volet : à portée d'un avant-poste, le tableau se lit,
+  // s'écrit et officialise ; sinon il indique le chemin. Un siège
+  // nommé s'accepte ICI, en public.
+  function blocAvantPoste(a) {
+    var d = document.createElement("details");
+    d.id = "avant-poste-alliance";
+    var s = document.createElement("summary");
+    s.textContent = "L'Avant-poste et le tableau";
+    d.appendChild(s);
+
+    var nomination = (a && a.ma_nomination && typeof a.ma_nomination === "object") ? a.ma_nomination : null;
+    var titreNomination = null;
+    if (nomination && nomination.nouveau && ROLES[nomination.nouveau]) {
+      titreNomination = ROLES[nomination.nouveau].titre;
+    } else if (nomination && typeof nomination.nouveau === "string") {
+      titreNomination = nomination.nouveau;
+    }
+    var message = document.createElement("p");
+    var proche = avantPosteLePlusProche(a);
+    var surPlace = !!(proche && proche.metres <= AVANT_POSTE_RAYON_M);
+
+    if (titreNomination) {
+      d.appendChild(paragraphe(
+        "Le siège de " + titreNomination + " t'attend : rends-toi à un avant-poste de " +
+        "l'alliance pour l'accepter, la décision y sera publique."
+      ));
+    }
+
+    if (surPlace) {
+      d.appendChild(paragraphe(
+        "Tu es à " + Math.round(proche.metres) + " m de " + (proche.poste.nom || "l'avant-poste") +
+        " : le tableau de l'alliance est sous les yeux, tout ce qui s'y épingle est public."
+      ));
+      var defile = document.createElement("div");
+      defile.id = "tableau-alliance-messages";
+      d.appendChild(defile);
+      remplirTableau(defile);
+      lireLeTableau(defile);
+
+      var suite = document.createElement("button");
+      suite.type = "button";
+      suite.className = "comptes-action";
+      suite.textContent = "Charger la suite";
+      suite.addEventListener("click", function () {
+        lireLeTableau(defile);
+      });
+      d.appendChild(suite);
+
+      var ligne = document.createElement("div");
+      ligne.className = "boutique-ligne";
+      var champ = document.createElement("input");
+      champ.type = "text";
+      champ.maxLength = 240;
+      champ.placeholder = "Un message pour l'alliance (240 au plus)";
+      var boutonEcrire = document.createElement("button");
+      boutonEcrire.type = "button";
+      boutonEcrire.className = "comptes-action";
+      boutonEcrire.textContent = "Épingler au tableau";
+      ligne.appendChild(champ);
+      ligne.appendChild(boutonEcrire);
+      d.appendChild(ligne);
+      d.appendChild(message);
+      boutonEcrire.addEventListener("click", function () {
+        message.textContent = "";
+        clientSupabase().then(function (c) {
+          return c.rpc("ecrire_au_tableau", { texte: champ.value });
+        }).then(function (rep) {
+          if (rep && rep.error) throw new Error("rpc");
+          var verdict = rep && rep.data;
+          if (verdict === "message_ecrit") {
+            champ.value = "";
+            lireLeTableau(defile, true);
+            message.textContent = "Le message est épinglé : l'alliance le lira aux avants-postes.";
+          } else if (verdict === "texte_invalide") {
+            message.textContent = "Le tableau refuse : un message s'écrit en 1 à 240 caractères.";
+          } else if (verdict === "pas_membre") {
+            message.textContent = "Tu n'es plus inscrit dans cette alliance.";
+          } else if (verdict === "hors_session") {
+            message.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+          } else {
+            message.textContent = "Le tableau répond : " + verdict;
+          }
+        }).catch(function () {
+          message.textContent = "Le tableau est injoignable (réseau ou clé) : le message attend.";
+        });
+      });
+
+      if (titreNomination) {
+        var boutonSiege = document.createElement("button");
+        boutonSiege.type = "button";
+        boutonSiege.className = "comptes-action";
+        boutonSiege.textContent = "Accepter le siège de " + titreNomination;
+        boutonSiege.addEventListener("click", function () {
+          message.textContent = "";
+          clientSupabase().then(function (c) {
+            return c.rpc("accepter_nomination", {});
+          }).then(function (rep) {
+            if (rep && rep.error) throw new Error("rpc");
+            var verdict = rep && rep.data;
+            if (verdict === "siege_accepte") {
+              message.textContent = "Le siège est à toi : l'officialisation est épinglée au tableau.";
+              charger();
+            } else if (verdict === "siege_pris") {
+              message.textContent = "Le siège s'est rempli pendant l'attente : la nomination est dépassée.";
+            } else if (verdict === "caduc") {
+              message.textContent = "Ton rôle a changé depuis la nomination : elle est dépassée.";
+            } else if (verdict === "aucune_nomination") {
+              message.textContent = "Aucune nomination ne t'attend.";
+            } else if (verdict === "hors_session") {
+              message.textContent = "Session refermée : reprends-la aux Comptes, puis reviens.";
+            } else {
+              message.textContent = "La Guilde répond : " + verdict;
+            }
+          }).catch(function () {
+            message.textContent = "L'avant-poste est injoignable (réseau ou clé) : le siège attend.";
+          });
+        });
+        d.appendChild(boutonSiege);
+      }
+    } else if (proche) {
+      d.appendChild(paragraphe(
+        "L'avant-poste le plus proche (" + (proche.poste.nom || "sans nom") + ") est à " +
+        Math.round(proche.metres) + " m : le tableau ne se lit ni ne s'écrit qu'au pied d'un avant-poste."
+      ));
+      d.appendChild(message);
+    } else {
+      d.appendChild(paragraphe(
+        "Le tableau de l'alliance vit dans les avants-postes, des lieux réels sur le terrain : " +
+        "aucun n'est encore posé près d'ici, marche un peu, le volet en plantera un sur ton chemin."
+      ));
+      d.appendChild(message);
+    }
+    return d;
+  }
+
   function rendreAlliance(a) {
     var corps = $("corps-alliance");
     if (!corps) return;
     while (corps.firstChild) corps.removeChild(corps.firstChild);
 
     MEMBRES = membresPourArbre(a);
+
+    // v0.2.83 : le niveau suit l'alliance affichée (les paliers 3 et 5
+    // améliorent les sceaux de l'arbre).
+    NIVEAU_ALLIANCE = a.niveau || 1;
 
     corps.appendChild(paragraphe(
       "L'arbre de ton alliance : qui tient quel sceau, et la dernière fois que chacun " +
@@ -1745,6 +2628,24 @@
     var nom = document.createElement("strong");
     nom.textContent = a.nom;
     entete.appendChild(nom);
+
+    // v0.2.83 : les ornements du FRONTON, à côté du nom : ceux gagnés par
+    // les paliers de renommée (déduits du niveau) et ceux achetés à la
+    // Boutique (a.ornements, gravés au serveur).
+    var fronton = [];
+    for (var fo = 0; fo < ORNEMENTS_PALIER.length; fo++) {
+      if (NIVEAU_ALLIANCE >= ORNEMENTS_PALIER[fo].niveau) fronton.push(ORNEMENTS_PALIER[fo].emoji);
+    }
+    var achetes = (Array.isArray(a.ornements)) ? a.ornements : [];
+    for (var fa = 0; fa < ORNEMENTS_BOUTIQUE.length; fa++) {
+      if (achetes.indexOf(ORNEMENTS_BOUTIQUE[fa].id) >= 0) fronton.push(ORNEMENTS_BOUTIQUE[fa].emoji);
+    }
+    if (fronton.length > 0) {
+      var ornementSpan = document.createElement("span");
+      ornementSpan.className = "alliance-fronton";
+      ornementSpan.textContent = " " + fronton.join(" ");
+      entete.appendChild(ornementSpan);
+    }
     if (a.citation) {
       var devise = document.createElement("span");
       devise.className = "alliance-devise";
@@ -1759,6 +2660,31 @@
       (MEMBRES.length > 1 ? " membres" : " membre") + " · fondée le " + fondee;
     entete.appendChild(meta);
     corps.appendChild(entete);
+
+    // v0.2.83 : la JAUGE DE RENOMMÉE : le chemin vers le prochain palier.
+    // Pleine au niveau 5 (le dernier palier de la jauge gravée au serveur).
+    var renommee = a.renommee || 0;
+    var jauge = document.createElement("div");
+    jauge.className = "alliance-jauge";
+    var texteJauge;
+    if (NIVEAU_ALLIANCE >= 5) {
+      jauge.className = "alliance-jauge alliance-jauge-pleine";
+      texteJauge = "Renommée " + renommee + " : l'alliance a passé le dernier palier de la jauge.";
+    } else {
+      var palierVise = PALIERS_RENOMMEE[NIVEAU_ALLIANCE - 1];
+      var palierPrecedent = NIVEAU_ALLIANCE === 1 ? 0 : PALIERS_RENOMMEE[NIVEAU_ALLIANCE - 2];
+      var part = (renommee - palierPrecedent) / (palierVise - palierPrecedent);
+      if (part < 0) part = 0;
+      if (part > 1) part = 1;
+      var remplie = document.createElement("div");
+      remplie.className = "alliance-jauge-remplie";
+      remplie.style.width = Math.round(part * 100) + "%";
+      jauge.appendChild(remplie);
+      texteJauge = "Renommée " + renommee + " : prochain palier à " + palierVise +
+        " points (niveau " + (NIVEAU_ALLIANCE + 1) + "), une place de Charge en plus.";
+    }
+    corps.appendChild(jauge);
+    corps.appendChild(paragraphe(texteJauge + " Chaque Charge finie verse " + RENOMMEE_PAR_CHARGE + " points."));
 
     var defile = document.createElement("div");
     defile.id = "arbre-alliance";
@@ -1781,13 +2707,16 @@
     }
 
     corps.appendChild(blocComptoir(a));   // v0.2.74 : dons volontaires et journal des écritures
+    corps.appendChild(blocBoutique(a));   // v0.2.83 : la Boutique (ornements à la Caisse, primes aux membres)
+    corps.appendChild(blocExpeditions(a));   // v0.2.85 : les Expéditions (objectifs, Atlas partagé)
     corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)
     corps.appendChild(blocNominations(a));  // v0.2.79 : les nominations (point (h) du design)
     corps.appendChild(blocDemandes(a));     // v0.2.81 : les demandes de siège (la main des conseillers)
+    corps.appendChild(blocAvantPoste(a));   // v0.2.86 : l'avant-poste, le tableau et les sièges officialisés
     corps.appendChild(blocEtages());
     corps.appendChild(paragraphe(
-      "Les dépenses collectives au Comptoir (achats, primes, prêts de l'Intendant) et la jauge " +
-      "de renommée qui fera monter l'alliance de niveau : les briques suivantes de la v1."
+      "La renommée grandit par les Charges et pare l'alliance ; restent aux briques suivantes " +
+      "de la v1 les prêts de l'Intendant plafonnés par la Caisse, et les achats de cartes collectifs."
     ));
 
     plies = {};
@@ -1843,6 +2772,12 @@
     roles: function () { return ROLES; },
     plis: function () { return plies; },
     rafraichir: charger,                                     // v0.2.72 : après un changement côté serveur
-    alliance: function () { return etatEnLigne.alliance; }    // v0.2.72 : la vraie alliance, ou null
+    alliance: function () { return etatEnLigne.alliance; },  // v0.2.72 : la vraie alliance, ou null
+    // v0.2.84 : le Core annonce ici chaque feuille marchée, la Caisse
+    // encaisse un demi-florin par feuille (partagée pour toute l'alliance).
+    partagerFeuilles: partagerFeuilles,
+    // v0.2.85 : les quêtes rendues comptent pour l'expédition du même
+    // métier (commissions.js l'appelle, garde défensive s'il manque).
+    annoncerQuete: annoncerQuete
   };
 })();

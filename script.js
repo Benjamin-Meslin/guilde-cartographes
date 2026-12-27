@@ -50,6 +50,19 @@
  * pages partaient en fumée ; seuls les dons de rang revenaient, par
  * la restitution). persisterImport écrit le paquet importé tel quel,
  * les modules l'adoptent à leur init au rechargement qui suit.
+ * v0.2.84 : la part cartographiée de l'alliance. Chaque feuille
+ * NOUVELLE marchée posée par un arpenteur membre d'une alliance
+ * verse un demi-florin à la Caisse commune, même hors expédition
+ * (le papier pré-cartographié de la Guilde ne compte jamais) : le
+ * GPS fix annonce les CLÉS de ses feuilles à
+ * ALLIANCE.partagerFeuilles (garde défensive si le module manque),
+ * le serveur dédoublonne par alliance et bank les demi-florins.
+ * v0.2.85 : l'Atlas partagé. Pendant une expédition de l'alliance,
+ * les feuilles nouvelles des membres rejoignent l'atlas commun :
+ * le troisième ensemble feuillesAlliance lève le brouillard comme
+ * le papier de la Guilde, sans payer la prime ni la part, et
+ * l'atlas des autres se tire en pages de 5000 (cadence d'une
+ * minute) pour absorber leurs cartes sans jamais y contribuer.
  */
 "use strict";
 
@@ -407,9 +420,15 @@
   ];
 
   // ---------- État ----------
-  var data = { feuilles: [], guilde: [], xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, livre: 1, honneurs: { verses: {}, dons: {} } };
+  var data = { feuilles: [], guilde: [], feuillesAlliance: [], atlasCurseur: 0, xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, livre: 1, honneurs: { verses: {}, dons: {} } };
   var feuilles = new Set();
   var guilde = new Set();
+  // v0.2.85 : l'Atlas de l'alliance, troisième ensemble : les feuilles
+  // partagées par les expéditions lèvent le brouillard comme le papier
+  // de la Guilde, sans payer la prime ni la part. Le curseur suit le
+  // tirage en pages côté serveur.
+  var feuillesAlliance = new Set();
+  var atlasCurseur = 0;
   var carte = null;
   var marqueur = null;
   var dernierePosition = null;
@@ -448,7 +467,7 @@
   }
 
   // ---------- Révélation (poser l'encre) ----------
-  function revelerEnsemble(lat, lon, rayon, ensemble) {
+  function revelerEnsemble(lat, lon, rayon, ensemble, nouvellesCles) {
     var nouvelles = 0;
     var pas = GRAVIER_FIN;
     var dLat = rayon / 111320;
@@ -460,6 +479,7 @@
           if (!ensemble.has(k)) {
             ensemble.add(k);
             nouvelles++;
+            if (nouvellesCles) nouvellesCles.push(k);   // v0.2.84 : la part les porte au serveur
           }
         }
       }
@@ -469,6 +489,15 @@
 
   function reveler(lat, lon) {
     return revelerEnsemble(lat, lon, RAYON_REVELATION_M, feuilles);
+  }
+
+  // v0.2.85 : le Core rend aussi les CLÉS des feuilles nouvelles : la
+  // part cartographiée les porte au RPC de l'alliance (le serveur
+  // dédoublonne, il ne paie jamais deux fois la même feuille).
+  function revelerCles(lat, lon) {
+    var cles = [];
+    revelerEnsemble(lat, lon, RAYON_REVELATION_M, feuilles, cles);
+    return cles;
   }
 
   // Papier pré-cartographié par la Guilde (destinations de commissions, rendez-vous, triangulation) : sans XP.
@@ -481,10 +510,37 @@
     for (var dLat = -1.5; dLat <= 1.5; dLat += 1) {
       for (var dLon = -1.5; dLon <= 1.5; dLon += 1) {
         var k = cleFeuille(latCentre + dLat * GRAVIER_FIN, lonCentre + dLon * GRAVIER_FIN);
-        if (feuilles.has(k) || guilde.has(k)) return true;
+        if (feuilles.has(k) || guilde.has(k) || feuillesAlliance.has(k)) return true;
       }
     }
     return false;
+  }
+
+  // v0.2.85 : l'atlas de l'alliance absorbe une page du serveur : les
+  // clés nouvelles rejoignent le troisième ensemble, le curseur
+  // n'avance que vers l'avant, et la carte ne se redessine que s'il
+  // y a du nouveau. Rien ne se paie : l'atlas ne verse ni prime ni
+  // part, et ses feuilles ne repartent JAMAIS au RPC (seules TES
+  // feuilles marchées partagent, jamais celles reçues).
+  function absorberAtlas(cles, curseur) {
+    var ajoutees = 0;
+    if (Array.isArray(cles)) {
+      for (var i = 0; i < cles.length; i++) {
+        var k = cles[i];
+        if (typeof k === "string" && !feuillesAlliance.has(k)) {
+          feuillesAlliance.add(k);
+          ajoutees++;
+        }
+      }
+    }
+    if (typeof curseur === "number" && curseur > atlasCurseur) {
+      atlasCurseur = curseur;
+    }
+    if (ajoutees > 0) {
+      sauver();
+      majBrouillard();
+    }
+    return ajoutees;
   }
 
   function majBrouillard() {
@@ -829,6 +885,8 @@
   function sauver() {
     data.feuilles = Array.from(feuilles);
     data.guilde = Array.from(guilde);
+    data.feuillesAlliance = Array.from(feuillesAlliance);
+    data.atlasCurseur = atlasCurseur;
     data.triangulation = { rayons: visees };
     // v0.2.37 : les repères de l'arpenteur voyagent dans la sauvegarde
     data.marqueurs = { liste: marqueursPerso };
@@ -915,6 +973,8 @@
         lu = JSON.parse(brut);
         if (Array.isArray(lu.feuilles)) feuilles = new Set(lu.feuilles);
         if (Array.isArray(lu.guilde)) guilde = new Set(lu.guilde);
+        if (Array.isArray(lu.feuillesAlliance)) feuillesAlliance = new Set(lu.feuillesAlliance); // v0.2.85 : l'atlas revient
+        if (typeof lu.atlasCurseur === "number") atlasCurseur = lu.atlasCurseur;
         if (typeof lu.xp === "number") data.xp = lu.xp;
         if (typeof lu.florins === "number") data.florins = lu.florins;
         if (lu.commissions) data.commissions = lu.commissions;
@@ -947,6 +1007,8 @@
       florins: data.florins,
       feuilles: data.feuilles,
       guilde: data.guilde,
+      feuillesAlliance: data.feuillesAlliance, // v0.2.85 : l'atlas de l'alliance suit l'export
+      atlasCurseur: typeof data.atlasCurseur === "number" ? data.atlasCurseur : 0,
       commissions: data.commissions,
       naturaliste: data.naturaliste || null, // v0.2.46 : herbier du Cabinet
       carnet: data.carnet || null, // v0.2.50 : pages du Carnet de croquis
@@ -962,6 +1024,8 @@
   function exporter() {
     data.feuilles = Array.from(feuilles);
     data.guilde = Array.from(guilde);
+    data.feuillesAlliance = Array.from(feuillesAlliance); // v0.2.85 : l'atlas voyage aussi
+    data.atlasCurseur = atlasCurseur;
     // Le nom de la sauvegarde se choisit ici (v0.2.22) : il titre le
     // parchemin exporté ; annuler arrête l'export, et le dernier nom
     // donné revient en proposition au prochain passage.
@@ -1012,11 +1076,19 @@
         orienterCarte(cap);
       }
     }
-    var nouvelles = reveler(lat, lon);
+    var nouvellesCles = revelerCles(lat, lon);
+    var nouvelles = nouvellesCles.length;
     if (nouvelles > 0) {
       sauver();
       majBrouillard();
       majHud();
+      // v0.2.84 : chaque feuille marchée profite à l'alliance entière
+      // (un demi-florin par feuille NOUVELLE à la Caisse commune, et
+      // l'Atlas partagé pendant les expéditions), si le volet Alliance
+      // est là ; garde défensive s'il manque.
+      if (window.ALLIANCE && typeof window.ALLIANCE.partagerFeuilles === "function") {
+        window.ALLIANCE.partagerFeuilles(nouvellesCles);
+      }
     }
     if (moduleCommissionsInit && window.Commissions) {
       window.Commissions.surFix(lat, lon);
@@ -1358,6 +1430,8 @@
   function persisterImport() {
     data.feuilles = Array.from(feuilles);
     data.guilde = Array.from(guilde);
+    data.feuillesAlliance = Array.from(feuillesAlliance);
+    data.atlasCurseur = atlasCurseur;
     data.triangulation = { rayons: visees };
     data.marqueurs = { liste: marqueursPerso };
     data.dateMaj = Date.now(); // l'import date l'appareil : le Nuage comparaît après
@@ -1378,6 +1452,8 @@
     if (!lu || lu.jeu !== "guilde-cartographes" || !Array.isArray(lu.feuilles)) return false;
     feuilles = new Set(lu.feuilles);
     guilde = new Set(Array.isArray(lu.guilde) ? lu.guilde : []);
+    feuillesAlliance = new Set(Array.isArray(lu.feuillesAlliance) ? lu.feuillesAlliance : []); // v0.2.85 : l'atlas suit l'import
+    atlasCurseur = typeof lu.atlasCurseur === "number" ? lu.atlasCurseur : 0;
     if (typeof lu.xp === "number") data.xp = lu.xp;
     if (typeof lu.florins === "number") data.florins = lu.florins;
     data.commissions = lu.commissions || null;
@@ -1953,6 +2029,8 @@
     enseignes: function () { return ENSEIGNES_POI; },
     majHud: majHud,
     majBrouillard: majBrouillard,
+    absorberAtlas: absorberAtlas, // v0.2.85 : l'atlas de l'alliance lève le brouillard
+    atlasCurseur: function () { return atlasCurseur; },
     revelerGuilde: revelerGuilde,
     viser: viser,
     appliquerHabillage: appliquerHabillage,
