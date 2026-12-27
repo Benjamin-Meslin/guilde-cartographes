@@ -224,6 +224,7 @@ window.Commissions = (function () {
   var PLACES_SAC_DEFAUT = 8;
   var PLACES_PAR_EXTENSION = 4;
   var PRIX_EXTENSION_SAC = 80;
+  var PRIX_PAPIER_INEXPLORER = 120; // v0.2.111 : le papier d'inexploré de la Cartothèque
 
   var etat = {
     actives: [],
@@ -3876,6 +3877,23 @@ window.Commissions = (function () {
       Core.statut("Capucine Rey : « Et voilà : " + tiree.nom + " ! Fais-en bon usage, arpenteur. » −10 fl.");
       return true;
     }
+    // v0.2.111 : le papier d'inexploré, fourniture de la Cartothèque
+    // (script.js grave les feuilles PNG) : une fois possédé, les terres
+    // non découvertes des exportations passent du blanc franc aux
+    // hachures d'atelier.
+    if (idArticle === "papier-inexplorer") {
+      if (possedeArticle(idArticle)) return false;
+      if (Core.data.florins < PRIX_PAPIER_INEXPLORER) {
+        Core.statut("Capucine soupire : « Le papier d'inexploré coûte " + PRIX_PAPIER_INEXPLORER + " fl, arpenteur. Les coffres des chemins t'attendent. »");
+        return false;
+      }
+      Core.ajouterFlorins(-PRIX_PAPIER_INEXPLORER);
+      etat.boutique.achats.push("papier-inexplorer");
+      Core.sauver();
+      majBoutique();
+      Core.statut("Capucine Rey : « Le papier d'inexploré, voilà une belle fourniture : tes terres inconnues hachureront avec fierté. » −" + PRIX_PAPIER_INEXPLORER + " fl. La Cartothèque 🖼 suivra.");
+      return true;
+    }
     var article = null, famille = "";
     if (STYLES_CARTO[idArticle] && idArticle !== "parchemin") { article = STYLES_CARTO[idArticle]; famille = "style"; }
     else {
@@ -4654,6 +4672,19 @@ window.Commissions = (function () {
       var boutonsExt = [];
       boutonsExt.push(boutonBoutique("Étendre (+" + PRIX_EXTENSION_SAC + " fl)", function () { acheterArticle("extension-sac"); }));
       fournitures.appendChild(ligneBoutique("Extension de sac (+" + PLACES_PAR_EXTENSION + " places) · ton sac porte " + capaciteSac() + " places, " + typesSac() + " prise(s)", boutonsExt));
+    })();
+    (function () {
+      var possedePapier = possedeArticle("papier-inexplorer");
+      var boutonsPapier = [];
+      if (!possedePapier) {
+        boutonsPapier.push(boutonBoutique("Acheter (" + PRIX_PAPIER_INEXPLORER + " fl)", function () { acheterArticle("papier-inexplorer"); }));
+      } else {
+        var gPapier = document.createElement("span");
+        gPapier.className = "sac-valeur";
+        gPapier.textContent = "possédé";
+        boutonsPapier.push(gPapier);
+      }
+      fournitures.appendChild(ligneBoutique("Papier d'inexploré (Cartothèque) · hachure les terres non découvertes de tes feuilles PNG" + (possedePapier ? "" : " · " + PRIX_PAPIER_INEXPLORER + " fl"), boutonsPapier));
     })();
     fournitures.appendChild(texteBloc("Le sac de l'arpenteur offre une place par type d'objet : le ×N regroupé n'en prend qu'une. Huit places au départ ; chaque agrafe en ajoute quatre, sans limite. Le coffre aux trésors (trouvailles et fiches), lui, ne compte jamais."));
     corps.appendChild(fournitures);
@@ -6193,6 +6224,7 @@ window.Commissions = (function () {
     ouvrirPopMarqueur: ouvrirPopMarqueur,
     ouvrirComposer: ouvrirComposer,
     outilAchete: possedeOptique,
+    possede: possedeArticle, // v0.2.111 : la Cartothèque (script.js) sonde le papier d'inexploré
     appliquerDonHonneur: appliquerDonHonneur, // v0.2.38 : les dons des honneurs vivent côté commerce
     bonusPorteeVisee: bonusPorteeVisee,
     facteurAltitudeVisee: facteurAltitudeVisee,

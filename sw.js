@@ -71,8 +71,17 @@
    v0.2.110 : le nom change pour livrer le brouillard qui tient le
    dézoom : le voile de papier vierge se redessine à chaque image
    de carte, plus seulement à la fin du geste (script.js est
-   servi à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-110";
+   servi à l'arpenteur, la règle s'applique).
+   v0.2.111 : le nom change pour livrer la Cartothèque : le bouton
+   🖼 de la colonne Guilde grave le cadre actuel de la carte en
+   feuille PNG, avec son papier d'inexploré chez Capucine
+   (script.js, commissions.js et index.html sont servis à
+   l'arpenteur, la règle s'applique).
+   v0.2.112 : le nom change pour livrer la carte qui rejoint
+   l'arpenteur à l'ouverture : le premier fix GPS recentre la vue
+   d'elle-même, le bouton Localiser garde son métier (script.js
+   est servi à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-112";
 var ASSETS = [
   "./",
   "./index.html",

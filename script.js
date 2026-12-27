@@ -81,6 +81,18 @@
  * passe de 10 à 30 % pour couvrir le battement de retard de
  * l'image précédente ; moveend garde ses autres métiers
  * (enseignes, grille, commissions).
+ * v0.2.111 « La Cartothèque » : le bouton 🖼 de la colonne Guilde
+ * grave le cadre actuel en belle feuille PNG : une seconde carte
+ * MapLibre cachée rejoue l'habillage en usage, le voile couvre les
+ * terres non découvertes (blanc franc, ou hachures de papier
+ * d'inexploré acheté chez Capucine), et le cartouche signe la
+ * feuille : titre, date et sceau de l'arpenteur, avec
+ * l'attribution OpenStreetMap qu'OpenDbL exige.
+ * v0.2.112 « La carte te rejoint » : le GPS démarrait déjà tout seul
+ * à l'ouverture, mais seul le bouton Localiser ramenait la vue sur
+ * l'arpenteur ; le premier fix de la session recentre maintenant
+ * la carte d'elle-même (les suivants déplacent le marqueur, le
+ * bouton garde son métier).
  */
 "use strict";
 
@@ -772,15 +784,11 @@
     return ajoutees;
   }
 
-  function majBrouillard() {
-    if (!carte || !carte.getStyle()) return;
-    var b = carte.getBounds();
-    var w = b.getWest(), e = b.getEast(), s = b.getSouth(), n = b.getNorth();
-    // v0.2.110 : 30 % de marge (10 % avant) : le dessin d'une image
-    // couvre la croissance du cadre jusqu'au prochain "move".
-    var dx = (e - w) * 0.3, dy = (n - s) * 0.3;
-    w -= dx; e += dx; s -= dy; n += dy;
-
+  // v0.2.111 : la géométrie du voile déménage ici, la Cartothèque grave
+  // ses feuilles avec les mêmes cellules que la carte vivante. Zoom
+  // court : un seul polygone plein cadre (une image, pas de grille) ;
+  // sinon la grille du gros gravier masque les feuilles inconnues.
+  function cellulesBrouillard(w, e, s, n) {
     var polygones = [];
     if (carte.getZoom() < 11) {
       polygones.push([[[w, n], [w, s], [e, s], [e, n], [w, n]]]);
@@ -797,6 +805,19 @@
         }
       }
     }
+    return polygones;
+  }
+
+  function majBrouillard() {
+    if (!carte || !carte.getStyle()) return;
+    var b = carte.getBounds();
+    var w = b.getWest(), e = b.getEast(), s = b.getSouth(), n = b.getNorth();
+    // v0.2.110 : 30 % de marge (10 % avant) : le dessin d'une image
+    // couvre la croissance du cadre jusqu'au prochain "move".
+    var dx = (e - w) * 0.3, dy = (n - s) * 0.3;
+    w -= dx; e += dx; s -= dy; n += dy;
+
+    var polygones = cellulesBrouillard(w, e, s, n);
     var source = carte.getSource("brouillard");
     if (source) {
       source.setData({
@@ -805,6 +826,281 @@
         geometry: { type: "MultiPolygon", coordinates: polygones }
       });
     }
+  }
+
+  // ---------- v0.2.111 : la Cartothèque (feuilles PNG du cadre actuel) ----------
+  // Le bouton 🖼 de la colonne Guilde grave le cadre actuel en belle
+  // feuille PNG : une seconde carte MapLibre cachée rejoue l'habillage
+  // en usage, le voile couvre les terres non découvertes (blanc franc,
+  // ou hachures de papier d'inexploré acheté chez Capucine), et le
+  // cartouche signe la feuille : titre, date et sceau de l'arpenteur,
+  // avec l'attribution OpenStreetMap qu'OpenDbL exige.
+  var carteExport = null;
+  var exportEnCours = false;
+  var MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+  function possedePapierInexplorer() {
+    return !!(window.Commissions && typeof window.Commissions.possede === "function" && window.Commissions.possede("papier-inexplorer"));
+  }
+
+  function imageHachures() {
+    // Motif 16x16 : papier clair, des traits d'encre diluée en diagonale
+    var cv = document.createElement("canvas");
+    cv.width = 16;
+    cv.height = 16;
+    var c2 = cv.getContext("2d");
+    c2.fillStyle = "#F2ECDC";
+    c2.fillRect(0, 0, 16, 16);
+    c2.strokeStyle = "#B8A98A";
+    c2.lineWidth = 2;
+    c2.beginPath();
+    c2.moveTo(-4, 8);
+    c2.lineTo(8, -4);
+    c2.moveTo(0, 16);
+    c2.lineTo(16, 0);
+    c2.moveTo(8, 20);
+    c2.lineTo(20, 8);
+    c2.stroke();
+    return c2.getImageData(0, 0, 16, 16);
+  }
+
+  function exporterCarte() {
+    if (!carte || !carte.getStyle || !carte.getStyle()) {
+      statut("La carte n'est pas encore montée : la Cartothèque attend.");
+      return;
+    }
+    if (exportEnCours) {
+      statut("La Cartothèque grave déjà une feuille : laisse l'encre sécher.");
+      return;
+    }
+    if (typeof maplibregl === "undefined" || !STYLE) {
+      statut("La Cartothèque ne trouve pas ses outils de gravure.");
+      return;
+    }
+    exportEnCours = true;
+    statut("La Cartothèque prépare la feuille... (les tuiles se posent, l'encre sèche)");
+    var centre = carte.getCenter();
+    var zoom = carte.getZoom();
+    var lg = Math.round(Math.min(window.innerWidth || 800, 1600));
+    var ht = Math.round(Math.min(window.innerHeight || 600, 1200));
+    var hache = possedePapierInexplorer();
+    var conteneur = document.createElement("div");
+    conteneur.id = "cartotheque-cadre";
+    conteneur.style.position = "fixed";
+    conteneur.style.left = "-99999px";
+    conteneur.style.top = "0";
+    conteneur.style.width = lg + "px";
+    conteneur.style.height = ht + "px";
+    document.body.appendChild(conteneur);
+    carteExport = new maplibregl.Map({
+      container: conteneur,
+      style: JSON.parse(JSON.stringify(STYLE)),
+      center: [centre.lng, centre.lat],
+      zoom: zoom,
+      interactive: false,
+      attributionControl: false,
+      preserveDrawingBuffer: true,
+      fadeDuration: 0
+    });
+    carteExport.on("styleimagemissing", repondreImageManquante);
+    var fini = false;
+    var gardeFou = null;
+    function cloturer(message) {
+      if (fini) return;
+      fini = true;
+      if (gardeFou) {
+        clearTimeout(gardeFou);
+        gardeFou = null;
+      }
+      try {
+        if (carteExport) carteExport.remove();
+      } catch (err) {}
+      carteExport = null;
+      if (conteneur.parentNode) conteneur.parentNode.removeChild(conteneur);
+      exportEnCours = false;
+      if (message) statut(message);
+    }
+    gardeFou = setTimeout(function () {
+      cloturer("La Cartothèque n'a pas vu les tuiles arriver : vérifie la connexion et réessaie.");
+    }, 20000);
+    carteExport.on("load", function () {
+      // Le style en usage se rejoue tel quel : la permutation est
+      // synchrone, appliquerHabillage repeint la carte cachée puis
+      // rend la carte vivante.
+      var vraieCarte = carte;
+      carte = carteExport;
+      try {
+        appliquerHabillage(dernierDescripteur);
+      } catch (err) {}
+      carte = vraieCarte;
+      // Les espaces non découverts : blanc franc par défaut, hachures
+      // de papier d'inexploré quand Capucine l'a vendu. Le voile se
+      // peint APRÈS le rejeu de l'habillage, qui teinte le brouillard.
+      if (carteExport.getLayer("brouillard")) {
+        if (hache) {
+          if (!carteExport.hasImage("inexplorer-hachures")) {
+            carteExport.addImage("inexplorer-hachures", imageHachures(), { pixelRatio: 2 });
+          }
+          carteExport.setPaintProperty("brouillard", "fill-pattern", "inexplorer-hachures");
+        } else {
+          carteExport.setPaintProperty("brouillard", "fill-color", "#FFFFFF");
+        }
+      }
+      if (carteExport.getLayer("brouillard-traits")) {
+        carteExport.setPaintProperty("brouillard-traits", "line-color", hache ? "#B8A98A" : "#C9C2B2");
+      }
+      var b = carteExport.getBounds();
+      var w = b.getWest(), est = b.getEast(), s = b.getSouth(), n = b.getNorth();
+      var mx = (est - w) * 0.3, my = (n - s) * 0.3; // la marge du voile, comme la carte vivante
+      var source = carteExport.getSource("brouillard");
+      if (source) {
+        source.setData({
+          type: "Feature",
+          properties: {},
+          geometry: { type: "MultiPolygon", coordinates: cellulesBrouillard(w - mx, est + mx, s - my, n + my) }
+        });
+      }
+      carteExport.once("idle", function () {
+        if (fini || !carteExport) return;
+        var donnees;
+        try {
+          donnees = carteExport.getCanvas().toDataURL("image/png");
+        } catch (err) {
+          cloturer("La Cartothèque n'a pas pu lire son rendu : réessaie.");
+          return;
+        }
+        graverCartouche(donnees, hache, cloturer);
+      });
+    });
+  }
+
+  function graverCartouche(donneesPng, hache, cloturer) {
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var pal = dernierePalette || ENC;
+        var lg = img.width, ht = img.height;
+        var bande = Math.max(70, Math.round(ht * 0.1));
+        var cv = document.createElement("canvas");
+        cv.width = lg;
+        cv.height = ht + bande;
+        var c2 = cv.getContext("2d");
+        c2.drawImage(img, 0, 0);
+        // Le cartouche : papier du style en usage, filet d'encre, titre,
+        // date, sceau de l'arpenteur et attribution OpenStreetMap (ODbL).
+        c2.fillStyle = pal.papier || ENC.papier;
+        c2.fillRect(0, ht, lg, bande);
+        c2.strokeStyle = pal.encre || ENC.encre;
+        c2.lineWidth = 2;
+        c2.strokeRect(1, 1, lg - 2, ht + bande - 2);
+        var marge = 14;
+        c2.fillStyle = pal.encre || ENC.encre;
+        c2.textBaseline = "middle";
+        c2.textAlign = "left";
+        var taille = Math.max(13, Math.round(bande * 0.22));
+        c2.font = "bold " + taille + "px Georgia, serif";
+        c2.fillText("La Guilde des Cartographes", marge, ht + bande * 0.32);
+        c2.font = Math.max(11, Math.round(taille * 0.8)) + "px Georgia, serif";
+        var d = new Date();
+        var heure = (d.getHours() < 10 ? "0" : "") + d.getHours() + " h " + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
+        c2.fillText("Feuille gravée le " + d.getDate() + " " + MOIS_FR[d.getMonth()] + " " + d.getFullYear() + " à " + heure, marge, ht + bande * 0.68);
+        var r = bande * 0.28;
+        dessinerSceau(c2, lg - marge - r - 6, ht + bande / 2, r, pal);
+        c2.textAlign = "right";
+        c2.font = "10px Georgia, serif";
+        c2.fillText("Données cartographiques © OpenStreetMap contributors", lg - marge - r * 2 - 20, ht + bande / 2);
+        c2.textAlign = "left";
+        function p2(x) { return (x < 10 ? "0" : "") + x; }
+        var nom = "carte-guilde-" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "-" + p2(d.getHours()) + p2(d.getMinutes()) + ".png";
+        deposerFeuille(cv, nom, hache, cloturer);
+      } catch (err) {
+        cloturer("La Cartothèque n'a pas pu graver le cartouche : réessaie.");
+      }
+    };
+    img.onerror = function () {
+      cloturer("La Cartothèque n'a pas pu lire son rendu : réessaie.");
+    };
+    img.src = donneesPng;
+  }
+
+  function dessinerSceau(c2, x, y, r, pal) {
+    // La rose des vents, sceau de l'arpenteur : huit rayons, nord dressé
+    c2.save();
+    c2.strokeStyle = pal.encre || ENC.encre;
+    c2.lineWidth = Math.max(1, r * 0.08);
+    c2.beginPath();
+    c2.arc(x, y, r, 0, Math.PI * 2);
+    c2.stroke();
+    for (var i = 0; i < 8; i++) {
+      var a = i * Math.PI / 4 - Math.PI / 2;
+      var l = (i % 2 === 0) ? r * 0.85 : r * 0.55;
+      c2.beginPath();
+      c2.moveTo(x, y);
+      c2.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      c2.stroke();
+    }
+    c2.fillStyle = pal.encre || ENC.encre;
+    c2.font = "bold " + Math.max(8, Math.round(r * 0.45)) + "px Georgia, serif";
+    c2.textAlign = "center";
+    c2.fillText("N", x, y - r * 1.35);
+    c2.restore();
+  }
+
+  function deposerFeuille(cv, nom, hache, cloturer) {
+    function conclure() {
+      var excuse = hache
+        ? " (terres inconnues en papier d'inexploré)"
+        : " (terres inconnues en blanc : le papier d'inexploré de Capucine, 120 fl, les hachure)";
+      cloturer("La Cartothèque a gravé la feuille : " + nom + excuse);
+    }
+    function telecharger(blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = nom;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 1500);
+      conclure();
+    }
+    if (!cv.toBlob) {
+      telecharger(dataURLVersBlob(cv.toDataURL("image/png")));
+      return;
+    }
+    cv.toBlob(function (blob) {
+      if (!blob) {
+        cloturer("La Cartothèque n'a pas pu préparer la feuille : réessaie.");
+        return;
+      }
+      var fichier = null;
+      try {
+        fichier = new File([blob], nom, { type: "image/png" });
+      } catch (err) {
+        fichier = null;
+      }
+      if (fichier && navigator.canShare && navigator.canShare({ files: [fichier] })) {
+        navigator.share({ files: [fichier], title: "La Guilde des Cartographes" }).then(function () {
+          conclure();
+        })["catch"](function () {
+          telecharger(blob);
+        });
+      } else {
+        telecharger(blob);
+      }
+    }, "image/png");
+  }
+
+  function dataURLVersBlob(dataUrl) {
+    var morceaux = dataUrl.split(",");
+    var octets = atob(morceaux[1]);
+    var bin = "";
+    for (var i = 0; i < octets.length; i++) {
+      bin += String.fromCharCode(octets.charCodeAt(i));
+    }
+    return new Blob([bin], { type: "image/png" });
   }
 
   // ---------- HUD ----------
@@ -1285,6 +1581,10 @@
   }
 
   // ---------- GPS ----------
+  // v0.2.112 : le premier fix de la session recentre la carte sur
+  // l'arpenteur ; les suivants se contentent de déplacer le marqueur.
+  var premierFixRecu = false;
+
   function surFix(pos) {
     var lat = pos.coords.latitude;
     var lon = pos.coords.longitude;
@@ -1294,6 +1594,13 @@
       derniereAltitude = pos.coords.altitude;
     }
     if (marqueur) marqueur.setLngLat(dernierePosition);
+    // v0.2.112 : à l'ouverture, le premier fix recentre la carte sur
+    // l'arpenteur, sans attendre le bouton Localiser ; les fix suivants
+    // ne recentrent plus, le bouton garde son métier.
+    if (!premierFixRecu && carte) {
+      premierFixRecu = true;
+      carte.jumpTo({ center: dernierePosition, zoom: Math.max(carte.getZoom(), 15) });
+    }
     // La vue subjective suit le regard. Sans boussole capteur, la direction de
     // marche oriente la carte ; avec boussole, le cap GPS la recalle en marchant
     // (les boussoles de téléphone dérivent). Seuil volontairement haut : un GPS
@@ -1350,6 +1657,7 @@
       statut("Géolocalisation non disponible");
       return;
     }
+    statut("Recherche de ta position : la carte te rejoindra au premier fix.");
     navigator.geolocation.watchPosition(surFix, erreurGps, {
       enableHighAccuracy: true,
       maximumAge: 5000,
@@ -1934,6 +2242,10 @@
   // v0.2.31 : la palette effective du dernier habillage demandé. La légende
   // la lit via Core.couleurs(), même quand aucune carte n'est encore montée.
   var dernierePalette = ENC;
+  // v0.2.111 : le descripteur entier du dernier habillage demandé.
+  // La Cartothèque le rejoue tel quel sur sa carte cachée pour graver
+  // des feuilles fidèles au style en usage.
+  var dernierDescripteur = null;
 
   // Pose les enseignes achetées sur la carte, depuis les tuiles vectorielles déjà
   // chargées (aucune requête réseau). Les enseignes sont sous le brouillard :
@@ -2205,6 +2517,7 @@
   }
 
   function appliquerHabillage(desc) {
+    dernierDescripteur = desc || null; // v0.2.111 : la Cartothèque rejoue ce descripteur
     var pal = Object.assign({}, ENC, (desc && desc.palette) || {});
     var couleurs = (desc && desc.couleurs) || [];
     for (var i = 0; i < couleurs.length; i++) {
@@ -2290,6 +2603,7 @@
     revelerGuilde: revelerGuilde,
     viser: viser,
     appliquerHabillage: appliquerHabillage,
+    exporterCarte: exporterCarte, // v0.2.111 : la Cartothèque grave le cadre actuel en feuille PNG
     celebrer: celebrer,
     _test: {
       chargerContenuSauvegarde: chargerContenuSauvegarde,
@@ -2725,6 +3039,8 @@
     $("btn-visee").addEventListener("click", viser);
     $("btn-export").addEventListener("click", exporter);
     $("btn-import").addEventListener("click", importerSauvegarde);
+    var boutonCartotheque = $("btn-carte");
+    if (boutonCartotheque) boutonCartotheque.addEventListener("click", exporterCarte);
 
     demarrerGps();
     majHud();
