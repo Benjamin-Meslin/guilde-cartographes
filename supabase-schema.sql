@@ -18,7 +18,9 @@
    ventes sous scellé entre amis, par pigeon porteur ou de la main à
    la main), puis en v0.2.89 (le Mode Rencontre : les policies des
    canaux privés sur realtime.messages, sans aucune table de
-   positions).
+   positions), puis en v0.2.97 (les invitations à l'alliance : tout
+   membre recrute ses amis liés, par pigeon voyageur ou de la main à
+   la main).
    À coller tel quel dans le SQL Editor du projet Supabase de la Guilde
    (https://kmhjsptstqzoqkujmptg.supabase.co), bouton Run, une seule fois.
    Ce fichier est VERSIONNÉ dans le repo : toute évolution de la base se
@@ -2414,6 +2416,289 @@ begin
     set statut = 'annule', reponse_le = now(), latitude = null, longitude = null
     where id = e.id;
   return 'echange_annule';
+end;
+$$;
+
+-- ---------- 6septies. Les invitations à l'alliance (v0.2.97) ----------
+
+-- Les invitations, arbitrées avec Benjamin le 2026-12-27 : jusqu'ici
+-- seule creer_alliance existait, AUCUNE porte d'entrée. Désormais
+-- TOUT membre invite (l'alliance ne se ferme pas au seul Grand
+-- Maître), mais uniquement un AMI LIÉ (patron du Marché : le graphe
+-- des amis, distinct de celui de l'alliance). Deux canaux, patrons
+-- du Marché v0.2.88 : le PIGEON VOYAGEUR (vol 1 à 5 jours jugé entre
+-- les deux perchoirs) et le DIRECT de la main à la main (250 m, la
+-- main tendue ne dure que 15 minutes).
+-- LA POSITION DU DIRECT NE SURVIT JAMAIS À L'INVITATION : elle sert à
+-- mesurer les 250 m à l'acceptation, elle est mise à NULL à TOUTE
+-- résolution (patron du perchoir : jamais le trajet, jamais
+-- l'historique, jamais de lecture publique).
+-- Aucune cotisation : l'entrée est gratuite, la recrue entre
+-- directement Compagnon (patron de la fondation).
+
+create table if not exists public.invitations_alliances (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  invite uuid not null references public.profils (id) on delete cascade,
+  invite_par uuid not null references public.profils (id) on delete cascade,
+  canal text not null check (canal in ('pigeon', 'direct')),
+  statut text not null default 'propose'
+    check (statut in ('propose', 'accepte', 'refuse', 'expire')),
+  propose_le timestamptz not null default now(),
+  arrive_le timestamptz not null,
+  reponse_le timestamptz,
+  latitude double precision,
+  longitude double precision,
+  check (invite <> invite_par)
+);
+
+comment on table public.invitations_alliances is
+  'Les invitations à l''alliance : un membre propose à un ami lié
+   d''entrer, par pigeon voyageur ou de la main à la main (250 m,
+   15 minutes). La position du canal direct ne survit jamais à la
+   résolution (mise à NULL, patron du perchoir).';
+
+alter table public.invitations_alliances enable row level security;
+
+-- Vue par les deux parties seulement ; JAMAIS de policy insert ni
+-- update : tout passe par les RPC security definer ci-dessous.
+drop policy if exists invitations_visibles_par_les_deux on public.invitations_alliances;
+create policy invitations_visibles_par_les_deux
+  on public.invitations_alliances for select
+  using (invite = auth.uid() or invite_par = auth.uid());
+
+-- Poser une invitation : l'invitant doit être membre (n'importe quel
+-- rôle), l'invité un ami lié, sans alliance et sans invitation
+-- déjà en attente entre les deux. Le pigeon vole 1 à 5 jours (3 au
+-- jugé sans perchoirs) ; le direct exige la position du moment.
+create or replace function public.inviter_dans_alliance(
+  invite uuid,
+  canal text,
+  latitude double precision,
+  longitude double precision
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  mon_alliance_id bigint;
+  lies boolean;
+  perchoirMoi record;
+  perchoirLui record;
+  km double precision;
+  jours integer;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  if invite is null then
+    return 'inconnu';
+  end if;
+  if invite = auth.uid() then
+    return 'soi_meme';
+  end if;
+  if canal is null or (canal <> 'pigeon' and canal <> 'direct') then
+    return 'canal_invalide';
+  end if;
+  select m.alliance into mon_alliance_id
+    from public.membres_alliances m
+    where m.arpenteur = auth.uid();
+  if mon_alliance_id is null then
+    return 'sans_alliance';
+  end if;
+  select exists (
+    select 1 from public.amis a
+    where a.statut = 'accepte'
+      and ((a.demandeur = auth.uid() and a.destinataire = invite)
+        or (a.demandeur = invite and a.destinataire = auth.uid()))
+  ) into lies;
+  if not lies then
+    return 'pas_ami';
+  end if;
+  if exists (
+    select 1 from public.membres_alliances m where m.arpenteur = invite
+  ) then
+    return 'deja_membre';
+  end if;
+  if exists (
+    select 1 from public.invitations_alliances i
+    where i.statut = 'propose'
+      and ((i.invite = invite and i.invite_par = auth.uid())
+        or (i.invite = auth.uid() and i.invite_par = invite))
+  ) then
+    return 'invitation_en_attente';
+  end if;
+  if canal = 'direct' then
+    if latitude is null or longitude is null
+        or latitude < -90 or latitude > 90
+        or longitude < -180 or longitude > 180 then
+      return 'coordonnees_invalides';
+    end if;
+    insert into public.invitations_alliances
+      (alliance, invite, invite_par, canal, arrive_le, latitude, longitude)
+    values (mon_alliance_id, invite, auth.uid(), canal, now(), latitude, longitude);
+    return 'invitation_posee';
+  end if;
+  -- Le pigeon voyageur : même vol que la volière (1 à 5 jours entre
+  -- les deux perchoirs, 3 jours au jugé sinon).
+  jours := 3;
+  select * into perchoirMoi from public.perchoirs where id = auth.uid();
+  select * into perchoirLui from public.perchoirs where id = invite;
+  if perchoirMoi.id is not null and perchoirLui.id is not null then
+    km := 6371 * 2 * asin(sqrt(
+      power(sin(radians(perchoirLui.latitude - perchoirMoi.latitude) / 2), 2) +
+      cos(radians(perchoirMoi.latitude)) * cos(radians(perchoirLui.latitude)) *
+      power(sin(radians(perchoirLui.longitude - perchoirMoi.longitude) / 2), 2)));
+    jours := greatest(1, least(5, ceil(km / 300)::int));
+  end if;
+  insert into public.invitations_alliances
+    (alliance, invite, invite_par, canal, arrive_le)
+  values (mon_alliance_id, invite, auth.uid(), canal,
+          now() + (jours || ' days')::interval);
+  return 'invitation_posee_' || jours;
+end;
+$$;
+
+-- Mes invitations, dans les deux sens, avec l'expiration PARESSEUSE
+-- (patron mes_echanges) : le direct ne garde la main tendue que
+-- 15 minutes, le pigeon 7 jours au plus. La position du direct ne
+-- survit jamais à la résolution.
+create or replace function public.mes_invitations_alliance()
+returns json
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  les_recues json;
+  les_envoyees json;
+begin
+  if auth.uid() is null then
+    return null;
+  end if;
+  -- Leçon v0.2.88 (patron 42804 inversé) : on qualifie TOUTES les
+  -- colonnes par le nom de la table.
+  update public.invitations_alliances
+    set statut = 'expire', reponse_le = now(), latitude = null, longitude = null
+    where public.invitations_alliances.statut = 'propose'
+      and ((public.invitations_alliances.canal = 'direct'
+              and public.invitations_alliances.propose_le < now() - interval '15 minutes')
+        or (public.invitations_alliances.canal = 'pigeon'
+              and public.invitations_alliances.propose_le < now() - interval '7 days'))
+      and (public.invitations_alliances.invite = auth.uid()
+            or public.invitations_alliances.invite_par = auth.uid());
+  select coalesce(json_agg(row_to_json(x) order by x.id desc), '[]'::json)
+    into les_recues
+    from (
+      select i.id as id,
+             a.nom as alliance,
+             p.pseudo as invitant,
+             i.canal as canal,
+             (i.arrive_le <= now()) as arrive
+      from public.invitations_alliances i
+      join public.alliances a on a.id = i.alliance
+      join public.profils p on p.id = i.invite_par
+      where i.invite = auth.uid()
+        and i.statut = 'propose'
+    ) x;
+  select coalesce(json_agg(row_to_json(x) order by x.id desc), '[]'::json)
+    into les_envoyees
+    from (
+      select i.id as id,
+             p.pseudo as invite,
+             i.canal as canal,
+             (i.arrive_le <= now()) as arrive
+      from public.invitations_alliances i
+      join public.profils p on p.id = i.invite
+      where i.invite_par = auth.uid()
+        and i.statut = 'propose'
+    ) x;
+  return json_build_object('recues', les_recues, 'envoyees', les_envoyees);
+end;
+$$;
+
+-- Répondre à une invitation : l'invité seul, tant qu'elle vit. Le
+-- pigeon non atterri ne se lit pas (trop_tot) ; le direct se borne à
+-- 250 m entre la position de l'invitant à la pose et celle de l'invité
+-- au moment de la réponse (trop_loin). L'entrée est protégée contre
+-- la course : la contrainte unique un_arpenteur_une_alliance garde le
+-- dernier mot, même si deux alliances invitent le même arpenteur à
+-- la seconde près.
+create or replace function public.repondre_invitation_alliance(
+  id_invitation bigint,
+  accepte boolean,
+  latitude double precision,
+  longitude double precision
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  i public.invitations_alliances%rowtype;
+  km double precision;
+begin
+  if auth.uid() is null then
+    return 'hors_session';
+  end if;
+  select * into i from public.invitations_alliances where id = id_invitation;
+  if i.id is null then
+    return 'inconnu';
+  end if;
+  if i.invite <> auth.uid() then
+    return 'pas_a_toi';
+  end if;
+  if i.statut <> 'propose' then
+    return 'pas_propose';
+  end if;
+  if (i.canal = 'direct' and i.propose_le < now() - interval '15 minutes')
+      or (i.canal = 'pigeon' and i.propose_le < now() - interval '7 days') then
+    update public.invitations_alliances
+      set statut = 'expire', reponse_le = now(), latitude = null, longitude = null
+      where id = i.id;
+    return 'invitation_expiree';
+  end if;
+  if accepte is not true then
+    update public.invitations_alliances
+      set statut = 'refuse', reponse_le = now(), latitude = null, longitude = null
+      where id = i.id;
+    return 'invitation_refusee';
+  end if;
+  if i.canal = 'pigeon' and i.arrive_le > now() then
+    return 'trop_tot';
+  end if;
+  if i.canal = 'direct' then
+    if latitude is null or longitude is null
+        or latitude < -90 or latitude > 90
+        or longitude < -180 or longitude > 180 then
+      return 'coordonnees_invalides';
+    end if;
+    km := 6371 * 2 * asin(sqrt(
+      power(sin(radians(latitude - i.latitude) / 2), 2) +
+      cos(radians(i.latitude)) * cos(radians(latitude)) *
+      power(sin(radians(longitude - i.longitude) / 2), 2)));
+    if km > 0.25 then
+      return 'trop_loin';
+    end if;
+  end if;
+  if exists (
+    select 1 from public.membres_alliances m where m.arpenteur = auth.uid()
+  ) then
+    return 'deja_membre';
+  end if;
+  begin
+    insert into public.membres_alliances (alliance, arpenteur, role, nomme_par)
+      values (i.alliance, auth.uid(), 'compagnon', i.invite_par);
+  exception when unique_violation then
+    return 'deja_membre';
+  end;
+  update public.invitations_alliances
+    set statut = 'accepte', reponse_le = now(), latitude = null, longitude = null
+    where id = i.id;
+  return 'invitation_acceptee';
 end;
 $$;
 

@@ -61,7 +61,23 @@
    l'arbitrage tranché côté serveur par les RPC du schéma
    (poser_perchoir, envoyer_pigeon, mes_pigeons, lire_pigeon). Le sac
    et la bourse restent locaux : le pigeon n'emporte que le colis
-   déclaré, la Guilde ne tient pas les comptes des bourses. */
+   déclaré, la Guilde ne tient pas les comptes des bourses.
+   v0.2.96 : LE MARCHÉ FRAPPE EN TEMPS RÉEL (rapport de Benjamin du
+   2026-12-27 : « le marché à proximité doit être automatique pas au
+   bout de 15 min (on est juste à côté) », arbitré : « l'ami clique
+   Accepter mais le voit en temps réel »). Le manque : une proposition
+   directe n'était visible que si le destinataire rouvrait lui-même
+   sa volière, et la conclusion ne revenait à l'offreur qu'au prochain
+   passage : les deux à côté, rien ne bougeait, la main tendue
+   expirait. Remède : le patron de la Rencontre (v0.2.89) se réutilise
+   tel quel, chacun diffuse sur SON canal privé « rencontre:<uuid> »,
+   les amis acceptés écoutent les canaux des uns des autres, les
+   policies déjà en place couvrent le broadcast : AUCUN geste SQL, la
+   position ne quitte jamais l'appareil, le payload ne porte RIEN
+   (chaque camp relit ses propres échanges par mes_echanges). Le
+   scellé prévient l'ami (« marche »), la réponse prévient l'offreur
+   (« marche_vue ») ; l'écoute démarre avec la volière vivante et le
+   temps réel est un BONUS : sans lui, la volière vit comme avant. */
 (function () {
   "use strict";
 
@@ -83,7 +99,8 @@
 
   var etat = { client: null, session: null, amis: null, pigeons: null, alliance: null,
     echanges: null,
-    blocs: [], deplierAlliance: false, charge: false, erreur: null };
+    blocs: [], deplierAlliance: false, charge: false, erreur: null,
+    canauxMarche: {} };
 
   // ---------- Clé ----------
 
@@ -410,6 +427,7 @@
     rendreFormulaireAmis(d, dire);
     rendreMarche(d, dire);
     rendrePigeons(d, dire);
+    ecouterMarche(); // v0.2.96 : l'écoute du Marché démarre avec la volière vivante
   }
 
   function peindreAlliance(d) {
@@ -1016,6 +1034,7 @@
         if (verdict === "propose") {
           return synchroniser().then(function () {
             dire("La proposition est scellée, la main est tendue : " + decrireCote(cede) + " contre " + decrireCote(demande) + ", à 250 m, pendant 15 minutes.");
+            diffuserMarche("marche"); // v0.2.96 : l'ami à portée la voit se poser
             return null;
           });
         }
@@ -1023,6 +1042,7 @@
           var jours = parseInt(verdict.substring(8), 10) || JOURS_SANS_PERCHOIR;
           return synchroniser().then(function () {
             dire("Le pigeon porteur s'envole avec le scellé : " + decrireCote(cede) + " contre " + decrireCote(demande) + ", il arrive dans " + jours + " jour" + (jours > 1 ? "s" : "") + ".");
+            diffuserMarche("marche"); // v0.2.96 : l'ami à portée la voit se poser
             return null;
           });
         }
@@ -1164,6 +1184,7 @@
           if (cede.florins) crediter(cede.florins);
           return synchroniser().then(function () {
             dire("L'échange est conclu : " + decrireCote(cede) + " est à toi.");
+            diffuserMarche("marche_vue"); // v0.2.96 : l'offreur voit la réponse en temps réel
             return null;
           });
         }
@@ -1195,6 +1216,7 @@
         if (verdict === "echange_refuse") {
           return synchroniser().then(function () {
             dire("La proposition est refusée : le scellé retourne à son offreur.");
+            diffuserMarche("marche_vue"); // v0.2.96 : l'offreur voit la réponse en temps réel
             return null;
           });
         }
@@ -1219,6 +1241,7 @@
           // par appliquerResolutions (registre d'application unique).
           return synchroniser().then(function () {
             dire(verdict === "echange_annule" ? "La proposition est annulée : ton scellé te revient." : "La proposition avait expiré : ton scellé te revient.");
+            diffuserMarche("marche_vue"); // v0.2.96 : l'ami voit le scellé se reprendre
             return null;
           });
         }
@@ -1228,6 +1251,73 @@
         return null;
       });
     }).catch(function (e2) { dire(erreurTexte(e2)); });
+  }
+
+  // ---------- v0.2.96 : le Marché frappe en temps réel ----------
+  // Le patron de la Rencontre (v0.2.89) réutilisé tel quel : chacun
+  // diffuse sur SON canal privé, les amis acceptés écoutent les canaux
+  // des uns des autres. Le payload ne porte RIEN : chaque camp relit
+  // ses propres échanges par mes_echanges, la position ne quitte
+  // jamais l'appareil. Le temps réel est un BONUS : sans lui, la
+  // volière vit comme avant (resynchronisation à l'ouverture).
+
+  function direMarche(t) {
+    var dire = faireDire("voliere-amis-");
+    dire(t);
+  }
+
+  // Le retour du Marché : on resynchronise TOUT (les propositions et
+  // leurs conclusions arrivent ensemble), puis le message s'affiche
+  // dans la volière des amis.
+  function retourMarche(texte) {
+    synchroniser().then(function () { direMarche(texte); });
+  }
+
+  function brancherCanalMarche(canal) {
+    canal.on("broadcast", { event: "marche" }, function () {
+      retourMarche("Le Marché frappe : une proposition vient de se poser ci-dessous.");
+    });
+    canal.on("broadcast", { event: "marche_vue" }, function () {
+      retourMarche("Ton scellé au Marché vient de recevoir une réponse : regarde les propositions.");
+    });
+    try { canal.subscribe(function () {}); } catch (e) { /* le canal se rouvrira au prochain passage */ }
+  }
+
+  // Idempotent : chaque peinture de la volière des amis n'abonne que
+  // les canaux manquants (le mien pour diffuser, un par ami accepté
+  // pour écouter). Les canaux vivent le temps de la page, aucun
+  // détachement nécessaire : le JWT de session les ferme de lui-même.
+  function ecouterMarche() {
+    if (!cle() || !etat.session || !etat.charge) return;
+    var amis = (etat.amis || []).filter(function (l) { return l.statut === "accepte"; });
+    clientSupabase().then(function (c) {
+      var monId = etat.session.user && etat.session.user.id ? etat.session.user.id : null;
+      if (!monId) return;
+      if (!etat.canauxMarche[monId]) {
+        var monCanal = c.channel("rencontre:" + monId, { config: { private: true } });
+        etat.canauxMarche[monId] = monCanal;
+        brancherCanalMarche(monCanal);
+      }
+      for (var i = 0; i < amis.length; i++) {
+        var idAmi = amis[i].id;
+        if (!idAmi || etat.canauxMarche[idAmi]) continue;
+        var canal = c.channel("rencontre:" + idAmi, { config: { private: true } });
+        etat.canauxMarche[idAmi] = canal;
+        brancherCanalMarche(canal);
+      }
+    }).catch(function () { /* le temps réel est un bonus : la volière vit sans lui */ });
+  }
+
+  // Diffuse sur MON canal : seuls mes amis acceptés l'entendent (la
+  // policy de la Rencontre les y autorise, dans les deux sens).
+  function diffuserMarche(evenement) {
+    var monId = etat.session && etat.session.user && etat.session.user.id ? etat.session.user.id : null;
+    if (!monId) return;
+    var canal = etat.canauxMarche[monId];
+    if (!canal) return;
+    try {
+      canal.send({ type: "broadcast", event: evenement, payload: {} });
+    } catch (e) { /* le canal s'est refermé : la prochaine synchronisation suffira */ }
   }
 
   // ---------- Le raccourci du rayon 🕊 (v0.2.82) ----------

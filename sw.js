@@ -15,8 +15,12 @@
    v0.2.94 : le nom change encore pour livrer le campement ⛺ des
    avants-postes et le Guide (ex-Almanach) : alliance.js, script.js,
    commissions.js, index.html et almanach.js sont servis à l'arpenteur,
+   la règle s'applique.
+   v0.2.97 : le nom change pour livrer le rayon Quêtes qui ouvre son
+   Registre, le Marché qui frappe en temps réel et les invitations à
+   l'alliance : alliance.js et voliere.js sont servis à l'arpenteur,
    la règle s'applique. */
-var CACHE = "guilde-cartographes-v0-2-94";
+var CACHE = "guilde-cartographes-v0-2-95";
 var ASSETS = [
   "./",
   "./index.html",

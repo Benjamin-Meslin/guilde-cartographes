@@ -165,7 +165,29 @@
    calque aux infobulles et le repeint dans majPalette ;
    commissions.js décrit le campement (nom, distance calculée au
    clic, le rappel des 250 m) et la légende ne le liste qu'à la
-   condition d'une vraie alliance. */
+   condition d'une vraie alliance.
+   v0.2.95 : LE RAYON QUÊTES OUVERT SON REGISTRE (rapport de Benjamin
+   du 2026-12-27, PWA déjà rechargée deux fois : « les trois boutons
+   du menu alliance, dans la roue circulaire, renvoient au même
+   menu »). Diagnostic : le volet se rend ASYNCHRONEMENT (charger()
+   attend le RPC mon_alliance avant de peindre), et ouvrirRegistre()
+   cherchait le bloc registre-charges AVANT sa peinture, le re-rendu
+   écrasant le dépliage : le rayon posait le volet « pareil » que le
+   rayon Alliance. Remède (patron du drapeau de la volière, v0.2.82) :
+   ouvrirRegistre() pose deplierRegistre, et blocRegistre() consomme
+   le drapeau À SA PEINTURE (bloc déplié, parchemin amené au regard).
+   v0.2.97 : LES INVITATIONS (demande de Benjamin du 2026-12-27 :
+   « je ne peux inviter personne dans l'alliance pour l'instant »).
+   Jusqu'ici seule la fondation existait, aucune porte d'entrée :
+   désormais TOUT membre invite, mais uniquement un AMI LIÉ, par
+   PIGEON VOYAGEUR (vol 1 à 5 jours, patrons de la volière) ou DE LA
+   MAIN À LA MAIN (250 m, la main tendue dure 15 minutes). La recrue
+   accepte ou refuse dans le volet sans alliance (blocInvitationsRecues
+   au-dessus de la fondation), elle entre Compagnon, sans cotisation.
+   Le tout passe par trois RPC security definer (inviter_dans_alliance,
+   mes_invitations_alliance, repondre_invitation_alliance) : le
+   navigateur ne touche jamais la table. SANS le recollage du schéma,
+   le front vit sans invitations (message affiché dans le bloc). */
 (function () {
   "use strict";
 
@@ -729,7 +751,7 @@
 
   var PRIX_FONDATION = 200;   // florins, sur la bourse locale (arbitré le 2026-12-26 : fondation modérée)
 
-  var etatEnLigne = { client: null, alliance: null };
+  var etatEnLigne = { client: null, alliance: null, amis: [], invitations: null, messageInvitation: null, messageFondation: null };
 
   function cle() {
     if (CLE_ANON) return CLE_ANON;
@@ -832,6 +854,15 @@
   function rendreFondation(corps) {
     while (corps.firstChild) corps.removeChild(corps.firstChild);
 
+    // v0.2.97 : le mot du dernier geste sur une invitation, puis les
+    // invitations reçues, AU-DESSUS de la fondation.
+    if (etatEnLigne.messageFondation) {
+      corps.appendChild(paragraphe(etatEnLigne.messageFondation));
+      etatEnLigne.messageFondation = null;   // consommé au rendu
+    }
+    var blocInv = blocInvitationsRecues();
+    if (blocInv) corps.appendChild(blocInv);
+
     corps.appendChild(paragraphe(
       "Aucune alliance encore à ton nom : la Guilde te laisse fonder la tienne. " +
       "Le nom est unique au monde (premier arrivé), la citation se grave sur la banderole, " +
@@ -929,6 +960,236 @@
     });
   }
 
+  // ---------- v0.2.97 : les invitations à l'alliance ----------
+  // Toute main recrute, parmi les AMIS LIÉS seulement (patron du
+  // Marché : le graphe des amis, distinct de celui de l'alliance).
+  // Le pigeon voyageur vole 1 à 5 jours, la main à la main se tend à
+  // 250 m pendant 15 minutes. La recrue entre Compagnon, sans
+  // cotisation : tout est tranché côté serveur (security definer).
+
+  function blocInviter(a) {
+    var d = document.createElement("details");
+    d.id = "inviter-alliance";
+    var s = document.createElement("summary");
+    s.textContent = "Inviter un arpenteur";
+    d.appendChild(s);
+    d.appendChild(paragraphe(
+      "Toute main de l'alliance recrute : choisis un ami lié, le " +
+      "pigeon voyageur lui porte le mot (vol de 1 à 5 jours), ou la " +
+      "main se tend sur place (à 250 m, pendant 15 minutes). La " +
+      "recrue entre Compagnon : la Guilde ne demande aucun florin."
+    ));
+    var message = document.createElement("p");
+    d.appendChild(message);
+
+    var amis = (etatEnLigne.amis || []).filter(function (l) { return l.statut === "accepte"; });
+
+    if (!etatEnLigne.invitations) {
+      message.textContent = "Le grand livre ne connaît pas encore les invitations : recolle le schéma Supabase (v0.2.97), puis reviens.";
+      return d;
+    }
+    if (amis.length === 0) {
+      message.textContent = "Aucun ami lié : l'alliance recrute parmi tes amis, lie-en un dans la volière 🕊 d'abord.";
+      return d;
+    }
+
+    var carte = document.createElement("div");
+    var choixAmi = document.createElement("select");
+    choixAmi.className = "comptes-champ";
+    for (var i = 0; i < amis.length; i++) {
+      var opt = document.createElement("option");
+      opt.value = amis[i].id;
+      opt.textContent = amis[i].pseudo + " (" + amis[i].code_arpenteur + ")";
+      choixAmi.appendChild(opt);
+    }
+    var choixCanal = document.createElement("select");
+    choixCanal.className = "comptes-champ";
+    var optPigeon = document.createElement("option");
+    optPigeon.value = "pigeon";
+    optPigeon.textContent = "Par pigeon (vol 1 à 5 jours, gratuit)";
+    choixCanal.appendChild(optPigeon);
+    var optDirect = document.createElement("option");
+    optDirect.value = "direct";
+    optDirect.textContent = "De la main à la main (à 250 m, 15 minutes, gratuit)";
+    choixCanal.appendChild(optDirect);
+    var bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "comptes-action";
+    bouton.textContent = "Inviter dans l'alliance";
+    carte.appendChild(choixAmi);
+    carte.appendChild(choixCanal);
+    carte.appendChild(bouton);
+    d.appendChild(carte);
+
+    // Les invitations déjà posées, pour ne pas tendre deux fois la
+    // même main.
+    var envoyees = (Array.isArray(etatEnLigne.invitations.envoyees)) ? etatEnLigne.invitations.envoyees : [];
+    for (var j = 0; j < envoyees.length; j++) {
+      (function (inv) {
+        d.appendChild(paragraphe(
+          "Invitation posée à " + inv.invite + " : " +
+          (inv.canal === "direct" ? "la main est tendue (250 m, 15 minutes)"
+            : (inv.arrive ? "le pigeon est arrivé" : "le pigeon est en vol")) + "."
+        ));
+      })(envoyees[j]);
+    }
+
+    if (etatEnLigne.messageInvitation) {
+      message.textContent = etatEnLigne.messageInvitation;
+      etatEnLigne.messageInvitation = null;   // consommé au rendu
+    }
+
+    bouton.addEventListener("click", function () {
+      inviterAmi(choixAmi.value, choixCanal.value, function (t) { message.textContent = t; });
+    });
+    return d;
+  }
+
+  function inviterAmi(idAmi, canal, dire) {
+    if (!idAmi) {
+      dire("Choisis un ami : le select ne retient personne.");
+      return;
+    }
+    var pos = null;
+    if (canal === "direct") {
+      pos = positionActuelle();
+      if (!pos) {
+        dire("La position du moment reste muette : réactive-la, ou envoie plutôt le pigeon.");
+        return;
+      }
+    }
+    dire("Le mot part vers l'ami...");
+    clientSupabase().then(function (client) {
+      return client.rpc("inviter_dans_alliance", {
+        invite: idAmi,
+        canal: canal,
+        latitude: pos ? pos.lat : null,
+        longitude: pos ? pos.lon : null
+      });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "invitation_posee") {
+        etatEnLigne.messageInvitation = "L'invitation est posée : la main est tendue à 250 m, pendant 15 minutes.";
+        charger();
+      } else if (verdict && verdict.indexOf("invitation_posee_") === 0) {
+        var jours = parseInt(verdict.substring("invitation_posee_".length), 10) || 3;
+        etatEnLigne.messageInvitation = "Le pigeon voyageur s'envole : l'invitation arrive dans " + jours + " jour" + (jours > 1 ? "s" : "") + ".";
+        charger();
+      } else if (verdict === "pas_ami") {
+        dire("Ce n'est plus un ami lié : l'invitation ne part pas.");
+      } else if (verdict === "deja_membre") {
+        dire("Cet arpenteur a déjà une alliance : les allégeances sont uniques.");
+      } else if (verdict === "invitation_en_attente") {
+        dire("Une invitation attend déjà entre vous : laisse-la vivre.");
+      } else if (verdict === "sans_alliance") {
+        dire("Tu n'as plus d'alliance : reprends ton siège, puis invite.");
+        charger();
+      } else if (verdict === "soi_meme") {
+        dire("On ne s'invite pas soi-même : l'alliance se partage.");
+      } else if (verdict === "canal_invalide") {
+        dire("Ce canal ne dit rien à la Guilde : pigeon ou main à la main.");
+      } else if (verdict === "coordonnees_invalides") {
+        dire("La position du moment reste muette : réactive-la, ou envoie plutôt le pigeon.");
+      } else if (verdict === "hors_session") {
+        dire("Session refermée : reprends-la aux Comptes, puis reviens.");
+      } else {
+        dire("Le grand livre répond : " + verdict);
+      }
+    }).catch(function () {
+      dire("Le grand livre reste fermé (réseau ou clé) : l'invitation attend.");
+    });
+  }
+
+  // Les invitations reçues : sans alliance, elles s'affichent au-dessus
+  // de la fondation. Le pigeon non atterri se voit mais ne se lit pas.
+  function blocInvitationsRecues() {
+    if (!etatEnLigne.invitations) return null;
+    var recues = (Array.isArray(etatEnLigne.invitations.recues)) ? etatEnLigne.invitations.recues : [];
+    if (recues.length === 0) return null;
+    var d = document.createElement("details");
+    d.id = "invitations-recues";
+    d.open = true;   // une invitation se lit tout de suite
+    var s = document.createElement("summary");
+    s.textContent = "On t'invite dans une alliance";
+    d.appendChild(s);
+    var message = document.createElement("p");
+    d.appendChild(message);
+    for (var i = 0; i < recues.length; i++) {
+      (function (inv) {
+        d.appendChild(paragraphe(
+          "« " + inv.alliance + " » t'appelle, la main de " + inv.invitant + " : " +
+          (inv.canal === "direct" ? "la main à la main, à 250 m, pendant 15 minutes"
+            : (inv.arrive ? "le pigeon voyageur est posé sur ton perchoir"
+              : "le pigeon voyageur est encore en vol")) + "."
+        ));
+        var carte = document.createElement("div");
+        var boutonOui = document.createElement("button");
+        boutonOui.type = "button";
+        boutonOui.className = "comptes-action";
+        boutonOui.textContent = "Accepter";
+        var boutonNon = document.createElement("button");
+        boutonNon.type = "button";
+        boutonNon.className = "comptes-action";
+        boutonNon.textContent = "Refuser";
+        carte.appendChild(boutonOui);
+        carte.appendChild(boutonNon);
+        d.appendChild(carte);
+        boutonOui.addEventListener("click", function () {
+          repondreInvitation(inv.id, true, function (t) { message.textContent = t; });
+        });
+        boutonNon.addEventListener("click", function () {
+          repondreInvitation(inv.id, false, function (t) { message.textContent = t; });
+        });
+      })(recues[i]);
+    }
+    return d;
+  }
+
+  function repondreInvitation(idInvitation, accepte, dire) {
+    var pos = positionActuelle();
+    dire(accepte ? "Tu tends la main..." : "Tu déclines poliment...");
+    clientSupabase().then(function (client) {
+      return client.rpc("repondre_invitation_alliance", {
+        id_invitation: idInvitation,
+        accepte: accepte,
+        latitude: pos ? pos.lat : null,
+        longitude: pos ? pos.lon : null
+      });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "invitation_acceptee") {
+        etatEnLigne.messageInvitation = "L'alliance t'ouvre ses rangs : tu entres compagnon, l'arbre se dessine.";
+        charger();
+      } else if (verdict === "invitation_refusee") {
+        etatEnLigne.messageFondation = "L'invitation est déclinée : la Guilde n'en dit pas plus.";
+        charger();
+      } else if (verdict === "trop_loin") {
+        dire("Trop loin : la main à la main se tend à 250 m au plus, rapproche-toi de ton invitant.");
+      } else if (verdict === "trop_tot") {
+        dire("Le pigeon voyageur n'est pas encore atterri : l'invitation s'ouvre à son arrivée.");
+      } else if (verdict === "invitation_expiree") {
+        dire("L'invitation a expiré entre-temps.");
+      } else if (verdict === "deja_membre") {
+        dire("Tu es déjà engagé dans une alliance.");
+        charger();
+      } else if (verdict === "pas_propose") {
+        dire("L'invitation n'attend plus de réponse.");
+      } else if (verdict === "pas_a_toi") {
+        dire("Cette invitation ne t'est pas adressée.");
+      } else if (verdict === "coordonnees_invalides") {
+        dire("La position du moment reste muette : réactive-la, ou attends le pigeon.");
+      } else if (verdict === "hors_session") {
+        dire("Session refermée : reprends-la aux Comptes, puis reviens.");
+      } else {
+        dire("Le grand livre répond : " + verdict);
+      }
+    }).catch(function () {
+      dire("Le grand livre reste fermé (réseau ou clé) : la réponse attend.");
+    });
+  }
+
   // Charger : membre d'une alliance, l'arbre se remplit du registre
   // réel ; authentifié sans alliance, la fondation se propose ; sans
   // compte ou hors ligne, l'exemple reste en scène.
@@ -938,19 +1199,38 @@
     }).then(function (rep) {
       if (rep && rep.error) throw new Error("rpc");
       var a = rep && rep.data;
-      if (!a) {
-        etatEnLigne.alliance = null;
-        var corps = $("corps-alliance");
-        if (corps) rendreFondation(corps);
-        majAvantPostesCarte(); // v0.2.93 : plus d'alliance, les campements lèvent le camp
-        return;
-      }
-      etatEnLigne.alliance = a;
-      partageMort = false;   // v0.2.84 : l'alliance respire, la part cartographiée repart
-      tirerAtlas();          // v0.2.85 : l'atlas des autres descend à son tour
-      veillerAvantPoste();   // v0.2.86 : la couverture veille, un avant-poste proche à tout le monde
-      majAvantPostesCarte(); // v0.2.93 : les campements ⛺ suivent la liste
-      rendreAlliance(a);
+      // v0.2.97 : les invitations et les amis descendent AVANT le
+      // rendu (le bloc Inviter et les invitations reçues s'appuient
+      // dessus). Les invitations ne bloquent jamais : schéma non
+      // recollé, le front vit sans (message affiché dans le bloc).
+      clientSupabase().then(function (client) {
+        return client.rpc("mes_invitations_alliance");
+      }).then(function (rep2) {
+        if (rep2 && rep2.error) throw new Error("rpc");
+        etatEnLigne.invitations = rep2 && rep2.data ? rep2.data : null;
+        return clientSupabase().then(function (client) {
+          return client.rpc("mes_amis");   // v0.2.97 : le select des invités s'y puise
+        });
+      }).then(function (rep3) {
+        etatEnLigne.amis = (rep3 && rep3.data && Array.isArray(rep3.data)) ? rep3.data : [];
+      }).catch(function () {
+        etatEnLigne.invitations = null;   // v0.2.97 : les invitations ne bloquent jamais
+        etatEnLigne.amis = [];
+      }).then(function () {
+        if (!a) {
+          etatEnLigne.alliance = null;
+          var corps = $("corps-alliance");
+          if (corps) rendreFondation(corps);
+          majAvantPostesCarte(); // v0.2.93 : plus d'alliance, les campements lèvent le camp
+          return;
+        }
+        etatEnLigne.alliance = a;
+        partageMort = false;   // v0.2.84 : l'alliance respire, la part cartographiée repart
+        tirerAtlas();          // v0.2.85 : l'atlas des autres descend à son tour
+        veillerAvantPoste();   // v0.2.86 : la couverture veille, un avant-poste proche à tout le monde
+        majAvantPostesCarte(); // v0.2.93 : les campements ⛺ suivent la liste
+        rendreAlliance(a);
+      });
     }).catch(function () {
       remplir();
     });
@@ -1386,6 +1666,15 @@
     d.addEventListener("toggle", function () {
       if (d.open) resservirPrimesDue(function (t) { message.textContent = t; });
     });
+
+    // v0.2.95 : le rayon « Quêtes » de la roue arrive ici : le drapeau
+    // posé par ouvrirRegistre() se consomme à la peinture du bloc (le
+    // volet se rend après le retour du RPC, jamais avant).
+    if (deplierRegistre) {
+      deplierRegistre = false;
+      d.open = true;
+      try { d.scrollIntoView(); } catch (e) { /* le parchemin se suffit d'être ouvert */ }
+    }
 
     return d;
   }
@@ -2777,6 +3066,7 @@
     corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)
     corps.appendChild(blocNominations(a));  // v0.2.79 : les nominations (point (h) du design)
     corps.appendChild(blocDemandes(a));     // v0.2.81 : les demandes de siège (la main des conseillers)
+    corps.appendChild(blocInviter(a));     // v0.2.97 : les invitations (toute main recrute parmi les amis liés)
     corps.appendChild(blocAvantPoste(a));   // v0.2.86 : l'avant-poste, le tableau et les sièges officialisés
     corps.appendChild(blocEtages());
     corps.appendChild(paragraphe(
@@ -2787,6 +3077,12 @@
     plies = {};
     dessiner();
   }
+
+  // v0.2.95 : le drapeau du rayon « Quêtes » de la roue. Le volet se
+  // rend après le retour du RPC (charger() est asynchrone) : le
+  // dépliage ne peut pas se faire AVANT la peinture, le drapeau vit
+  // jusqu'à blocRegistre() (patron du drapeau de la volière, v0.2.82).
+  var deplierRegistre = false;
 
   // Ouvre le volet : la même mécanique que les autres volets, en
   // autonome (le module ne dépend ni de Core ni de Commissions).
@@ -2823,14 +3119,13 @@
   window.ALLIANCE = {
     ouvrir: ouvrir,
     // v0.2.77 : la roue ouvre le volet directement sur le Registre des
-    // Charges (son rayon « Quêtes », design point (g)).
+    // Charges (son rayon « Quêtes », design point (g)). v0.2.95 : le
+    // drapeau vit jusqu'à la PEINTURE du Registre, jamais avant (le
+    // volet se rend après le retour du RPC, une recherche DOM directe
+    // ne trouvait qu'un bloc absent ou bientôt repeint).
     ouvrirRegistre: function () {
+      deplierRegistre = true;
       ouvrir();
-      var d = document.getElementById("registre-charges");
-      if (d) {
-        d.open = true;
-        try { d.scrollIntoView(); } catch (e) { /* le parchemin se suffit d'être ouvert */ }
-      }
     },
     redessiner: dessiner,
     membres: function () { return MEMBRES.slice(); },
