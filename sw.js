@@ -67,8 +67,12 @@
    expéditions (10 feuilles par membre, récompense 200 florins par
    membre) et le barème des Charges décalé d'un cran vers la
    Caisse, Grand Maître compris (alliance.js est servi à
-   l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-109";
+   l'arpenteur, la règle s'applique).
+   v0.2.110 : le nom change pour livrer le brouillard qui tient le
+   dézoom : le voile de papier vierge se redessine à chaque image
+   de carte, plus seulement à la fin du geste (script.js est
+   servi à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-110";
 var ASSETS = [
   "./",
   "./index.html",

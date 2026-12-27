@@ -68,6 +68,19 @@
  * l'a photographié (patron des stations ✿ du Cabinet du
  * naturaliste) : le rôle "fresque" rejoint les listes des couches
  * marqueurs, la position vit dans la page du carnet.
+ * v0.2.110 : le brouillard tient le dézoom (bug d'affichage
+ * rapporté par Benjamin le 2026-12-27 : « quand on dézoom, les
+ * feuilles non découvertes s'effacent un peu de temps laissant
+ * apparaître le territoire en dessous »). Le voile de papier
+ * vierge ne se redessinait qu'à la fin du geste (moveend) : au
+ * dézoom, le cadre grandit bien plus vite que la marge de 10 %
+ * du dernier dessin, la couronne de territoire nouvelle restait
+ * sans papier jusqu'à la fin du geste. Le voile se régénère
+ * maintenant à CHAQUE image (carte.on("move") : quelques
+ * centaines d'anneaux au pire, une image y suffit) et la marge
+ * passe de 10 à 30 % pour couvrir le battement de retard de
+ * l'image précédente ; moveend garde ses autres métiers
+ * (enseignes, grille, commissions).
  */
 "use strict";
 
@@ -763,7 +776,9 @@
     if (!carte || !carte.getStyle()) return;
     var b = carte.getBounds();
     var w = b.getWest(), e = b.getEast(), s = b.getSouth(), n = b.getNorth();
-    var dx = (e - w) * 0.1, dy = (n - s) * 0.1;
+    // v0.2.110 : 30 % de marge (10 % avant) : le dessin d'une image
+    // couvre la croissance du cadre jusqu'au prochain "move".
+    var dx = (e - w) * 0.3, dy = (n - s) * 0.3;
     w -= dx; e += dx; s -= dy; n += dy;
 
     var polygones = [];
@@ -2608,6 +2623,15 @@
       $("hud").appendChild(infoSources);
     }
 
+    // v0.2.110 : le brouillard vit sur "move", pas seulement
+    // "moveend" : au dézoom, le cadre grandit bien plus vite que la
+    // marge du dernier dessin et la couronne de territoire nouvelle
+    // restait sans papier vierge le temps du geste, laissant lire le
+    // monde dessous (bug rapporté le 2026-12-27). Quelques centaines
+    // d'anneaux au pire : une image y suffit.
+    carte.on("move", function () {
+      majBrouillard();
+    });
     carte.on("moveend", function () {
       majBrouillard();
       majEnseignes();
