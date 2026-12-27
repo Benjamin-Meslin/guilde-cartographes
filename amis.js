@@ -288,6 +288,12 @@
     if (window.VOLIERE && typeof window.VOLIERE.blocAmis === "function") {
       corps.appendChild(window.VOLIERE.blocAmis());
     }
+    // v0.2.89 : le mode Rencontre niche sous la volière (opt-in, jamais
+    // d'auto-extinction ; marqueurs d'encre éphémères) ; garde défensive
+    // si le module manque.
+    if (window.RENCONTRE && typeof window.RENCONTRE.bloc === "function") {
+      corps.appendChild(window.RENCONTRE.bloc());
+    }
   }
 
   function chargerListe(c) {
