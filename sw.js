@@ -46,8 +46,11 @@
    le panneau de l'alliance s'ouvre déplié sur le tableau à l'approche
    d'un campement ⛺ et au clic sur sa tente, et le volet suit la
    session scellée au grand livre (alliance.js et script.js sont
-   servis à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-102";
+   servis à l'arpenteur, la règle s'applique).
+   v0.2.106 : le nom change pour livrer le relais Pl@ntNet : le
+   Cabinet appelle l'Edge Function Supabase de serveur à serveur
+   (naturaliste.js est servi à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-103";
 var ASSETS = [
   "./",
   "./index.html",

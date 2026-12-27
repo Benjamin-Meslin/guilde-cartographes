@@ -34,7 +34,15 @@
    dit sa vraie cause (401 lettre refusée, 400 requête ou image
    refusée, 413 photo trop lourde, 429 quota du jour, 5xx Pl@ntNet
    souffle, réseau), la lettre de créance est trimmée à l'envoi
-   comme à la saisie. */
+   comme à la saisie.
+   v0.2.106 : le relais de la Guilde. Pl@ntNet refuse les appels
+   navigateur venant d'un domaine non déclaré sur le compte
+   propriétaire de la clé (403 « CORS error: Origin not allowed ») ;
+   l'appel part maintenant par l'Edge Function Supabase (serveur à
+   serveur, sans entête Origin le contrôle ne tire plus), la clé
+   de l'arpenteur voyage en champ de formulaire, jamais en
+   paramètre d'URL (les journaux), et le verdict Pl@ntNet revient
+   brut : expliquerPlantnet le décode déjà. */
 (function () {
   "use strict";
 
@@ -63,6 +71,9 @@
   // ---------- Pl@ntNet : la lettre de créance du Cabinet ----------
 
   var PLANETNET_URL = "https://my-api.plantnet.org/v2/identify/all";
+  // v0.2.106 : le relais des appels Pl@ntNet (Edge Function
+  // Supabase, le verdict revient brut, expliquerPlantnet le décode).
+  var SUPABASE_URL = "https://kmhjsptstqzoqkujmptg.supabase.co";
   var SEUIL_SCORE = 0.25; // en dessous, le Cabinet avoue son ignorance
   var TAILLE_PHOTO_PX = 800; // l'API n'a pas besoin de plus, le réseau non plus
 
@@ -197,11 +208,14 @@
     // les clés déjà posées dans le navigateur).
     var cle = String(etat.clePlantnet || "").trim();
     var form = new FormData();
+    form.append("cle", cle);
     form.append("images", blob, "plante.jpg");
     form.append("organs", organe || "auto");
-    var url = PLANETNET_URL +
-      "?api-key=" + encodeURIComponent(cle) +
-      "&lang=fr&include-related-images=false";
+    // v0.2.106 : Pl@ntNet refuse les appels navigateur (403 CORS :
+    // Origin non déclaré sur le compte de la clé) ; l'appel passe
+    // par le relais de la Guilde, serveur à serveur, et la clé
+    // voyage en champ de formulaire, jamais en paramètre d'URL.
+    var url = SUPABASE_URL + "/functions/v1/plantnet";
     return fetch(url, { method: "POST", body: form })
       .then(function (rep) {
         if (rep.ok) return rep.json();
@@ -652,6 +666,7 @@
       forcerLivre: function (n) { LIVRE_ACTUEL = n; },
       debloque: debloque,
       PLANETNET_URL: PLANETNET_URL,
+      SUPABASE_URL: SUPABASE_URL,
       SEUIL_SCORE: SEUIL_SCORE,
       ORGANES: ORGANES,
       PRIME_NOUVELLE_ESPECE: PRIME_NOUVELLE_ESPECE,
