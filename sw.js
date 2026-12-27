@@ -1,7 +1,18 @@
 /* Service worker de La Guilde des Cartographes : coquille en cache, tuiles en direct. */
 "use strict";
 
-var CACHE = "guilde-cartographes-v0-2-91";
+/* v0.2.92 : le nom change pour chasser un index ancien. Incident : le
+   service worker v0-2-91, installé pendant la fenêtre de quatre minutes
+   entre le déploiement du carnet (qui mettait ce sw en ligne avec
+   l'index d'avant le bouton) et celui du bouton Rencontre, avait rempli
+   son cache avec cet index d'avant, et cache-first le servait à vie,
+   rechargements ou pas (le sw.js du commit du bouton était identique
+   octet par octet : aucune mise à jour ne viendrait le corriger).
+   Règle : toute livraison qui touche un fichier servi à l'arpenteur,
+   index.html compris, changera le nom du cache ; l'installation
+   recharge tout au réseau (cache: "reload") et la purge supprime le
+   cache fautif. */
+var CACHE = "guilde-cartographes-v0-2-92";
 var ASSETS = [
   "./",
   "./index.html",
