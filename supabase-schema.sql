@@ -2415,6 +2415,49 @@ begin
 end;
 $$;
 
+-- ---------- 6sexies. Le Mode Rencontre : l'autorisation des canaux (v0.2.89) ----------
+
+-- Le Mode Rencontre, la position partagée aux amis (arbitré avec
+-- Benjamin le 2026-12-27 : bouton dans le volet Amis + raccourci
+-- dans la barre, JAMAIS d'auto-extinction). RÈGLES GRAVÉES du design
+-- v1 : la position n'est JAMAIS suivie ni persistée, JAMAIS en
+-- continu ; le mode s'active volontairement, il est visible, et il
+-- partage avec TOUS LES AMIS acceptés (pas seulement l'alliance).
+-- ICI, AUCUNE TABLE DE POSITIONS : le jeu diffuse la position par un
+-- canal Realtime broadcast ÉPHÉMÈRE, rien ne s'écrit en table. Chaque
+-- arpenteur diffuse sur SON canal « rencontre:<son uuid> » (canal
+-- PRIVATE : Supabase vérifie la policy ci-dessous à l'abonnement,
+-- avec le JWT de la session ; sans session, rien ne passe).
+-- realtime.messages est une table SYSTÈME gérée par Supabase
+-- (l'infrastructure du broadcast, jamais lue par le jeu) : on n'y
+-- touche QUE par une policy de LECTURE à l'abonnement. Le topic se
+-- reconnait par son SUFFIXE (« %rencontre:<uuid> »), robuste au
+-- préfixe interne que Realtime donne à ses canaux. Je m'abonne à MON
+-- canal (obligatoire pour pouvoir y diffuser), ou au canal d'un AMI
+-- ACCEPTÉ, dans les deux sens de la ligne d'amitié. Le payload
+-- broadcast ne porte QUE lat/lon : le pseudo se résout localement
+-- chez le receveur, depuis son propre carnet d'amis.
+
+alter table realtime.messages enable row level security;
+
+drop policy if exists rencontre_amis_visibles on realtime.messages;
+create policy rencontre_amis_visibles
+  on realtime.messages for select
+  using (
+    auth.uid() is not null
+    and (
+      topic like '%' || 'rencontre:' || auth.uid()::text
+      or exists (
+        select 1 from public.amis a
+        where a.statut = 'accepte'
+          and ((a.demandeur = auth.uid()
+                  and topic like '%' || 'rencontre:' || a.destinataire::text)
+            or (a.destinataire = auth.uid()
+                  and topic like '%' || 'rencontre:' || a.demandeur::text))
+      )
+    )
+  );
+
 -- ---------- 7. Le Nuage : la sauvegarde de compte (v0.2.73) ----------
 -- Incident du 2026-12-26 : « Effacer et réinitialiser » du site emporte
 -- la sauvegarde locale (localStorage) avec le cache. Le Nuage corrige le

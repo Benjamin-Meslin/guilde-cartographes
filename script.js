@@ -1993,6 +1993,15 @@
       carte.setPaintProperty("marqueurs-commission", "circle-stroke-color", pal.encre);
       carte.setPaintProperty("marqueurs-commission-texte", "text-color", ["match", ["get", "role"], "histoire", pal.accent, "capucine", pal.encre, "barnabe", pal.papier, "ambulant", pal.papier, "plante", pal.encre, "fresque", pal.encre, pal.papier]);
     }
+    // v0.2.89 : les marqueurs d'encre du mode Rencontre suivent la
+    // palette (cercle accent, contour papier, pseudo papier halo encre) ;
+    // calques ajoutés paresseusement par RENCONTRE, d'où les gardes.
+    if (carte.getLayer("marqueurs-rencontre")) {
+      carte.setPaintProperty("marqueurs-rencontre", "circle-color", pal.accent);
+      carte.setPaintProperty("marqueurs-rencontre", "circle-stroke-color", pal.papier);
+      carte.setPaintProperty("marqueurs-rencontre-texte", "text-color", pal.papier);
+      carte.setPaintProperty("marqueurs-rencontre-texte", "text-halo-color", pal.encre);
+    }
     majTopo(!!(desc && desc.topo));
     majOmbrage(!!(desc && desc.ombrage));
     majGrille(!!(desc && desc.grille));
