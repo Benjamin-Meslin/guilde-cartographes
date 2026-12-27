@@ -1308,6 +1308,12 @@
         window.ALLIANCE.partagerFeuilles(nouvellesCles);
       }
     }
+    // v0.2.105 : l'avant-poste t'accoste — chaque fix passe la main à
+    // l'Alliance (garde défensive) : à 250 m d'un campement ⛺, le
+    // panneau de l'avant-poste s'ouvre une fois par poste.
+    if (window.ALLIANCE && typeof window.ALLIANCE.regarderApproche === "function") {
+      window.ALLIANCE.regarderApproche(lat, lon);
+    }
     if (moduleCommissionsInit && window.Commissions) {
       window.Commissions.surFix(lat, lon);
     } else {
@@ -2506,6 +2512,14 @@
     if ((p.role === "capucine" || p.role === "barnabe" || p.role === "sauvage") && window.Commissions &&
         typeof window.Commissions.ouvrirPopMarqueur === "function" &&
         window.Commissions.ouvrirPopMarqueur(p.role)) {
+      return;
+    }
+    // v0.2.105 : un clic sur le campement ⛺ d'un avant-poste ouvre le
+    // panneau de l'alliance, déplié sur son tableau (patron du
+    // colporteur : le clic agit, l'infobulle ne suffisait pas).
+    if (p.role === "avant_poste" && window.ALLIANCE &&
+        typeof window.ALLIANCE.ouvrirAvantPoste === "function") {
+      window.ALLIANCE.ouvrirAvantPoste();
       return;
     }
     var titre = p.titre || "";

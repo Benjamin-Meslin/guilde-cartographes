@@ -230,7 +230,29 @@
    erreur, PGRST202/204 (fonction absente) et 42501 (permissions)
    nomment leur remède : recolle le schéma Supabase ; la fondation,
    l'invitation, la réponse et la nomination parlent toutes les
-   quatre. */
+   quatre.
+   v0.2.105 : L'AVANT-POSTE T'ACCOSTE (demande de Benjamin du
+   2026-12-27 : « actuellement, il faut d'abord cliquer sur l'onglet
+   compte puis sur le bouton alliance pour voir le panneau de
+   l'avant poste. Il faudrait que cela marche toujours à proximité
+   de l'avant poste et qu'il y ait un pop up à son approche
+   (reclicable au clic sur l'icône d'avant-poste) qui affiche le
+   panneau de l'alliance », arbitrée le même jour : le pop-up EST
+   le volet Alliance, ouvert et déplié sur le bloc « L'Avant-poste
+   et le tableau » ; il s'ouvre UNE FOIS par avant-poste à
+   l'approche du rayon de 250 m, réarmé dès que l'arpenteur repasse
+   au-delà ; le clic sur la tente ⛺ le rouvre à volonté). Deux
+   maux : le volet n'ouvrait la vraie alliance qu'avec une session
+   EN MÉMOIRE, restaurée aux Comptes — d'où le détour par l'onglet
+   Comptes avant le bouton Alliance ; ouvrir() confie maintenant la
+   session au grand livre (chargerAuDemarrage, patron des
+   perchoirs) et le volet se repeint dès qu'elle respire. Et le
+   panneau de l'avant-poste ne vivait qu'au fond du volet : le
+   drapeau deplierAvantPoste (patron deplierRegistre v0.2.95,
+   consommé à la peinture du bloc) porte l'approche
+   (regarderApproche, appelée par chaque fix GPS de script.js) et
+   le clic ⛺ (ouvrirAvantPoste) : le panneau s'ouvre LUI-MÊME à
+   250 m du poste le plus proche. AUCUN SQL. */
 (function () {
   "use strict";
 
@@ -2757,6 +2779,33 @@
     return (plusProche === null) ? null : { poste: plusProche, metres: plusProcheM };
   }
 
+  // v0.2.105 : L'AVANT-POSTE T'ACCOSTE — chaque fix GPS (surFix de
+  // script.js, garde défensive) passe la main ici. À 250 m du poste
+  // le plus proche de MA vraie alliance, le volet s'ouvre DÉPLIÉ sur
+  // le bloc « L'Avant-poste et le tableau » : UNE FOIS par poste
+  // (posteAccoste), réarmé dès que l'arpenteur repasse au-delà du
+  // rayon. Sans alliance ou sans poste : rien, et le souvenir
+  // s'efface (l'exemple n'accoste jamais).
+  function regarderApproche(lat, lon) {
+    var a = etatEnLigne.alliance;
+    if (!a || !Array.isArray(a.avant_postes) || !a.avant_postes.length) {
+      posteAccoste = null;
+      return;
+    }
+    var proche = avantPosteLePlusProche(a);
+    if (!proche) { posteAccoste = null; return; }
+    if (proche.metres > AVANT_POSTE_RAYON_M) {
+      posteAccoste = null;   // reparti au-delà du rayon : le poste peut réaccoster
+      return;
+    }
+    var identifiant = proche.poste && typeof proche.poste.id !== "undefined" ? proche.poste.id : null;
+    if (identifiant === null) identifiant = (proche.poste && proche.poste.nom) || "poste";
+    if (posteAccoste === identifiant) return;   // déjà accosté, le panneau a parlé
+    posteAccoste = identifiant;
+    deplierAvantPoste = true;
+    ouvrir();
+  }
+
   // La couverture veille : aucun avant-poste à 1 km, le volet en
   // PLANTE un, gratuit, sur le POI réel le plus proche (le chercheur
   // de Commissions), sinon un point des voies piétonnes, sinon la
@@ -3084,6 +3133,17 @@
       ));
       d.appendChild(message);
     }
+
+    // v0.2.105 : le drapeau de l'avant-poste se consomme à la
+    // peinture (patron deplierRegistre v0.2.95) : l'approche à
+    // 250 m (regarderApproche) et le clic sur la tente ⛺
+    // (ouvrirAvantPoste) ont posé deplierAvantPoste — le bloc
+    // s'ouvre DÉPLIÉ, parchemin amené au regard.
+    if (deplierAvantPoste) {
+      deplierAvantPoste = false;
+      d.open = true;
+      try { d.scrollIntoView(); } catch (e) { /* déplié suffit */ }
+    }
     return d;
   }
 
@@ -3210,6 +3270,16 @@
   // jusqu'à blocRegistre() (patron du drapeau de la volière, v0.2.82).
   var deplierRegistre = false;
 
+  // v0.2.105 : le drapeau de l'avant-poste. Patron deplierRegistre :
+  // l'approche (regarderApproche, fix GPS) et le clic sur la tente ⛺
+  // (ouvrirAvantPoste) le posent, blocAvantPoste() le consomme à sa
+  // peinture — le volet s'ouvre DÉPLIÉ sur le tableau. posteAccoste
+  // retient le poste déjà accosté : UNE FOIS par poste, réarmé dès
+  // que l'arpenteur repasse au-delà du rayon (jamais de spam en
+  // marchant autour).
+  var deplierAvantPoste = false;
+  var posteAccoste = null;
+
   // Ouvre le volet : la même mécanique que les autres volets, en
   // autonome (le module ne dépend ni de Core ni de Commissions).
   function ouvrir() {
@@ -3220,8 +3290,13 @@
       $("volet-alliance").classList.remove("cache");
       // v0.2.72 : le volet suit la session — membre ou fondateur, il
       // montre la vraie alliance ; sans compte, l'exemple reste.
+      // v0.2.105 : le mal du détour par les Comptes — la session vit
+      // souvent SEULEMENT au grand livre (Supabase persiste) :
+      // l'exemple se peint tout de suite, puis le grand livre parle
+      // et charger() repeint le volet de la vraie alliance (patron
+      // des perchoirs, la tâche de fond du démarrage v0.2.98).
       if (sessionComptes()) charger();
-      else dessiner();
+      else { dessiner(); chargerAuDemarrage(); }
     }
   }
 
@@ -3286,6 +3361,17 @@
     partagerFeuilles: partagerFeuilles,
     // v0.2.85 : les quêtes rendues comptent pour l'expédition du même
     // métier (commissions.js l'appelle, garde défensive s'il manque).
-    annoncerQuete: annoncerQuete
+    annoncerQuete: annoncerQuete,
+    // v0.2.105 : l'avant-poste t'accoste — le clic sur la tente ⛺ de
+    // script.js ouvre le volet DÉPLIÉ sur le bloc de l'avant-poste
+    // (le drapeau vit jusqu'à la peinture, patron deplierRegistre).
+    ouvrirAvantPoste: function () {
+      deplierAvantPoste = true;
+      ouvrir();
+    },
+    // v0.2.105 : chaque fix GPS passe la main : à 250 m du poste le
+    // plus proche, le panneau s'ouvre UNE FOIS par poste (réarmé
+    // au-delà du rayon).
+    regarderApproche: regarderApproche
   };
 })();
