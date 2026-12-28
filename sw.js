@@ -94,8 +94,11 @@
    v0.2.115 : le nom change pour livrer la Prime de la semaine :
    l'étage paie (Compagnon 200 florins, Grand Maître 40), le serveur
    marque la prise, la bourse suit au verdict (alliance.js est
-   servi à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-115";
+   servi à l'arpenteur, la règle s'applique).
+   v0.2.116 : le nom change pour livrer la Triangulation d'équipe,
+   les FAISCEAUX qui remplacent les lignes (alliance.js et
+   script.js sont servis à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-116";
 var ASSETS = [
   "./",
   "./index.html",

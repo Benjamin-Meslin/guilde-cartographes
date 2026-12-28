@@ -99,6 +99,14 @@
  * le dépôt part au bucket Supabase « cartes » et l'Archiviste ou
  * le Cartothécaire de l'alliance l'expose dans la galerie ; le
  * Négociateur fixe le prix, le Diplomate vend et achète au Marché.
+ * v0.2.116 : LA TRIANGULATION D'ÉQUIPE (LES FAISCEAUX) : la photo
+ * n'ouvre plus une LIGNE mais un FAISCEAU (secteur de 60 degrés,
+ * demi-ouverture 30, rayon = portée de l'optique) : le recoupement
+ * des faisceaux dessine la zone, solo comme en équipe. Le solo garde
+ * ses trois visées et recoupe les secteurs (Sutherland-Hodgman,
+ * aire minimale 15000 m2, cœur au centroïde, rayon plafonné
+ * à 400 m) ; viserEquipe pose le faisceau au grand livre de
+ * l'alliance, où deux arpenteurs différents suffisent à valider.
  */
 "use strict";
 
@@ -342,8 +350,10 @@
       { id: "brouillard-traits", type: "line", source: "brouillard",
         paint: { "line-color": ENC.viergeTrait, "line-width": 0.6 } },
 
-      // ---------- Visées de triangulation : visibles même sur le papier vierge ----------
-      { id: "triangulation-lignes", type: "line", source: "triangulation",
+      // ---------- Faisceaux de triangulation : la photo ouvre un secteur, pas une ligne ----------
+      { id: "triangulation-faisceaux", type: "fill", source: "triangulation",
+        paint: { "fill-color": ENC.accent, "fill-opacity": 0.08 } },
+      { id: "triangulation-contours", type: "line", source: "triangulation",
         layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": ENC.accent, "line-width": 2, "line-dasharray": [6, 3], "line-opacity": 0.85 } },
 
@@ -388,8 +398,12 @@
   var VISEE_PORTEE_MIN_M = 400;
   var VISEE_PORTEE_MAX_M = 2500;
   var VISEE_ALTITUDE_M_PAR_METRE = 4;
-  var TRIANGLE_AIRE_MIN_M2 = 15000;
-  var TRIANGLE_RAYON_MAX_M = 400;
+  // Le faisceau remplace la ligne (redressement de Benjamin v0.2.116) :
+  // la photo ouvre un SECTEUR de 60 degres (demi-ouverture 30), et le
+  // recoupement des faisceaux dessine la zone, pas un point de ligne.
+  var VISEE_DEMI_OUVERTURE_DEG = 30;
+  var FAISCEAU_AIRE_MIN_M2 = 15000;
+  var FAISCEAU_RAYON_MAX_M = 400;
 
   // ---------- Terrain achetable : modèle numérique d'élévation (DEM) gratuit ----------
   var DEM_URL = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png";
@@ -456,7 +470,7 @@
   ];
 
   // ---------- État ----------
-  var data = { feuilles: [], guilde: [], feuillesAlliance: [], feuillesFragmentees: [], atlasCurseur: 0, xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, livre: 1, honneurs: { verses: {}, dons: {} } };
+  var data = { feuilles: [], guilde: [], feuillesAlliance: [], feuillesFragmentees: [], atlasCurseur: 0, xp: 0, florins: 0, commissions: null, triangulation: { rayons: [] }, marqueurs: { liste: [] }, triangulationsEquipeAppliquees: [], livre: 1, honneurs: { verses: {}, dons: {} } };
   var feuilles = new Set();
   var guilde = new Set();
   // v0.2.85 : l'Atlas de l'alliance, troisième ensemble : les feuilles
@@ -1551,6 +1565,7 @@
         if (Array.isArray(lu.guilde)) guilde = new Set(lu.guilde);
         if (Array.isArray(lu.feuillesAlliance)) feuillesAlliance = new Set(lu.feuillesAlliance); // v0.2.85 : l'atlas revient
         if (Array.isArray(lu.feuillesFragmentees)) data.feuillesFragmentees = lu.feuillesFragmentees; // v0.2.90 : les certificats vendus ne se réimpriment pas
+        if (Array.isArray(lu.triangulationsEquipeAppliquees)) data.triangulationsEquipeAppliquees = lu.triangulationsEquipeAppliquees; // les triangulations d'équipe déjà appliquées ne paient pas deux fois
         if (typeof lu.atlasCurseur === "number") atlasCurseur = lu.atlasCurseur;
         if (typeof lu.xp === "number") data.xp = lu.xp;
         if (typeof lu.florins === "number") data.florins = lu.florins;
@@ -1586,6 +1601,7 @@
       guilde: data.guilde,
       feuillesAlliance: data.feuillesAlliance, // v0.2.85 : l'atlas de l'alliance suit l'export
       feuillesFragmentees: data.feuillesFragmentees || [], // v0.2.90 : les feuilles déjà certifiées ne se réimpriment pas
+      triangulationsEquipeAppliquees: data.triangulationsEquipeAppliquees || [], // les triangulations d'équipe suivent l'export
       atlasCurseur: typeof data.atlasCurseur === "number" ? data.atlasCurseur : 0,
       commissions: data.commissions,
       naturaliste: data.naturaliste || null, // v0.2.46 : herbier du Cabinet
@@ -1904,15 +1920,91 @@
     return { lat: l2 * 180 / Math.PI, lon: ((g2 * 180 / Math.PI + 540) % 360) - 180 };
   }
 
+  // ---------- v0.2.116 : les faisceaux, géométrie du recoupement ----------
+  // La photo n'ouvre plus une ligne mais un SECTEUR : sommet = position
+  // de l'arpenteur, axe = cap au moment de la photo, demi-ouverture
+  // 30 degres, rayon = portee de l'optique. Tout se calcule en plan
+  // local (patron de la projection : kx = 111320 x cos(latitude
+  // moyenne), ky = 111320), puis revient en degres pour la carte.
+  function polygoneFaisceau(v, kx, ky) {
+    var ouverture = VISEE_DEMI_OUVERTURE_DEG * Math.PI / 180;
+    var cap = (v.cap || 0) * Math.PI / 180;
+    var sx = v.lon * kx, sy = v.lat * ky;
+    var portee = v.portee || 0;
+    var points = [[sx, sy]];
+    var i, a;
+    for (i = -6; i <= 6; i++) {
+      a = cap + ouverture * i / 6;
+      points.push([sx + portee * Math.cos(a), sy + portee * Math.sin(a)]);
+    }
+    return points;
+  }
+
+  // Deux faisceaux se recoupent comme deux convexes : chaque cote de
+  // l'un coupe l'autre en demi-plans, le restant est la zone commune.
+  function pointDansDemiPlan(p, a, b) {
+    return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0;
+  }
+
+  function couperPolygone(sujet, a, b) {
+    var ex = b[0] - a[0], ey = b[1] - a[1];
+    var sortie = [], n = sujet.length, i, courant, suivant, d1, d2, t;
+    for (i = 0; i < n; i++) {
+      courant = sujet[i];
+      suivant = sujet[(i + 1) % n];
+      d1 = ex * (courant[1] - a[1]) - ey * (courant[0] - a[0]);
+      d2 = ex * (suivant[1] - a[1]) - ey * (suivant[0] - a[0]);
+      if (d1 >= 0) sortie.push(courant);
+      if ((d1 >= 0 && d2 < 0) || (d1 < 0 && d2 >= 0)) {
+        t = d1 / (d1 - d2);
+        sortie.push([courant[0] + t * (suivant[0] - courant[0]),
+                     courant[1] + t * (suivant[1] - courant[1])]);
+      }
+    }
+    return sortie;
+  }
+
+  function intersectionPolygones(sujet, cadre) {
+    var resultat = sujet.slice(), i;
+    for (i = 0; i < cadre.length; i++) {
+      resultat = couperPolygone(resultat, cadre[i], cadre[(i + 1) % cadre.length]);
+      if (resultat.length === 0) return [];
+    }
+    return resultat;
+  }
+
+  function airePolygone(p) {
+    var s = 0, i, a, b;
+    for (i = 0; i < p.length; i++) {
+      a = p[i];
+      b = p[(i + 1) % p.length];
+      s += a[0] * b[1] - b[0] * a[1];
+    }
+    return Math.abs(s) / 2;
+  }
+
+  function centroidePolygone(p) {
+    var sx = 0, sy = 0, i;
+    for (i = 0; i < p.length; i++) { sx += p[i][0]; sy += p[i][1]; }
+    return [sx / p.length, sy / p.length];
+  }
+
   function majTriangulation() {
     if (!carte || !carte.getSource("triangulation")) return;
     var features = [];
-    for (var i = 0; i < visees.length; i++) {
-      var v = visees[i];
+    var latMoy = 0, i, j;
+    for (i = 0; i < visees.length; i++) latMoy += (visees[i].lat || 0);
+    latMoy = visees.length ? latMoy / visees.length : 0;
+    var kx = 111320 * Math.max(0.2, Math.cos(latMoy * Math.PI / 180)), ky = 111320;
+    for (i = 0; i < visees.length; i++) {
+      var pts = polygoneFaisceau(visees[i], kx, ky);
+      var anneau = [];
+      for (j = 0; j < pts.length; j++) anneau.push([pts[j][0] / kx, pts[j][1] / ky]);
+      anneau.push([pts[0][0] / kx, pts[0][1] / ky]); // l'anneau se referme
       features.push({
         type: "Feature",
         properties: {},
-        geometry: { type: "LineString", coordinates: [[v.lon, v.lat], [v.finLon, v.finLat]] }
+        geometry: { type: "Polygon", coordinates: [anneau] }
       });
     }
     carte.getSource("triangulation").setData({ type: "FeatureCollection", features: features });
@@ -1920,29 +2012,35 @@
 
   function tenterTriangulation() {
     if (visees.length < 3) return false;
-    var a = visees[0], b = visees[1], c = visees[2];
-    var latMoy = (a.finLat + b.finLat + c.finLat) / 3;
+    var latMoy = 0, i;
+    for (i = 0; i < visees.length; i++) latMoy += (visees[i].lat || 0);
+    latMoy = latMoy / visees.length;
     var kx = 111320 * Math.max(0.2, Math.cos(latMoy * Math.PI / 180)), ky = 111320;
-    var ax = a.finLon * kx, ay = a.finLat * ky;
-    var bx = b.finLon * kx, by = b.finLat * ky;
-    var cx = c.finLon * kx, cy = c.finLat * ky;
-    var aire = Math.abs(ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)) / 2;
-    if (aire < TRIANGLE_AIRE_MIN_M2) {
-      statut("Ces trois visées se ressemblent trop : varie les caps pour dessiner un vrai triangle.");
+    var polygones = [];
+    for (i = 0; i < visees.length; i++) polygones.push(polygoneFaisceau(visees[i], kx, ky));
+    var commun = polygones[0];
+    for (i = 1; i < polygones.length; i++) {
+      commun = intersectionPolygones(commun, polygones[i]);
+      if (commun.length === 0) break;
+    }
+    var aire = (commun && commun.length) ? airePolygone(commun) : 0;
+    if (!commun || commun.length < 3 || aire < FAISCEAU_AIRE_MIN_M2) {
+      statut("Ces faisceaux se ressemblent trop : varie les caps ou les points de vue, le recoupement doit dessiner une vraie zone.");
       return false;
     }
-    var rayon = Math.min(TRIANGLE_RAYON_MAX_M, Math.sqrt(aire) / 1.6);
+    var coeur = centroidePolygone(commun);
+    var rayon = Math.min(FAISCEAU_RAYON_MAX_M, Math.sqrt(aire) / 1.6);
     // Le savoir se paie au territoire : un XP par hectare du cœur révélé au
-    // monde (minimum 1 : même un tout petit triangle apprend quelque chose).
+    // monde (minimum 1 : même un tout petit recoupement apprend quelque chose).
     var superficieRevelee = Math.PI * rayon * rayon;
     var xpTriangulation = Math.max(1, Math.round(superficieRevelee / 10000));
-    revelerGuilde(latMoy, (a.finLon + b.finLon + c.finLon) / 3, rayon);
+    revelerGuilde(coeur[1] / ky, coeur[0] / kx, rayon);
     visees = [];
     majTriangulation();
     majBrouillard();
     sauver();
-    statut("Triangulation réussie ! Le cœur du triangle, " + Math.round(rayon) + " m de rayon, rejoint la carte de la Guilde.");
-    celebrer("Triangulation réussie !", "Le cœur du triangle, " + Math.round(rayon) + " m de rayon, rejoint la carte de la Guilde : +" + xpTriangulation + " XP.");
+    statut("Triangulation réussie ! Le cœur du recoupement, " + Math.round(rayon) + " m de rayon, rejoint la carte de la Guilde.");
+    celebrer("Triangulation réussie !", "Le cœur du recoupement, " + Math.round(rayon) + " m de rayon, rejoint la carte de la Guilde : +" + xpTriangulation + " XP.");
     ajouterXp(xpTriangulation); // en dernier : une éventuelle promotion garde le dernier mot au statut
     return true;
   }
@@ -2006,9 +2104,65 @@
     if (visees.length === 3) {
       tenterTriangulation();
     } else {
-      statut("Visée " + visees.length + "/3 posée, portée " + Math.round(portee) + " m" +
-        (altitude > 2 ? " (depuis " + Math.round(altitude) + " m d'altitude)" : "") + ".");
+      statut("Faisceau " + visees.length + "/3 posé, portée " + Math.round(portee) + " m" +
+        (altitude > 2 ? " (depuis " + Math.round(altitude) + " m d'altitude)" : "") + " : le recoupement dessinera la zone.");
     }
+  }
+
+  // v0.2.116 : la visée pour l'ALLIANCE, même photo, même instrument :
+  // le faisceau part au grand livre, où les faisceaux vivants 24 h de
+  // deux arpenteurs DIFFÉRENTS suffisent à valider le recoupement.
+  function viserEquipe() {
+    // L'art de trianguler se mérite, en solo comme pour l'alliance
+    if (window.Commissions && typeof window.Commissions.outilAchete === "function" &&
+        !window.Commissions.outilAchete("triangulation")) {
+      statut("La triangulation se mérite : Barnabé Rouquin, l'opticien de la Guilde, vend l'Instrument du triangulateur.");
+      return;
+    }
+    if (!dernierePosition) {
+      statut("Position inconnue : la Guilde ne peut pas viser. Active la localisation.");
+      return;
+    }
+    var module = window.ALLIANCE;
+    if (!module || typeof module.poserViseeEquipe !== "function") {
+      statut("L'alliance n'écoute pas encore : ouvre le volet Alliance d'abord.");
+      return;
+    }
+    var input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.capture = "environment";
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!f) return;
+      var url = URL.createObjectURL(f);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        poserViseeEquipe();
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        statut("Photo illisible : la visée attend un paysage net, retente.");
+      };
+      img.src = url;
+    });
+    input.click();
+  }
+
+  function poserViseeEquipe() {
+    if (dernierCap === null) {
+      statut("Une visée a besoin d'un cap : active la boussole (🧭 Regard) ou marche un peu.");
+      return;
+    }
+    var altitude = derniereAltitude || 0;
+    var bonusPortee = (window.Commissions && typeof window.Commissions.bonusPorteeVisee === "function") ? window.Commissions.bonusPorteeVisee() : 0;
+    var facteurAltitude = (window.Commissions && typeof window.Commissions.facteurAltitudeVisee === "function") ? window.Commissions.facteurAltitudeVisee() : 1;
+    var portee = Math.max(VISEE_PORTEE_MIN_M + bonusPortee, Math.min(VISEE_PORTEE_MAX_M + bonusPortee, VISEE_PORTEE_MIN_M + bonusPortee + altitude * VISEE_ALTITUDE_M_PAR_METRE * facteurAltitude));
+    var module = window.ALLIANCE;
+    module.poserViseeEquipe(dernierePosition[1], dernierePosition[0], ((dernierCap % 360) + 360) % 360, portee);
+    statut("Faisceau posé pour l'alliance, portée " + Math.round(portee) + " m" +
+      (altitude > 2 ? " (depuis " + Math.round(altitude) + " m d'altitude)" : "") + " : il vit 24 heures.");
   }
 
   // ---------- Import de sauvegarde : reprendre un parchemin exporté ----------
@@ -2124,7 +2278,8 @@
     ["brouillard", "fill-color", "papierVierge"],
     ["brouillard-traits", "line-color", "viergeTrait"],
     ["itineraire", "line-color", "trace"],
-    ["triangulation-lignes", "line-color", "accent"]
+    ["triangulation-faisceaux", "fill-color", "accent"],
+    ["triangulation-contours", "line-color", "accent"]
   ];
 
   function majOmbrage(actif) {
@@ -2651,6 +2806,7 @@
     atlasCurseur: function () { return atlasCurseur; },
     revelerGuilde: revelerGuilde,
     viser: viser,
+    viserEquipe: viserEquipe,
     appliquerHabillage: appliquerHabillage,
     exporterCarte: exporterCarte, // v0.2.111 : la Cartothèque grave le cadre actuel en feuille PNG
     celebrer: celebrer,

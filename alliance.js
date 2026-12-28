@@ -332,7 +332,22 @@
    verdict « touchee », même patron que prendre_prime), et le
    grand livre embarque prime_hebdo : montant selon MON rôle,
    déjà touchée ou non (schéma à recoller). Sans alliance, pas
-   de prime : elle paie la hiérarchie. */
+   de prime : elle paie la hiérarchie.
+   v0.2.116 : LA TRIANGULATION D'ÉQUIPE (LES FAISCEAUX) (redressement
+   de Benjamin du 2026-12-27 : « concernant la triangulation, il faut
+   que ce soit un faisceau et non plus une ligne que crée la prise
+   d'une photo. Comme cela cela permet d'être dans le faisceau et de
+   ne pas devoir se situer sur une ligne » ; arbitrages : cible
+   LIBRE, validation à 2 faisceaux d'arpenteurs DIFFÉRENTS, territoire
+   révélé + XP à chaque viseur + florins à la Caisse). Chaque membre
+   pose un FAISCEAU (photo au cap, secteur de 60 degrés, portée de
+   l'optique) : il vit 24 heures au grand livre ; quand les faisceaux
+   de deux arpenteurs différents se recoupent en une vraie zone (15000
+   m2 au moins), le cœur rejoint la carte de TOUS (poser_visee_equipe,
+   tables visees_equipe et triangulations_equipe), chaque viseur
+   touche l'XP et la Caisse les florins, l'annonce descend au
+   tableau et l'écriture passe sens « triangulation » (schéma à
+   recoller). */
 (function () {
   "use strict";
 
@@ -1392,6 +1407,7 @@
           var corps = $("corps-alliance");
           if (corps) rendreFondation(corps);
           majAvantPostesCarte(); // v0.2.93 : plus d'alliance, les campements lèvent le camp
+          majFaisceauxEquipe(); // plus d'alliance, les faisceaux lèvent le camp
           return;
         }
         etatEnLigne.alliance = a;
@@ -1399,6 +1415,8 @@
         tirerAtlas();          // v0.2.85 : l'atlas des autres descend à son tour
         veillerAvantPoste();   // v0.2.86 : la couverture veille, un avant-poste proche à tout le monde
         majAvantPostesCarte(); // v0.2.93 : les campements ⛺ suivent la liste
+        appliquerTriangulationsEquipe(a); // les cœurs validés rejoignent la carte, une fois
+        majFaisceauxEquipe(); // les faisceaux vivants suivent la liste
         rendreAlliance(a);
       });
     }).catch(function () {
@@ -2912,6 +2930,225 @@
     return d;
   }
 
+  // ---------- La Triangulation d'équipe : le faisceau part au grand livre ----------
+
+  // v0.2.116 : la pose d'un faisceau pour l'alliance (le Core appelle
+  // après sa photo) : le RPC garde les bornes, l'ancienne visée du
+  // membre s'envole, et le verdict dit si le recoupement a validé.
+  function poserViseeEquipe(lat, lon, cap, portee) {
+    return clientSupabase().then(function (client) {
+      return client.rpc("poser_visee_equipe", { latitude: lat, longitude: lon, le_cap: cap, portee: portee });
+    }).then(function (rep) {
+      if (rep && rep.error) throw new Error("rpc");
+      var verdict = rep && rep.data;
+      if (verdict === "triangulee") {
+        try { window.Core.statut("Triangulation d'équipe validée : le cœur du recoupement rejoint la carte de tous, les viseurs touchent l'XP."); } catch (e) { /* sans Core, le volet dira tout */ }
+      } else if (verdict === "visee_posee") {
+        try { window.Core.statut("Faisceau posé : il vit 24 heures, un second arpenteur suffit à valider le recoupement."); } catch (e) { /* sans Core, le volet dira tout */ }
+      } else if (verdict === "visee_invalide") {
+        try { window.Core.statut("Le grand livre refuse ce faisceau (position, cap ou portée hors des bornes)."); } catch (e) { /* sans Core, le volet dira tout */ }
+      } else if (verdict === "pas_membre") {
+        try { window.Core.statut("Tu n'es plus inscrit dans cette alliance."); } catch (e) { /* sans Core, le volet dira tout */ }
+      } else if (verdict === "hors_session") {
+        try { window.Core.statut("Session refermée : reprends-la aux Comptes, puis reviens."); } catch (e) { /* sans Core, le volet dira tout */ }
+      } else {
+        try { window.Core.statut("Le grand livre répond : " + verdict); } catch (e) { /* sans Core, le volet dira tout */ }
+      }
+      charger();
+      return verdict;
+    })["catch"](function () {
+      try { window.Core.statut("Le grand livre reste fermé (réseau ou clé) : le faisceau attend."); } catch (e) { /* le prochain passage réessaiera */ }
+      return "reseau";
+    });
+  }
+
+  // v0.2.116 : chaque triangulation validée par le grand livre rejoint
+  // la carte de TOUS les membres : le cœur se révèle UNE FOIS (le
+  // registre local garde les identifiants), l'XP ne paie que les
+  // viseurs (a_moi vient du serveur, jamais du client).
+  function appliquerTriangulationsEquipe(a) {
+    var liste = (a && Array.isArray(a.triangulations)) ? a.triangulations : [];
+    var registre = null;
+    try {
+      if (window.Core && window.Core.data && Array.isArray(window.Core.data.triangulationsEquipeAppliquees)) {
+        registre = window.Core.data.triangulationsEquipeAppliquees;
+      }
+    } catch (e) { registre = null; }
+    if (!registre) registre = [];
+    var nouvelles = 0, xpGagne = 0, dernier = null, i, t;
+    for (i = 0; i < liste.length; i++) {
+      t = liste[i];
+      if (typeof t.id !== "number" || registre.indexOf(t.id) !== -1) continue;
+      if (typeof t.lat === "number" && typeof t.lon === "number" && typeof t.rayon === "number") {
+        try {
+          if (window.Core && typeof window.Core.revelerGuilde === "function") {
+            window.Core.revelerGuilde(t.lat, t.lon, t.rayon);
+          }
+        } catch (e) { /* le cœur reviendra au prochain passage */ }
+      }
+      if (t.a_moi === true && typeof t.xp === "number") {
+        try {
+          if (window.Core && typeof window.Core.ajouterXp === "function") {
+            window.Core.ajouterXp(t.xp);
+            xpGagne += t.xp;
+          }
+        } catch (e) { /* sans Core, l'XP est notée sans le rang */ }
+      }
+      registre.push(t.id);
+      nouvelles++;
+      dernier = t;
+    }
+    if (nouvelles > 0) {
+      try {
+        if (window.Core) {
+          window.Core.data.triangulationsEquipeAppliquees = registre;
+          if (typeof window.Core.majBrouillard === "function") window.Core.majBrouillard();
+          if (typeof window.Core.sauver === "function") window.Core.sauver();
+          if (dernier && typeof window.Core.celebrer === "function") {
+            window.Core.celebrer("Triangulation d'équipe validée",
+              "Le cœur du recoupement, " + Math.round(dernier.rayon || 0) + " m de rayon, rejoint la carte de l'alliance" +
+              (xpGagne > 0 ? " : +" + xpGagne + " XP pour ta part de viseur." : "."));
+          }
+        }
+      } catch (e) { /* le prochain passage réessaiera proprement */ }
+    }
+  }
+
+  // Le secteur d'un faisceau en plan local : sommet = position de
+  // l'arpenteur, axe = cap, demi-ouverture 30 degrés, rayon = portée
+  // (miroir client du serveur, qui échantillonne pareil).
+  function secteurFaisceau(f, kx, ky) {
+    var ouverture = 30 * Math.PI / 180;
+    var cap = (f.cap || 0) * Math.PI / 180;
+    var sx = f.lon * kx, sy = f.lat * ky;
+    var portee = f.portee || 0;
+    var points = [[sx, sy]];
+    var i, a;
+    for (i = -6; i <= 6; i++) {
+      a = cap + ouverture * i / 6;
+      points.push([sx + portee * Math.cos(a), sy + portee * Math.sin(a)]);
+    }
+    return points;
+  }
+
+  // v0.2.116 : le peintre des faisceaux de l'équipe (patron des
+  // campements ⛺) : les secteurs vivants se peignent sur la carte en
+  // tâche de fond, sans jamais ouvrir le volet.
+  function majFaisceauxEquipe() {
+    var c = null;
+    try {
+      if (window.Core && typeof window.Core.carte === "function") c = window.Core.carte();
+    } catch (e) { c = null; } /* sans carte, le volet suffit */
+    if (!c) return;
+    if (typeof c.isStyleLoaded === "function" && !c.isStyleLoaded()) {
+      peindreQuandLaFeuilleEstPosee(15);   // ~30 s : la feuille pose ses calques
+      return;
+    }
+    var a = etatEnLigne.alliance;
+    var faisceaux = (a && Array.isArray(a.visees_equipe)) ? a.visees_equipe : [];
+    var coul = palette();
+    var features = [];
+    var latMoy = 0, i, j, f, kx, ky, pts, anneau;
+    for (i = 0; i < faisceaux.length; i++) {
+      if (typeof faisceaux[i].lat === "number") latMoy += faisceaux[i].lat;
+    }
+    latMoy = faisceaux.length ? latMoy / faisceaux.length : 0;
+    kx = 111320 * Math.max(0.2, Math.cos(latMoy * Math.PI / 180));
+    ky = 111320;
+    for (i = 0; i < faisceaux.length; i++) {
+      f = faisceaux[i];
+      if (!f || typeof f.lat !== "number" || typeof f.lon !== "number") continue;
+      pts = secteurFaisceau(f, kx, ky);
+      anneau = [];
+      for (j = 0; j < pts.length; j++) anneau.push([pts[j][0] / kx, pts[j][1] / ky]);
+      anneau.push([pts[0][0] / kx, pts[0][1] / ky]); // l'anneau se referme
+      features.push({
+        type: "Feature",
+        properties: { pseudo: f.pseudo || "Un arpenteur" },
+        geometry: { type: "Polygon", coordinates: [anneau] }
+      });
+    }
+    var data = { type: "FeatureCollection", features: features };
+    if (!c.getSource("triangulation-equipe-src")) {
+      if (!features.length) return;   /* sans faisceau vivant, rien à planter */
+      c.addSource("triangulation-equipe-src", { type: "geojson", data: data });
+    } else {
+      c.getSource("triangulation-equipe-src").setData(data);
+    }
+    if (!c.getLayer("triangulation-equipe-faisceaux")) {
+      c.addLayer({
+        id: "triangulation-equipe-faisceaux", type: "fill", source: "triangulation-equipe-src",
+        paint: { "fill-color": coul.accent, "fill-opacity": 0.10 }
+      });
+    }
+    if (!c.getLayer("triangulation-equipe-contours")) {
+      c.addLayer({
+        id: "triangulation-equipe-contours", type: "line", source: "triangulation-equipe-src",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": coul.accent, "line-width": 1.5, "line-dasharray": [6, 3], "line-opacity": 0.8 }
+      });
+    }
+  }
+
+  // ---------- La Triangulation de l'alliance (v0.2.116) : les faisceaux ----------
+  function blocTriangulation(a) {
+    var d = document.createElement("details");
+    d.id = "triangulation-alliance";
+    var s = document.createElement("summary");
+    s.textContent = "La Triangulation de l'alliance";
+    d.appendChild(s);
+    d.appendChild(paragraphe(
+      "La photo ouvre un FAISCEAU : un cône de 60 degrés depuis ta position, " +
+      "à la portée de ton optique (chaque mètre d'altitude d'allonge, " +
+      "l'Instrument du triangulateur étend). Il vit 24 heures ; quand les " +
+      "faisceaux de DEUX ARPENTEURS DIFFÉRENTS se recoupent en une vraie " +
+      "zone (15 000 m2 au moins), la triangulation se valide : le cœur " +
+      "rejoint la carte de tous, chaque viseur touche l'XP et la Caisse " +
+      "encaisse les florins. La cible est LIBRE : c'est le recoupement " +
+      "qui dessine la zone."
+    ));
+    var bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "comptes-action";
+    bouton.textContent = "Viser pour l'alliance";
+    bouton.addEventListener("click", function () {
+      if (window.Core && typeof window.Core.viserEquipe === "function") {
+        window.Core.viserEquipe();
+      } else {
+        d.appendChild(paragraphe(
+          "Le Core de la Guilde n'écoute pas encore : recharge la page " +
+          "(deux fois, le cache est têtu), puis revis."
+        ));
+      }
+    });
+    d.appendChild(bouton);
+    var vivants = (a && Array.isArray(a.visees_equipe)) ? a.visees_equipe : [];
+    if (vivants.length === 0) {
+      d.appendChild(paragraphe("Aucun faisceau vivant : le premier arpenteur ouvre le bal."));
+    } else {
+      d.appendChild(paragraphe("Faisceaux vivants (24 heures) :"));
+      for (var i = 0; i < vivants.length; i++) {
+        var f = vivants[i];
+        d.appendChild(paragraphe(
+          (f.pseudo || "Un arpenteur") + " vise au cap " + Math.round(f.cap || 0) +
+          " degrés, " + Math.round(f.portee || 0) + " m de portée."
+        ));
+      }
+    }
+    var triees = (a && Array.isArray(a.triangulations)) ? a.triangulations : [];
+    if (triees.length > 0) {
+      d.appendChild(paragraphe("Dernières triangulations validées :"));
+      for (var j = 0; j < triees.length; j++) {
+        var t = triees[j];
+        d.appendChild(paragraphe(
+          "Cœur de " + Math.round(t.rayon || 0) + " m de rayon, +" + (t.xp || 0) +
+          " XP par viseur (" + (t.viseurs && t.viseurs.length ? t.viseurs.join(", ") : "l'alliance") + ")."
+        ));
+      }
+    }
+    return d;
+  }
+
   // ---------- v0.2.84 : la part cartographiée de l'alliance (demande de Benjamin du 2026-12-27) ----------
 
   var FEUILLE_PART_FL = 0.5;   // le demi-florin par feuille, gravé aussi au serveur
@@ -3695,6 +3932,7 @@
     corps.appendChild(blocBoutique(a));   // v0.2.83 : la Boutique (ornements à la Caisse, primes aux membres)
     corps.appendChild(blocPrimeHebdo(a));   // v0.2.115 : la Prime de la semaine (l'étage paie, le serveur marque)
     corps.appendChild(blocExpeditions(a));   // v0.2.85 : les Expéditions (objectifs, Atlas partagé)
+    corps.appendChild(blocTriangulation(a));   // v0.2.116 : la Triangulation de l'alliance (les faisceaux)
     corps.appendChild(blocRegistre(a));  // v0.2.77 : le Registre des Charges (point (c) du design)
     corps.appendChild(blocNominations(a));  // v0.2.79 : les nominations (point (h) du design)
     corps.appendChild(blocDemandes(a));     // v0.2.81 : les demandes de siège (la main des conseillers)
@@ -3824,6 +4062,10 @@
     // de script.js vient de graver le PNG) : le dépôt au bucket
     // « cartes » puis le RPC proposer_carte suivent, la Cartothèque
     // du volet décide.
-    proposerCarte: proposerCarte
+    proposerCarte: proposerCarte,
+    // Le Core pose ici le faisceau de l'alliance (la photo de
+    // viserEquipe vient de fixer le cap) : le RPC poser_visee_equipe
+    // garde les bornes, le verdict dit si le recoupement a validé.
+    poserViseeEquipe: poserViseeEquipe
   };
 })();

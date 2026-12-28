@@ -872,6 +872,53 @@ begin
           )
         )
       ),
+      -- v0.2.116 : les faisceaux vivants de la triangulation d'équipe
+      -- (24 heures, un par arpenteur) et les dix dernières
+      -- triangulations validées. Le client révèle chaque cœur UNE
+      -- fois (il tient le registre des identifiants), l'XP ne paie
+      -- que les viseurs : a_moi tranche au serveur, jamais au client.
+      'visees_equipe', coalesce((
+        select json_agg(json_build_object(
+          'pseudo', t.pseudo,
+          'lat', t.latitude,
+          'lon', t.longitude,
+          'cap', t.cap,
+          'portee', t.portee,
+          'posee', extract(epoch from t.posee_le)
+        ) order by t.posee_le desc)
+        from (
+          select v.id, p.pseudo, v.latitude, v.longitude, v.cap, v.portee, v.posee_le
+          from public.visees_equipe v
+            join public.profils p on p.id = v.arpenteur
+          where v.alliance = a.id
+            and v.posee_le > now() - interval '24 hours'
+          order by v.posee_le desc
+          limit 50
+        ) t
+      ), '[]'::json),
+      'triangulations', coalesce((
+        select json_agg(json_build_object(
+          'id', t.id,
+          'lat', t.latitude,
+          'lon', t.longitude,
+          'rayon', t.rayon,
+          'xp', t.xp,
+          'viseurs', t.pseudos,
+          'a_moi', moi = any (t.les_viseurs),
+          'quand', extract(epoch from t.validee_le)
+        ) order by t.id desc)
+        from (
+          select tr.id, tr.latitude, tr.longitude, tr.rayon, tr.xp,
+                 tr.viseurs as les_viseurs, tr.validee_le,
+                 (select array_agg(p.pseudo)
+                  from public.profils p
+                  where p.id = any (tr.viseurs)) as pseudos
+          from public.triangulations_equipe tr
+          where tr.alliance = a.id
+          order by tr.id desc
+          limit 10
+        ) t
+      ), '[]'::json),
       -- v0.2.86 : les avants-postes de l'alliance (lieux réels où le
       -- tableau se lit) et MA nomination pendante (le siège attend
       -- mon passage à un avant-poste, ou null).
@@ -3383,6 +3430,222 @@ begin
     return 'deja_touchee';
   end if;
   return 'touchee';
+end;
+$$;
+
+-- ---------- 6decies. La triangulation d'équipe (v0.2.116) ----------
+-- Redressement de Benjamin du 2026-12-27 : « concernant la
+-- triangulation, il faut que ce soit un faisceau et non plus une
+-- ligne que crée la prise d'une photo. Comme cela cela permet
+-- d'être dans le faisceau et de ne pas devoir se situer sur une
+-- ligne ». La photo ouvre un SECTEUR : sommet = position de
+-- l'arpenteur, axe = cap au moment de la photo, demi-ouverture
+-- 30 degrés, rayon = portée de l'optique. La cible est LIBRE :
+-- c'est le RECOUPEMENT des faisceaux qui dessine la zone, et la
+-- validation demande les faisceaux VIVANTS (24 heures) de DEUX
+-- ARPENTEURS DIFFÉRENTS. Le cœur rejoint la carte de tous, chaque
+-- viseur touche l'XP, la Caisse encaisse les florins, l'annonce
+-- descend au tableau et l'écriture passe sens 'triangulation'.
+
+create table if not exists public.visees_equipe (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  arpenteur uuid not null references public.profils (id) on delete cascade,
+  latitude double precision not null,
+  longitude double precision not null,
+  cap double precision not null,
+  portee double precision not null,
+  posee_le timestamptz not null default now()
+);
+comment on table public.visees_equipe is
+  'Les faisceaux de la triangulation d''équipe : un seul VIVANT par arpenteur (24 heures), remplacé à la pose, consommé à la validation.';
+alter table public.visees_equipe enable row level security;
+
+-- Les faisceaux se lisent entre membres d'une même alliance (le
+-- volet les affiche, la carte les peint) ; la pose et la validation
+-- passent par la RPC security definer, au ras du design.
+drop policy if exists visees_lues_par_les_membres on public.visees_equipe;
+create policy visees_lues_par_les_membres
+  on public.visees_equipe for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = visees_equipe.alliance
+    )
+  );
+
+create table if not exists public.triangulations_equipe (
+  id bigint generated always as identity primary key,
+  alliance bigint not null references public.alliances (id) on delete cascade,
+  latitude double precision not null,
+  longitude double precision not null,
+  rayon integer not null check (rayon >= 1),
+  xp integer not null check (xp >= 1),
+  florins integer not null check (florins >= 1),
+  viseurs uuid[] not null,
+  validee_le timestamptz not null default now()
+);
+comment on table public.triangulations_equipe is
+  'Les triangulations d''équipe validées : le cœur, son rayon, l''XP par viseur, les florins versés à la Caisse et la liste des viseurs.';
+alter table public.triangulations_equipe enable row level security;
+
+drop policy if exists triangulations_lues_par_les_membres on public.triangulations_equipe;
+create policy triangulations_lues_par_les_membres
+  on public.triangulations_equipe for select
+  using (
+    exists (
+      select 1 from public.membres_alliances m
+      where m.arpenteur = auth.uid()
+        and m.alliance = triangulations_equipe.alliance
+    )
+  );
+
+-- Poser son faisceau : le serveur garde les bornes (latitude ±90,
+-- longitude ±180, portée de 100 à 6000 m, cap ramené entre 0 et 360),
+-- l'ancienne visée de l'arpenteur s'envole, puis le recoupement se
+-- juge par ÉCHANTILLONNAGE : le faisceau le plus frais sert de
+-- base, 13 angles sur l'ouverture x 8 distances = 104 points ;
+-- un point vit dans un autre faisceau s'il est à portée ET dans
+-- l'ouverture de 30 degrés. L'aire estimée est la proportion de
+-- points communs multipliée par l'aire du secteur (60 degrés :
+-- pi x portée² / 6). Deux faisceaux d'arpenteurs DIFFÉRENTS et
+-- 15000 m2 au moins valident : le cœur (moyenne des points
+-- communs), rayon plafonné à 400 m, un XP par hectare (minimum 1),
+-- dix florins au moins à la Caisse, l'annonce au tableau,
+-- l'écriture sens 'triangulation', et les faisceaux vivants de
+-- l'alliance sont CONSOMMÉS.
+-- LEÇON plpgsql (incident 42601 au premier recollage, 2026-12-27 :
+-- « syntax error at or near "by" ») : BY est un MOT-CLÉ RÉSERVÉ SQL,
+-- interdit comme nom de variable plpgsql ; l'ordonnée du faisceau de
+-- base se nomme by_b.
+create or replace function public.poser_visee_equipe(latitude double precision, longitude double precision, le_cap double precision, portee double precision)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  ma_ligne public.membres_alliances%rowtype;
+  vivantes public.visees_equipe%rowtype[];
+  base public.visees_equipe%rowtype;
+  autre public.visees_equipe%rowtype;
+  lat_moy double precision;
+  kx double precision;
+  ky double precision := 111320;
+  bx double precision;
+  by_b double precision;
+  cap_base double precision;
+  ouv double precision := pi() / 6;
+  echantillons int := 0;
+  communs int := 0;
+  sx double precision;
+  sy double precision;
+  dx double precision;
+  dy double precision;
+  theta double precision;
+  ecart double precision;
+  dedans boolean;
+  commun_x double precision := 0;
+  commun_y double precision := 0;
+  aire double precision;
+  rayon integer;
+  xp int;
+  florins int;
+  i int;
+  j int;
+  k int;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into ma_ligne from public.membres_alliances where arpenteur = moi;
+  if not found then
+    return 'pas_membre';
+  end if;
+  if latitude is null or longitude is null or le_cap is null or portee is null
+     or latitude < -90 or latitude > 90
+     or longitude < -180 or longitude > 180
+     or portee < 100 or portee > 6000 then
+    return 'visee_invalide';
+  end if;
+  -- une seule vivante par arpenteur : l'ancienne s'envole
+  delete from public.visees_equipe where arpenteur = moi and alliance = ma_ligne.alliance;
+  insert into public.visees_equipe (alliance, arpenteur, latitude, longitude, cap, portee)
+    values (ma_ligne.alliance, moi, latitude, longitude, ((le_cap % 360) + 360) % 360, portee);
+  -- les faisceaux vivants (24 heures) de l'alliance, le plus frais en base
+  select array_agg(v order by v.posee_le desc) into vivantes
+    from public.visees_equipe v
+    where v.alliance = ma_ligne.alliance
+      and v.posee_le > now() - interval '24 hours';
+  if vivantes is null or array_length(vivantes, 1) < 2 then
+    return 'visee_posee';
+  end if;
+  base := vivantes[1];
+  select avg(f.latitude) into lat_moy from unnest(vivantes) f;
+  kx := 111320 * greatest(0.2, cos(radians(lat_moy)));
+  bx := base.longitude * kx;
+  by_b := base.latitude * ky;
+  cap_base := radians(base.cap);
+  for i in 0..12 loop
+    for j in 1..8 loop
+      sx := bx + base.portee * (j / 8.0) * cos(cap_base + ouv * (i - 6) / 6.0);
+      sy := by_b + base.portee * (j / 8.0) * sin(cap_base + ouv * (i - 6) / 6.0);
+      echantillons := echantillons + 1;
+      dedans := true;
+      for k in 2..array_length(vivantes, 1) loop
+        autre := vivantes[k];
+        dx := sx - autre.longitude * kx;
+        dy := sy - autre.latitude * ky;
+        if sqrt(dx * dx + dy * dy) > autre.portee then
+          dedans := false;
+          exit;
+        end if;
+        theta := degrees(atan2(dy, dx));
+        if theta < 0 then
+          theta := theta + 360;
+        end if;
+        ecart := abs(theta - autre.cap);
+        if ecart > 180 then
+          ecart := 360 - ecart;
+        end if;
+        if ecart > 30 then
+          dedans := false;
+          exit;
+        end if;
+      end loop;
+      if dedans then
+        communs := communs + 1;
+        commun_x := commun_x + sx;
+        commun_y := commun_y + sy;
+      end if;
+    end loop;
+  end loop;
+  -- l'aire du secteur de 60 degres : pi x r² / 6 (le faisceau entier
+  -- sert d'étalon, la proportion d'échantillons communs taille la zone)
+  aire := (communs::double precision / echantillons) * pi() * base.portee * base.portee / 6;
+  if communs = 0 or aire < 15000 then
+    return 'recoupement_trop_petit';
+  end if;
+  rayon := greatest(1, least(400, floor(sqrt(aire) / 1.6)))::int;
+  xp := greatest(1, round(aire / 10000))::int;
+  florins := greatest(10, xp);
+  insert into public.triangulations_equipe (alliance, latitude, longitude, rayon, xp, florins, viseurs)
+    values (ma_ligne.alliance, commun_y / communs / ky, commun_x / communs / kx, rayon, xp, florins,
+            (select array_agg(distinct v.arpenteur) from unnest(vivantes) v));
+  update public.alliances
+    set tresorerie = tresorerie + florins
+    where id = ma_ligne.alliance;
+  insert into public.ecritures_alliances (alliance, arpenteur, sens, montant, libelle)
+    values (ma_ligne.alliance, moi, 'triangulation', florins,
+            'triangulation d''équipe : +' || xp || ' XP aux viseurs');
+  insert into public.tableau_alliances (alliance, auteur, nature, texte)
+    values (ma_ligne.alliance, moi, 'triangulation',
+            'Les faisceaux se recoupent : un cœur de ' || rayon || ' m de rayon rejoint la carte de l''alliance, +' || xp || ' XP aux viseurs, ' || florins || ' florins à la Caisse.');
+  -- les faisceaux vivants sont consommés : la zone est dessinée
+  delete from public.visees_equipe where alliance = ma_ligne.alliance;
+  return 'triangulee';
 end;
 $$;
 
