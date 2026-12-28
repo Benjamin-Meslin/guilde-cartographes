@@ -154,6 +154,28 @@
  * Juridique : pixels, scanlines, blueprint et eau-forte sont des
  * GENRES libres ; aucun nom ni motif copié d'un jeu réel, aucun
  * nom de jeu réel au catalogue.
+ * v0.2.122 : LA VAGUE 2 DES STYLES. Benjamin a accepté la vague 1
+ * et lance la vague 2 : l'Aquarelle de l'Écolier et l'Atlas du
+ * Conteur rejoignent le catalogue. Quatre peintres de plus au
+ * moteur : grain (mouchetis d'encre diluée), taches (blobs
+ * d'aquarelle à coordonnées fixes), ondes (lignes d'eau
+ * onduleuses), plateau (grille de plateau, carreaux plus larges
+ * que le quadrillage). FIX LATENT : RENDU_DEFAUT gagne line-blur 0
+ * sur chemins, rails, routes-mineures, routes-majeures et
+ * autoroutes — sans lui, le flou délavé de l'Aquarelle survivrait
+ * au retour parchemin (le merge de majRenduStyle ne réinitialise
+ * que ce que RENDU_DEFAUT couvre).
+ * v0.2.123 : LE FOND SIDÉRAL. Demande de Benjamin du 2026-12-28 :
+ * « il faut que le fond de carte qui est actuellement blanc soit
+ * noir dans l'atlas sf (atlas sidéral) ». Le calque fond suit la
+ * clé papier de la palette (#E8ECF2, un blanc bleuté, d'où le
+ * blanc) ; le rendu de l'Atlas sidéral règle désormais son propre
+ * fond noir #0A0E14 (le trace de sa palette), posé par
+ * majRenduStyle APRÈS majPalette : il gagne. AUCUN fix
+ * RENDU_DEFAUT : PROPRIETES_HABILLAGE re-pose le fond à CHAQUE
+ * habillage, le retour parchemin et les autres atlas se rangent
+ * tout seuls (le noir ne survit ni au parchemin ni au style
+ * suivant).
  */
 "use strict";
 
@@ -2685,8 +2707,8 @@
   // remet donc en place. Les calques de terrain (courbes, ombrage)
   // n'existent que s'ils sont achetés : chaque pose est gardée.
   var RENDU_DEFAUT = {
-    "chemins": { "line-dasharray": [2, 1.5] },
-    "rails": { "line-dasharray": [3, 2] },
+    "chemins": { "line-dasharray": [2, 1.5], "line-blur": 0 },
+    "rails": { "line-dasharray": [3, 2], "line-blur": 0 },
     "frontieres": { "line-dasharray": [2, 2] },
     "noms-lieux": { "text-letter-spacing": 0.05, "text-halo-width": 1.2, "text-transform": "none", "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 12, 14] },
     "foret": { "fill-opacity": 0.55 },
@@ -2694,6 +2716,14 @@
     "ombrage": { "hillshade-shadow-color": "#6B5C44", "hillshade-highlight-color": "#FFFDF4", "hillshade-accent-color": "#8A7A5B" },
     "contour-lines": { "line-color": "rgba(46,38,24,0.45)" },
     "grille": { "line-color": "rgba(46,38,24,0.28)" },
+    // v0.2.122 : FIX LATENT — le flou délavé de l'Aquarelle vit
+    // dans le rendu du style ; sans retours propres ici, il
+    // survivrait au retour parchemin (le merge ne réinitialise
+    // que ce que RENDU_DEFAUT couvre). Les trois calques de
+    // routes reprennent leur netteté à chaque bascule.
+    "routes-mineures": { "line-blur": 0 },
+    "routes-majeures": { "line-blur": 0 },
+    "autoroutes": { "line-blur": 0 },
     // v0.2.121 : les retours propres des calques signés — le casing
     // rentre dans le rang (invisible, encre de base) et les bâtiments
     // reprennent leur aplat (le Plan du Mécanicien les passe en
@@ -2855,6 +2885,61 @@
           ctx.stroke();
         }
       }
+    } else if (motif === "grain") {
+      // v0.2.122, Aquarelle de l'Écolier : grain d'eau, un
+      // mouchetis d'encre diluée posé à la main (coordonnées
+      // FIXES, jamais aléatoires : le patron doit se répéter
+      // sans couture sur le papier).
+      var pts = [[3, 4, 0.9], [9, 2, 0.7], [15, 5, 1.1], [21, 3, 0.8],
+        [6, 10, 1.0], [12, 8, 0.7], [18, 12, 0.9], [2, 16, 0.8],
+        [10, 15, 1.2], [16, 19, 0.7], [22, 17, 1.0], [5, 21, 0.9],
+        [13, 22, 0.6], [20, 22, 0.8]];
+      for (x = 0; x < pts.length; x++) {
+        ctx.beginPath();
+        ctx.arc(pts[x][0], pts[x][1], pts[x][2], 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (motif === "taches") {
+      // v0.2.122, Aquarelle de l'Écolier : les forêts en taches
+      // d'eau, des blobs mouillés à coordonnées fixes.
+      ctx.beginPath();
+      ctx.ellipse(5, 5, 4, 3, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(15, 8, 5, 3.5, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(8, 17, 4.5, 4, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(19, 19, 3.5, 2.5, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (motif === "ondes") {
+      // v0.2.122, Aquarelle de l'Écolier : les eaux en ondes,
+      // lignes horizontales onduleuses.
+      ctx.lineWidth = 1.2;
+      for (y = 3; y < 24; y += 6) {
+        ctx.beginPath();
+        ctx.moveTo(0, y + 2);
+        ctx.quadraticCurveTo(6, y - 1, 12, y + 2);
+        ctx.quadraticCurveTo(18, y + 5, 24, y + 2);
+        ctx.stroke();
+      }
+    } else if (motif === "plateau") {
+      // v0.2.122, Atlas du Conteur : la grille de plateau, des
+      // carreaux plus larges que le quadrillage du Mécanicien
+      // (12 contre 8), trait discret sur le carton.
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (x = 0; x <= 24; x += 12) {
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, 24);
+      }
+      for (y = 0; y <= 24; y += 12) {
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(24, y + 0.5);
+      }
+      ctx.stroke();
     }
   }
 
@@ -2954,7 +3039,11 @@
     radar: { trait: "#3EFA9E", fond: "#04120B", epaisseur: 1.6, forme: "carre" },
     pixellia: { trait: "#1C1626", fond: "#F4EBC8", epaisseur: 2.6, forme: "carre" },
     mecanicien: { trait: "#9FD8F2", fond: "#12203E", epaisseur: 1.4, forme: "carre" },
-    graveur: { trait: "#1A140C", fond: "#F1E9D2", epaisseur: 2.4, forme: "rond" }
+    graveur: { trait: "#1A140C", fond: "#F1E9D2", epaisseur: 2.4, forme: "rond" },
+    // v0.2.122 : la vague 2 — pastille ronde d'encre diluée pour
+    // l'Aquarelle, pastille carrée de carton pour le Conteur.
+    aquarelle: { trait: "#5A4A3A", fond: "#F6EFDD", epaisseur: 2, forme: "rond" },
+    conteur: { trait: "#241E14", fond: "#E8DCC0", epaisseur: 2.6, forme: "carre" }
   };
 
   function nomIconeEnseigne(style, famille) {

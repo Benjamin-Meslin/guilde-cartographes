@@ -119,8 +119,17 @@
    les quatre atlas signés (Radar, Pixellia, Mécanicien, Graveur),
    les six payants refondus et le moteur de motifs de la carte
    (script.js et commissions.js sont servis à l'arpenteur, la règle
-   s'applique). */
-var CACHE = "guilde-cartographes-v0-2-121";
+   s'applique).
+   v0.2.122 : le nom change pour livrer la vague 2 des styles :
+   l'Aquarelle de l'Écolier et l'Atlas du Conteur, leurs quatre
+   peintres (grain, taches, ondes, plateau) et les retours propres
+   des flous (script.js et commissions.js sont servis à
+   l'arpenteur, la règle s'applique).
+   v0.2.123 : le nom change pour livrer le fond noir de l'Atlas
+   sidéral (le rendu de l'atlas règle le calque fond, la palette
+   repose la couleur à chaque habillage ; script.js et
+   commissions.js sont servis à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-123";
 var ASSETS = [
   "./",
   "./index.html",

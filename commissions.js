@@ -151,6 +151,27 @@
  * signature à Core.appliquerHabillage. Juridique : pixels,
  * scanlines, blueprint et eau-forte sont des GENRES libres ; aucun
  * nom ni motif copié d'un jeu réel, aucun nom de jeu réel ici.
+ * v0.2.122 : LA VAGUE 2 DES STYLES. Benjamin a accepté la vague 1
+ * et lance la vague 2 : l'Aquarelle de l'Écolier (450 fl — grain
+ * d'eau : papier grainé, forêts en taches d'eau, eaux en ondes,
+ * traits délavés, PAS de double route) et l'Atlas du Conteur
+ * (500 fl — zones franches : aplats nets sans motif terrain,
+ * grille de plateau discrète sur le papier, double trait des
+ * routes) rejoignent le catalogue, après la Carte du Graveur. Le
+ * moteur de signatures de la v0.2.121 est déjà générique : quatre
+ * peintres de plus dans script.js (grain, taches, ondes,
+ * plateau). Juridique : grain d'eau, taches d'aquarelle et
+ * grille de plateau sont des GENRES libres.
+ * v0.2.123 : LE FOND SIDÉRAL. Demande de Benjamin du 2026-12-28 :
+ * « il faut que le fond de carte qui est actuellement blanc soit
+ * noir dans l'atlas sf (atlas sidéral) ». Le fond suit la clé
+ * papier de la palette (posé par majPalette en premier à chaque
+ * habillage) ; le rendu de l'Atlas sidéral règle désormais son
+ * propre fond noir #0A0E14 (le trace de sa palette, noir bleuté
+ * d'encre spatiale), posé par majRenduStyle APRÈS la palette : il
+ * gagne, et la palette le repose à la bascule suivante, rien ne
+ * survit. La palette sidérale ne change PAS : toponymes, marqueurs
+ * et pastilles gardent leur papier.
  */
 "use strict";
 
@@ -3565,7 +3586,12 @@ window.Commissions = (function () {
       // v0.2.32/33 : pointillés fins comme des circuits, lettres espacées
       // en capitales, forêts discrètes, eaux bordées de nuit, courbes et
       // ombrage froids ; l'Atlas sidéral porte aussi sa grille de coordonnées.
+      // v0.2.123 : le fond de carte (le blanc des espaces sans
+      // données) devient NOIR d'encre spatiale : le ciel de
+      // l'atlas. Il vit dans le RENDU, pas dans la palette (les
+      // toponymes, marqueurs et pastilles gardent leur papier).
       rendu: {
+        "fond": { "background-color": "#0A0E14" },
         "chemins": { "line-dasharray": [1, 1.2] },
         "rails": { "line-dasharray": [1.5, 1.5] },
         "frontieres": { "line-dasharray": [1, 2] },
@@ -3834,6 +3860,62 @@ window.Commissions = (function () {
         rail: "#4A4234", batiment: "#A89C7C", accent: "#A02818", trace: "#0E0A06" },
       icones: true,
       signature: { foret: "hachures", eau: "lignes", casing: true, brouillard: "hachures" }
+    },
+    // v0.2.122 : LA VAGUE 2 DES STYLES, réclamée par Benjamin après
+    // son acceptation de la vague 1. Deux atlas de plus, deux
+    // TECHNIQUES de plus au moteur de signatures. Des GENRES
+    // libres : grain d'eau, taches d'aquarelle, grille de plateau.
+    aquarelle: {
+      nom: "Aquarelle de l'Écolier", prix: 450,
+      // Le grain d'eau : papier grainé d'un mouchetis dilué,
+      // forêts en taches d'eau mouillées, eaux en ondes, traits
+      // DELAVÉS (flou), pas de double route — l'aquarelle ne
+      // repasse jamais sur son trait.
+      rendu: {
+        "chemins": { "line-dasharray": [2, 1.5], "line-blur": 1.5 },
+        "rails": { "line-dasharray": [3, 2], "line-blur": 2 },
+        "frontieres": { "line-dasharray": [2, 2.5] },
+        "noms-lieux": { "text-letter-spacing": 0.08, "text-halo-width": 2.2, "text-transform": "none", "text-size": 12 },
+        "foret": { "fill-opacity": 0.6 },
+        "eau": { "fill-outline-color": "#7FA6BE" },
+        "ombrage": { "hillshade-shadow-color": "#6A5A46", "hillshade-highlight-color": "#FFFDF4", "hillshade-accent-color": "#9A8A6A" },
+        "contour-lines": { "line-color": "rgba(90,74,58,0.35)" },
+        "grille": { "line-color": "rgba(90,74,58,0.25)" },
+        "routes-mineures": { "line-blur": 2 },
+        "routes-majeures": { "line-blur": 2.5 },
+        "autoroutes": { "line-blur": 2.5 }
+      },
+      palette: { papier: "#F6EFDD", papierVierge: "#EFE6CE", viergeTrait: "#D8CBAE", encre: "#5A4A3A",
+        foret: "#9CB07E", herbe: "#BCC48E", parc: "#AEBE86", ferme: "#E2D6A8", residentiel: "#EEE4CC",
+        eau: "#A3C4D8", route: "#C09A6A", chemin: "#AE8E60", routeMajeure: "#9A7048", autoroute: "#8A6040",
+        rail: "#9A8A70", batiment: "#E0D4B8", accent: "#C07858", trace: "#6A5A46" },
+      icones: true,
+      signature: { papier: "grain", foret: "taches", eau: "ondes", brouillard: "grain" }
+    },
+    conteur: {
+      nom: "Atlas du Conteur", prix: 500,
+      // Les zones franches du conteur : aplats NETS sans motif de
+      // terrain, une grille de plateau discrète sur le carton, le
+      // double trait des routes, des capitales posées. L'histoire
+      // se raconte en cases.
+      rendu: {
+        "chemins": { "line-dasharray": [3, 1] },
+        "rails": { "line-dasharray": [4, 2] },
+        "frontieres": { "line-dasharray": [2, 1] },
+        "noms-lieux": { "text-letter-spacing": 0.1, "text-halo-width": 1.8, "text-transform": "uppercase", "text-size": 11.5 },
+        "foret": { "fill-opacity": 0.9 },
+        "eau": { "fill-outline-color": "#241E14" },
+        "ombrage": { "hillshade-shadow-color": "#3A2E1E", "hillshade-highlight-color": "#F4ECD4", "hillshade-accent-color": "#B02818" },
+        "contour-lines": { "line-color": "rgba(36,30,20,0.4)" },
+        "grille": { "line-color": "rgba(36,30,20,0.35)" },
+        "routes-casing": { "line-color": "#241E14", "line-blur": 0 }
+      },
+      palette: { papier: "#E8DCC0", papierVierge: "#E2D4B4", viergeTrait: "#C4B48E", encre: "#241E14",
+        foret: "#8FA06A", herbe: "#C4BC84", parc: "#AAB878", ferme: "#E8CC88", residentiel: "#ECDCC0",
+        eau: "#78A8C8", route: "#B06A3A", chemin: "#9A7848", routeMajeure: "#8A4A24", autoroute: "#703818",
+        rail: "#6A5A40", batiment: "#D8C8A4", accent: "#B02818", trace: "#3A2E1E" },
+      icones: true,
+      signature: { papier: "plateau", casing: true, brouillard: "plateau" }
     }
   };
 
