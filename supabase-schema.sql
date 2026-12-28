@@ -3588,10 +3588,19 @@ begin
   bx := base.longitude * kx;
   by_b := base.latitude * ky;
   cap_base := radians(base.cap);
+  -- Leçon v0.2.119 : le cap est un AZIMUT (0 = nord, sens horaire).
+  -- En plan local (x = est, y = nord), l'axe du cap pointe vers
+  -- (sin cap, cos cap) : l'échantillon suit l'azimut et le cap du
+  -- point testé se lit degrees(atan2(dx, dy)). L'ancienne version
+  -- (cos, sin et atan2(dy, dx), convention mathématique) vivait le
+  -- même miroir dans l'échantillon ET le test d'appartenance : le
+  -- recoupement restait COHÉRENT (une réflexion préserve les
+  -- intersections et les aires : verdict, aire et XP justes) mais
+  -- le cœur validé atterrissait à l'endroit réfléchi.
   for i in 0..12 loop
     for j in 1..8 loop
-      sx := bx + base.portee * (j / 8.0) * cos(cap_base + ouv * (i - 6) / 6.0);
-      sy := by_b + base.portee * (j / 8.0) * sin(cap_base + ouv * (i - 6) / 6.0);
+      sx := bx + base.portee * (j / 8.0) * sin(cap_base + ouv * (i - 6) / 6.0);
+      sy := by_b + base.portee * (j / 8.0) * cos(cap_base + ouv * (i - 6) / 6.0);
       echantillons := echantillons + 1;
       dedans := true;
       for k in 2..array_length(vivantes, 1) loop
@@ -3602,7 +3611,7 @@ begin
           dedans := false;
           exit;
         end if;
-        theta := degrees(atan2(dy, dx));
+        theta := degrees(atan2(dx, dy));
         if theta < 0 then
           theta := theta + 360;
         end if;
