@@ -176,6 +176,21 @@
  * habillage, le retour parchemin et les autres atlas se rangent
  * tout seuls (le noir ne survit ni au parchemin ni au style
  * suivant).
+ * v0.2.124 : LE CIEL SIDÉRAL. Demande de Benjamin du 2026-12-28 :
+ * « tant qu'à faire, est ce possible d'ajouter des points blancs
+ * pour créer un effet étoiles sur le fond noir (il faut qu'ils
+ * soient répartis aléatoirement, comme les étoiles dans le ciel) ».
+ * Le fond devient une CINQUIÈME FENTE du moteur de signatures
+ * (papier, foret, eau, brouillard, fond) : sa propriété est
+ * background-pattern et le retour propre est déjà celui du moteur
+ * (une fente absente de la signature RETIRE son pattern à chaque
+ * bascule). Le quatorzième peintre, etoiles, pose des points de
+ * phosphore à coordonnées FIXES sur le carreau 24x24 (patron du
+ * grain : le carreau doit se répéter sans couture, l'irrégularité
+ * du ciel se peint à la main) ; le carreau se peint OPAQUE au
+ * trace (le noir : un background-pattern peut couvrir la couleur
+ * du calque, le noir voyage avec ses étoiles) et les étoiles
+ * brillent au papier de la palette.
  */
 "use strict";
 
@@ -2786,7 +2801,7 @@
     return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
   }
 
-  // Les neuf peintres. Chacun reçoit un contexte 24x24, un fond
+  // Les quatorze peintres. Chacun reçoit un contexte 24x24, un fond
   // (null = transparent : la trame du papier se pose SUR la carte,
   // encre diluée) et une couleur de trait déjà diluée.
   function dessinerMotifSig(ctx, motif, fond, trait) {
@@ -2940,6 +2955,21 @@
         ctx.lineTo(24, y + 0.5);
       }
       ctx.stroke();
+    } else if (motif === "etoiles") {
+      // v0.2.124, Atlas sidéral : le ciel du fond — des points de
+      // phosphore posés à la main (coordonnées FIXES, jamais
+      // aléatoires : le patron doit se répéter sans couture sur le
+      // ciel, l'irrégularité d'une nuit étoilée se peint à la
+      // main), tailles variées pour la profondeur.
+      var etoiles = [[2, 3, 0.7], [7, 1, 0.5], [13, 4, 1.1], [19, 2, 0.6],
+        [22, 7, 0.8], [4, 9, 0.9], [10, 11, 0.6], [16, 8, 1.3],
+        [1, 15, 0.7], [8, 17, 1.0], [14, 20, 0.6], [21, 14, 0.9],
+        [18, 21, 0.5], [6, 22, 0.8], [11, 13, 0.4]];
+      for (x = 0; x < etoiles.length; x++) {
+        ctx.beginPath();
+        ctx.arc(etoiles[x][0], etoiles[x][1], etoiles[x][2], 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
@@ -2984,6 +3014,11 @@
     if (fente === "papier") return { fond: null, trait: hexVersRgba(pal.encre, 0.1) };
     if (fente === "foret") return { fond: pal.foret, trait: hexVersRgba(pal.trace, 0.8) };
     if (fente === "eau") return { fond: pal.eau, trait: hexVersRgba(pal.trace, 0.7) };
+    // v0.2.124 : le ciel du fond — le carreau se peint OPAQUE au
+    // trace de la palette (le noir sidéral : un background-pattern
+    // peut couvrir la couleur du calque, le noir voyage avec ses
+    // étoiles), et les étoiles brillent au papier.
+    if (fente === "fond") return { fond: pal.trace, trait: hexVersRgba(pal.papier, 0.95) };
     return { fond: pal.papierVierge, trait: pal.viergeTrait };
   }
 
@@ -2996,22 +3031,26 @@
     var sig = (desc && desc.signature) || null;
     var pal = dernierePalette || ENC;
     var styleId = (desc && desc.style) || "parchemin";
-    var fentes = ["papier", "foret", "eau", "brouillard"];
-    var calques = { papier: "motif-papier", foret: "foret", eau: "eau", brouillard: "brouillard" };
+    var fentes = ["papier", "foret", "eau", "brouillard", "fond"];
+    var calques = { papier: "motif-papier", foret: "foret", eau: "eau", brouillard: "brouillard", fond: "fond" };
     var i, fente, calque, couleurs, nom;
     for (i = 0; i < fentes.length; i++) {
       fente = fentes[i];
       calque = calques[fente];
       if (!carte.getLayer(calque)) continue;
+      // v0.2.124 : la fente fond (le ciel étoilé) vit sur le calque
+      // background, sa propriété est background-pattern ; les
+      // autres fentes restent des remplissages (fill-pattern).
+      var propMotif = fente === "fond" ? "background-pattern" : "fill-pattern";
       if (sig && sig[fente]) {
         couleurs = couleursFenteSig(pal, fente);
         nom = nomImageSig(styleId, fente);
         if (poserMotifSig(nom, sig[fente], couleurs.fond, couleurs.trait)) {
-          carte.setPaintProperty(calque, "fill-pattern", nom);
+          carte.setPaintProperty(calque, propMotif, nom);
           if (fente === "papier") carte.setLayoutProperty(calque, "visibility", "visible");
         }
       } else {
-        carte.setPaintProperty(calque, "fill-pattern", null);
+        carte.setPaintProperty(calque, propMotif, null);
         if (fente === "papier") carte.setLayoutProperty(calque, "visibility", "none");
       }
     }

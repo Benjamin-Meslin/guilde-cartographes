@@ -128,8 +128,12 @@
    v0.2.123 : le nom change pour livrer le fond noir de l'Atlas
    sidéral (le rendu de l'atlas règle le calque fond, la palette
    repose la couleur à chaque habillage ; script.js et
-   commissions.js sont servis à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-123";
+   commissions.js sont servis à l'arpenteur, la règle s'applique).
+   v0.2.124 : le nom change pour livrer le ciel étoilé de l'Atlas
+   sidéral (la signature sf gagne sa fente fond, le peintre etoiles
+   vit dans le moteur de script.js ; script.js et commissions.js
+   sont servis à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-124";
 var ASSETS = [
   "./",
   "./index.html",

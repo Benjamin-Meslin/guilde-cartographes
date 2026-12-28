@@ -172,6 +172,16 @@
  * gagne, et la palette le repose à la bascule suivante, rien ne
  * survit. La palette sidérale ne change PAS : toponymes, marqueurs
  * et pastilles gardent leur papier.
+ * v0.2.124 : LE CIEL SIDÉRAL. Demande de Benjamin du 2026-12-28 :
+ * « tant qu'à faire, est ce possible d'ajouter des points blancs
+ * pour créer un effet étoiles sur le fond noir (il faut qu'ils
+ * soient répartis aléatoirement, comme les étoiles dans le ciel) ».
+ * La signature sidérale gagne fond: "etoiles" : le fond devient
+ * une fente du moteur de signatures (script.js), son ciel se
+ * dessine sur le calque background (background-pattern) et le
+ * retour propre est déjà celui du moteur — une fente absente
+ * retire son pattern, ni le parchemin ni l'Atlas Pixellia
+ * n'héritent du ciel.
  */
 "use strict";
 
@@ -3610,7 +3620,12 @@ window.Commissions = (function () {
       icones: true,
       // v0.2.121 : la signature sidérale — le papier se quadrille
       // de plan d'orbite, les routes doublées d'un trait franc.
-      signature: { papier: "quadrillage", casing: true, brouillard: "quadrillage" }
+      // v0.2.124 : le ciel s'ouvre — la fente fond porte le peintre
+      // etoiles, des points de phosphore sur le noir d'encre
+      // spatiale (le calque background, par background-pattern ;
+      // coordonnées fixes dans script.js, le carreau se répète
+      // sans couture, l'irrégularité de la nuit se peint à la main).
+      signature: { fond: "etoiles", papier: "quadrillage", casing: true, brouillard: "quadrillage" }
     },
     urbain: {
       nom: "Atlas des villes", prix: 400,
