@@ -107,6 +107,17 @@
  * aire minimale 15000 m2, cœur au centroïde, rayon plafonné
  * à 400 m) ; viserEquipe pose le faisceau au grand livre de
  * l'alliance, où deux arpenteurs différents suffisent à valider.
+ * v0.2.117 : le Cabinet garde un double de ses planches. Incident du
+ * 2026-12-28 : l'import (le dossier Charger) et la reprise du Nuage
+ * (même chemin, chargerContenuSauvegarde) ÉCRASAIENT le champ
+ * naturaliste par celui du paquet, même absent : un appareil sans
+ * herbier vidait l'herbier de l'appareil qui en avait un. La fusion
+ * remplace l'écrasement : fusionnerNaturaliste réunit le paquet
+ * entrant à l'herbier vivant (union des planches par espèce, la
+ * lettre entrante gagne, stations dédoublonnées à moins de 10 m
+ * pour une même espèce), puis window.NATURALISTE.absorber
+ * synchronise le module vivant ; naturaliste.js garde en outre un
+ * double local relu à l'init (voir son en-tête).
  */
 "use strict";
 
@@ -2196,6 +2207,75 @@
     }
   }
 
+  // v0.2.117 : la fusion de l'herbier. L'incident du 2026-12-28 : un
+  // paquet d'import ou de reprise du Nuage dont le champ naturaliste
+  // manquait (appareil sans herbier, le PC de test) écrasait l'herbier
+  // vivant, et persisterImport gravait la perte. La fusion ne perd
+  // plus rien : le paquet entrant se réunit à la session, jamais
+  // l'inverse, et un paquet sans champ laisse la session intacte.
+  function fusionnerNaturaliste(arrivant) {
+    var vivante = null;
+    if (typeof window !== "undefined" && window.NATURALISTE &&
+        typeof window.NATURALISTE.etatPourSauvegarde === "function") {
+      vivante = window.NATURALISTE.etatPourSauvegarde();
+    }
+    var base = {
+      herbier: (vivante && Array.isArray(vivante.herbier)) ? vivante.herbier.slice() : [],
+      clePlantnet: (vivante && typeof vivante.clePlantnet === "string") ? vivante.clePlantnet : "",
+      referencements: (vivante && Array.isArray(vivante.referencements)) ? vivante.referencements.slice() : []
+    };
+    if (!arrivant || typeof arrivant !== "object") {
+      return { herbier: base.herbier, clePlantnet: base.clePlantnet, referencements: base.referencements };
+    }
+    function espece(t) {
+      return String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+    }
+    var planches = [];
+    var vues = {};
+    var i, j;
+    if (Array.isArray(arrivant.herbier)) {
+      for (i = 0; i < arrivant.herbier.length; i++) {
+        var pe = arrivant.herbier[i];
+        if (!pe || typeof pe !== "object") continue;
+        var cleE = espece(pe.cle || pe.sci);
+        if (!cleE) continue;
+        planches.push(pe);
+        vues[cleE] = true;
+      }
+    }
+    for (i = 0; i < base.herbier.length; i++) {
+      var pv = base.herbier[i];
+      var cleV = espece(pv && (pv.cle || pv.sci));
+      if (cleV && vues[cleV]) continue;
+      planches.push(pv);
+    }
+    var stations = base.referencements.slice();
+    if (Array.isArray(arrivant.referencements)) {
+      for (i = 0; i < arrivant.referencements.length; i++) {
+        var st = arrivant.referencements[i];
+        if (!st || typeof st !== "object") continue;
+        var cleS = espece(st.cle || st.sci);
+        if (!cleS || typeof st.lat !== "number" || typeof st.lon !== "number") continue;
+        var connue = false;
+        for (j = 0; j < stations.length; j++) {
+          var au = stations[j];
+          if (au && typeof au.lat === "number" && typeof au.lon === "number" &&
+              espece(au.cle || au.sci) === cleS &&
+              distanceMetres(st.lat, st.lon, au.lat, au.lon) < 10) {
+            connue = true;
+            break;
+          }
+        }
+        if (!connue) stations.push(st);
+      }
+    }
+    return {
+      herbier: planches,
+      clePlantnet: (typeof arrivant.clePlantnet === "string" && arrivant.clePlantnet) ? arrivant.clePlantnet : base.clePlantnet,
+      referencements: stations
+    };
+  }
+
   function chargerContenuSauvegarde(texte) {
     var lu = null;
     try { lu = JSON.parse(texte); } catch (err) { return false; }
@@ -2207,7 +2287,11 @@
     if (typeof lu.xp === "number") data.xp = lu.xp;
     if (typeof lu.florins === "number") data.florins = lu.florins;
     data.commissions = lu.commissions || null;
-    data.naturaliste = lu.naturaliste || null; // v0.2.46 : l'herbier suit l'import
+    data.naturaliste = fusionnerNaturaliste(lu.naturaliste || null); // v0.2.117 : l'herbier FUSIONNE au paquet, un paquet sans herbier ne vide plus le Cabinet
+    if (typeof window !== "undefined" && window.NATURALISTE &&
+        typeof window.NATURALISTE.absorber === "function") {
+      window.NATURALISTE.absorber(data.naturaliste); // v0.2.117 : le module vivant suit la fusion
+    }
     data.carnet = lu.carnet || null; // v0.2.50 : le carnet suit l'import
     visees = (lu.triangulation && Array.isArray(lu.triangulation.rayons)) ? lu.triangulation.rayons.slice() : [];
     marqueursPerso = (lu.marqueurs && Array.isArray(lu.marqueurs.liste)) ? lu.marqueurs.liste.slice() : [];

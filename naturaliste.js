@@ -51,7 +51,16 @@
    ressaisis-la) ; et le volet permet maintenant de CHANGER la
    lettre de créance même quand une clé est déjà enregistrée
    (le champ n'apparaissait qu'en l'absence de clé, le message
-   « ressaisis ta clé » pointait vers une option inexistante). */
+   « ressaisis ta clé » pointait vers une option inexistante).
+   v0.2.117 : le Cabinet garde un double de ses planches. Incident du
+   2026-12-28 : l'herbier entier disparaissait quand l'import ou la
+   reprise du Nuage apportait un paquet sans champ naturaliste (un
+   appareil sans herbier écrasait celui qui en avait un). Le Cabinet
+   tient maintenant un double de ses planches et stations dans un
+   tiroir localStorage dédié (gravé à chaque planche et station,
+   relu à l'init si la sauvegarde revient vide), et absorber (qui
+   réunit le paquet entrant au module vivant) sert la fusion de
+   script.js. */
 (function () {
   "use strict";
 
@@ -128,6 +137,7 @@
       quand: Date.now()
     };
     etat.herbier.push(planche);
+    ecrireDouble(); // v0.2.117 : le tiroir grave la planche
     if (Core && typeof Core.sauver === "function") Core.sauver();
     return planche;
   }
@@ -181,6 +191,7 @@
       quand: Date.now()
     };
     etat.referencements.push(ref);
+    ecrireDouble(); // v0.2.117 : le tiroir grave la station
     if (Core && typeof Core.sauver === "function") Core.sauver();
     if (prime > 0 && Core && typeof Core.ajouterFlorins === "function") Core.ajouterFlorins(prime);
     // la pastille ✿ se dresse tout de suite sur la carte
@@ -671,6 +682,89 @@
     remplir();
   }
 
+  // ---------- v0.2.117 : le double du Cabinet (le tiroir) ----------
+  // Incident du 2026-12-28 : un paquet d'import ou de reprise du
+  // Nuage sans champ naturaliste vidait l'herbier de l'appareil (le
+  // champ écrasé repartait de zéro au rechargement, la reprise était
+  // acceptée sans méfiance). Le Cabinet grave un double de ses
+  // planches et stations dans un tiroir à lui : si la sauvegarde
+  // revient vide, le double reprend place et Core.sauver repose le
+  // champ aussitôt. Le tiroir ne doit JAMAIS bloquer le Cabinet :
+  // chaque geste reste en try, la planche vit quand même.
+  var CLE_DOUBLE = "guilde-cartographes-herbier-double-v1";
+
+  function ecrireDouble() {
+    try {
+      localStorage.setItem(CLE_DOUBLE, JSON.stringify(etatPourSauvegarde()));
+    } catch (err) { /* le tiroir reste muet, la planche vit quand même */ }
+  }
+
+  function lireDouble() {
+    try {
+      var lu = localStorage.getItem(CLE_DOUBLE);
+      if (!lu) return null;
+      var d = JSON.parse(lu);
+      if (!d || typeof d !== "object") return null;
+      return d;
+    } catch (err) { return null; }
+  }
+
+  function reprendreDouble() {
+    if (etat.herbier.length || etat.referencements.length || etat.clePlantnet) return;
+    var d = lireDouble();
+    if (!d) return;
+    if (Array.isArray(d.herbier)) etat.herbier = d.herbier;
+    if (Array.isArray(d.referencements)) etat.referencements = d.referencements;
+    if (typeof d.clePlantnet === "string" && d.clePlantnet) etat.clePlantnet = d.clePlantnet;
+    if (!etat.herbier.length && !etat.referencements.length) return;
+    if (Core && typeof Core.sauver === "function") Core.sauver();
+    if (Core && typeof Core.statut === "function") {
+      Core.statut("Le Cabinet retrouve son double : " + etat.herbier.length +
+        " planche(s) et " + etat.referencements.length + " station(s) reprennent place.");
+    }
+  }
+
+  // v0.2.117 : absorber réunit un paquet entrant (l'import ou la
+  // reprise du Nuage, déjà fusionné par script.js) au module vivant :
+  // les planches se dédupliquent par espèce (l'entrante remplace la
+  // vivante), les stations à moins de 10 m d'une même espèce ne se
+  // replantent pas, la lettre de créance entrante gagne, et le tiroir
+  // suit la fusion.
+  function absorber(paquet) {
+    if (!paquet || typeof paquet !== "object") return;
+    var i, j, p, cle, doublon;
+    if (Array.isArray(paquet.herbier)) {
+      for (i = 0; i < paquet.herbier.length; i++) {
+        p = paquet.herbier[i];
+        if (!p || typeof p !== "object") continue;
+        cle = p.cle ? cleEspece(p.cle) : cleEspece(p.sci);
+        if (!cle) continue;
+        doublon = -1;
+        for (j = 0; j < etat.herbier.length; j++) {
+          if (cleEspece(etat.herbier[j].cle) === cle) { doublon = j; break; }
+        }
+        if (doublon !== -1) etat.herbier[doublon] = p;
+        else etat.herbier.push(p);
+      }
+    }
+    if (typeof paquet.clePlantnet === "string" && paquet.clePlantnet) {
+      etat.clePlantnet = paquet.clePlantnet;
+    }
+    if (Array.isArray(paquet.referencements)) {
+      for (i = 0; i < paquet.referencements.length; i++) {
+        var st = paquet.referencements[i];
+        if (!st || typeof st !== "object") continue;
+        cle = st.cle ? cleEspece(st.cle) : cleEspece(st.sci);
+        if (!cle || typeof st.lat !== "number" || typeof st.lon !== "number") continue;
+        var proche = plusProcheStation(cle, st.lat, st.lon);
+        if (proche.station && proche.distance < DISTANCE_STATION_M) continue;
+        etat.referencements.push(st);
+      }
+    }
+    ecrireDouble();
+    if (Core && typeof Core.sauver === "function") Core.sauver();
+  }
+
   // ---------- Init et sauvegarde ----------
 
   function init(core) {
@@ -681,6 +775,7 @@
       if (typeof lu.clePlantnet === "string") etat.clePlantnet = lu.clePlantnet;
       if (Array.isArray(lu.referencements)) etat.referencements = lu.referencements;
     }
+    reprendreDouble(); // v0.2.117 : une sauvegarde revenue vide retrouve son double
   }
 
   function etatPourSauvegarde() {
@@ -702,6 +797,7 @@
     ouvrir: ouvrir,
     disponible: function () { return debloque(); },
     etatPourSauvegarde: etatPourSauvegarde,
+    absorber: absorber,
     herbiere: herbiere,
     referencements: function () { return etat.referencements; },
     MAX_AFFICHAGE_STATIONS: MAX_AFFICHAGE_STATIONS,
@@ -730,6 +826,11 @@
       reinitialiser: function () {
         etat = { herbier: [], clePlantnet: "", referencements: [] };
       },
+      lireDouble: lireDouble,
+      ecrireDouble: ecrireDouble,
+      reprendreDouble: reprendreDouble,
+      absorber: absorber,
+      CLE_DOUBLE: CLE_DOUBLE,
       fixerCore: function (c) { Core = c; }
     }
   };

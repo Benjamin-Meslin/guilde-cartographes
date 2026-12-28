@@ -97,8 +97,14 @@
    servi à l'arpenteur, la règle s'applique).
    v0.2.116 : le nom change pour livrer la Triangulation d'équipe,
    les FAISCEAUX qui remplacent les lignes (alliance.js et
-   script.js sont servis à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-116";
+   script.js sont servis à l'arpenteur, la règle s'applique).
+   v0.2.117 : le nom change pour livrer le Cabinet qui garde un
+   double de ses planches : l'import et la reprise du Nuage
+   fusionnent l'herbier au lieu de l'écraser, et un tiroir local
+   rend planches et stations si la sauvegarde revient vide
+   (naturaliste.js et script.js sont servis à l'arpenteur,
+   la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-117";
 var ASSETS = [
   "./",
   "./index.html",
