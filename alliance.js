@@ -347,7 +347,18 @@
    tables visees_equipe et triangulations_equipe), chaque viseur
    touche l'XP et la Caisse les florins, l'annonce descend au
    tableau et l'écriture passe sens « triangulation » (schéma à
-   recoller). */
+   recoller).
+   v0.2.119 : LE PEINTRE DE L'ÉQUIPE VISE JUSTE. Incident du
+   2026-12-28 (rapport MOBILE de Benjamin : le faisceau se tracait
+   dans le sens inverse de la photo). Le secteur vivant vivait le
+   même miroir que le solo : axe mathématique (cos, sin) au lieu de
+   l'azimut de la boussole (sin, cos), le faisceau se peignait au
+   cap miroir (90 - cap). L'axe prend (sin, cos) et le parcours de
+   l'arc repart du bord droit (i de 6 à -6), la peintre suit le
+   correctif du solo, et le RPC poser_visee_equipe suit aussi (Leçon
+   gravée dans le schéma : l'échantillon et le test du point
+   vivaient le même miroir cohérent, le cœur validé atterrissait à
+   l'endroit réfléchi). */
 (function () {
   "use strict";
 
@@ -3024,9 +3035,13 @@
     var portee = f.portee || 0;
     var points = [[sx, sy]];
     var i, a;
-    for (i = -6; i <= 6; i++) {
+    // v0.2.119 : le cap est un AZIMUT (0 = nord, sens horaire) : en
+    // plan local (x = est, y = nord), l'axe d'un cap pointe vers
+    // (sin cap, cos cap), jamais (cos cap, sin cap) qui le peindrait
+    // au cap miroir (90 - cap).
+    for (i = 6; i >= -6; i--) {
       a = cap + ouverture * i / 6;
-      points.push([sx + portee * Math.cos(a), sy + portee * Math.sin(a)]);
+      points.push([sx + portee * Math.sin(a), sy + portee * Math.cos(a)]);
     }
     return points;
   }

@@ -103,8 +103,19 @@
    fusionnent l'herbier au lieu de l'écraser, et un tiroir local
    rend planches et stations si la sauvegarde revient vide
    (naturaliste.js et script.js sont servis à l'arpenteur,
+   la règle s'applique).
+   v0.2.118 : le nom change pour livrer la photo qui ne couvre plus
+   l'écran du Cabinet : l'aperçu revient dans le flux du volet et
+   la croix ✕ redevient atteignable (naturaliste.js est servi à l'arpenteur,
+   la règle s'applique).
+   v0.2.119 : le nom change pour livrer le faisceau qui vise juste :
+   l'axe du secteur suit enfin l'azimut de la boussole (script.js et
+   alliance.js sont servis à l'arpenteur, la règle s'applique).
+   v0.2.120 : le nom change pour livrer la photo qui ne couvre plus
+   le bouton Reconnaître : la barre d'actions se dresse au-dessus de
+   la toile bornée à 40vh (naturaliste.js est servi à l'arpenteur,
    la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-117";
+var CACHE = "guilde-cartographes-v0-2-120";
 var ASSETS = [
   "./",
   "./index.html",

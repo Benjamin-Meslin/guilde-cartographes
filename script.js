@@ -118,6 +118,18 @@
  * pour une même espèce), puis window.NATURALISTE.absorber
  * synchronise le module vivant ; naturaliste.js garde en outre un
  * double local relu à l'init (voir son en-tête).
+ * v0.2.119 : le faisceau vise juste. Incident du 2026-12-28 (rapport
+ * MOBILE de Benjamin : « Le faisceau de triangulation est tracé
+ * dans le sens inverse à la direction de la photo »). Le cap est un
+ * AZIMUT (0 = nord, sens horaire) : en plan local (x = est, y =
+ * nord), l'axe pointe vers (sin cap, cos cap). Le peintre du
+ * solo suivait la convention des angles mathématiques (cos, sin :
+ * 0 = est, antihoraire) : le secteur se peignait au cap miroir
+ * (90 - cap), la photo regardait l'est quand l'arpenteur visait le
+ * nord. L'axe prend (sin, cos) et le parcours de l'arc repart du
+ * bord droit (i de 6 à -6) pour garder le sens trigonométrique du
+ * polygone, la découpe de demi-plans garde l'intérieur à gauche
+ * des côtés.
  */
 "use strict";
 
@@ -1944,9 +1956,13 @@
     var portee = v.portee || 0;
     var points = [[sx, sy]];
     var i, a;
-    for (i = -6; i <= 6; i++) {
+    // v0.2.119 : le cap est un AZIMUT (0 = nord, sens horaire) : en
+    // plan local (x = est, y = nord), l'axe du cap pointe vers
+    // (sin cap, cos cap), jamais (cos cap, sin cap) qui le peindrait
+    // au cap miroir (90 - cap).
+    for (i = 6; i >= -6; i--) {
       a = cap + ouverture * i / 6;
-      points.push([sx + portee * Math.cos(a), sy + portee * Math.sin(a)]);
+      points.push([sx + portee * Math.sin(a), sy + portee * Math.cos(a)]);
     }
     return points;
   }

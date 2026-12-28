@@ -60,7 +60,21 @@
    tiroir localStorage dédié (gravé à chaque planche et station,
    relu à l'init si la sauvegarde revient vide), et absorber (qui
    réunit le paquet entrant au module vivant) sert la fusion de
-   script.js. */
+   script.js.
+   v0.2.118 : la photo ne couvre plus l'écran du Cabinet. Incident
+   du 2026-12-28 : une fois la photo prise, l'aperçu (.croquis-photo,
+   position absolute et inset 0, taillé pour le cadre positionné du
+   Carnet) devenait un calque plein écran dans le volet : la croix
+   ✕ restait sous la toile et seul le plantage de l'app refermait
+   l'herboriste. La toile garde sa classe mais des styles en ligne
+   la ramènent dans le flux du volet.
+   v0.2.120 : la photo ne couvre plus le bouton Reconnaître. Incident
+   du 2026-12-28 (mission herbier) : après la photo, le bouton
+   « Faire nommer par le Cabinet » tombait sous le pli, mangé par la
+   photo qui occupait tout l'écran du volet. La barre d'actions se
+   dresse maintenant AVANT la toile et la photo se borne à 40vh
+   (object-fit contain garde le ratio) : le bouton reste à l'écran,
+   mission comme Cabinet, quel que soit le téléphone. */
 (function () {
   "use strict";
 
@@ -380,7 +394,31 @@
     apercu.width = Math.round(480 * densite);
     apercu.height = Math.round(360 * densite);
     apercu.className = "croquis-photo";
+    // v0.2.118 : la photo ne couvre plus l'écran du Cabinet. La classe
+    // .croquis-photo (position absolute, inset 0, width 100 %,
+    // height 100 %) est taillée pour la page du Carnet, dont le cadre
+    // est positionné ; dans le volet du Cabinet AUCUN ancêtre n'est
+    // positionné, la toile prenait le viewport pour bloc contenant :
+    // une fois la photo chargée elle devenait un calque plein écran
+    // qui recouvrait la croix ✕ et avalait les appuis (incident du
+    // 2026-12-28 : seul le plantage de l'app refermait l'herboriste).
+    // Les styles en ligne ramènent la toile dans le flux du volet ;
+    // la classe reste posée (le harnais v0.2.103 l'épingle), le
+    // Carnet ne partage que la classe, jamais ce code.
+    apercu.style.position = "static";
+    apercu.style.inset = "auto";
+    apercu.style.width = "100%";
+    apercu.style.height = "auto";
     apercu.style.display = "none";
+    // v0.2.120 : la photo ne couvre plus le bouton Reconnaître. La
+    // toile 4:3 à width 100 % mangeait la hauteur visible du volet
+    // sur téléphone et le bouton « Faire nommer par le Cabinet »
+    // tombait sous le pli (incident du 2026-12-28, mission herbier).
+    // La hauteur se borne à 40vh : object-fit contain garde le
+    // ratio 4:3, la photo se cadre sans distorsion et les boutons
+    // restent à l'écran sans dépendre du défilement du volet.
+    apercu.style.maxHeight = "40vh";
+    apercu.style.objectFit = "contain";
     ecran.appendChild(apercu);
 
     var message = document.createElement("p");
@@ -501,7 +539,14 @@
         });
     });
     actions.appendChild(boutonNommer);
-    ecran.appendChild(actions);
+    // v0.2.120 : la barre d'actions se dresse AVANT la toile.
+    // Rapport MOBILE du 2026-12-28, mission herbier : le bouton
+    // Reconnaître vivait après la photo dans le flux ; sur téléphone
+    // la photo mangeait l'écran du volet et le bouton restait sous
+    // le pli, impossible à atteindre. Au-dessus de la toile, plus
+    // rien ne peut le masquer, mission comme Cabinet, quel que soit
+    // l'écran.
+    ecran.insertBefore(actions, apercu);
 
     function ouvrirSurParole() {
       if (zoneSurParole.parentNode) return;
