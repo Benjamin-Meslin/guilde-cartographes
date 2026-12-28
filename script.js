@@ -130,6 +130,30 @@
  * bord droit (i de 6 à -6) pour garder le sens trigonométrique du
  * polygone, la découpe de demi-plans garde l'intérieur à gauche
  * des côtés.
+ * v0.2.121 : LES SIGNATURES DE CAPUCINE. Demande de Benjamin du
+ * 2026-12-28 : « Il faut des styles cartographiques vraiment
+ * originaux chez Capucines, un peu dans le style de carte de jeu
+ * vidéo, sans pour autant imiter à la perfection des styles de
+ * cartes de jeu vidéo déjà existants (pour éviter les problèmes
+ * juridiques). Il faut de l'originalité, une vraie différence
+ * entre les styles pas juste des variations de teintes. » Réponse :
+ * un MOTEUR DE SIGNATURES. Chaque atlas signe sa carte d'une
+ * TECHNIQUE : trame du papier (surcouche motif-papier sur un
+ * polygone monde), grain de forêt et d'eau (fill-pattern sur les
+ * calques de terrain), double trait des routes (calque
+ * routes-casing sous les mineures), motif du voile (le brouillard
+ * prend le patron de l'atlas, comme le papier-inexplorer de la
+ * v0.2.111 à l'export). Les motifs se peignent au runtime sur
+ * canvas 24x24 : scanlines, pixels, quadrillage, damier,
+ * hachures, lignes, points, camo, feuillage, cuisés depuis la
+ * palette composée, posés en images préfixées « sig- » ; le
+ * renderer peut les réclamer (styleimagemissing les repeint).
+ * majRenduStyle repart de RENDU_DEFAUT puis recouvre : chaque
+ * bascule réinitialise (la grille or du Grand Maître ne survit
+ * plus à un passage vers l'Atlas sidéral, qui n'en dit rien).
+ * Juridique : pixels, scanlines, blueprint et eau-forte sont des
+ * GENRES libres ; aucun nom ni motif copié d'un jeu réel, aucun
+ * nom de jeu réel au catalogue.
  */
 "use strict";
 
@@ -210,10 +234,28 @@
       enseignes: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] }
+      },
+      // v0.2.121 : le monde entier en un polygone, pour la surcouche
+      // de trame du papier signée par les atlas (motif-papier).
+      "motif-monde": {
+        type: "geojson",
+        data: {
+          type: "Feature",
+          properties: {},
+          geometry: { type: "Polygon", coordinates: [[[-180, -85], [-180, 85], [180, 85], [180, -85], [-180, -85]]] }
+        }
       }
     },
     layers: [
       { id: "fond", type: "background", paint: { "background-color": ENC.papier } },
+
+      // v0.2.121 : la surcouche de signature. Un seul polygone (le
+      // monde) tramé du motif de papier de l'atlas en usage ;
+      // transparente au parchemin, visible dès qu'un atlas signe
+      // son écran. Le fill-pattern se pose par majSignatureStyle.
+      { id: "motif-papier", type: "fill", source: "motif-monde",
+        layout: { visibility: "none" },
+        paint: { "fill-color": "rgba(0,0,0,0)" } },
 
       { id: "foret", type: "fill", source: "openmaptiles", "source-layer": "landcover",
         filter: ["==", ["get", "class"], "wood"],
@@ -245,6 +287,16 @@
         filter: ["match", ["get", "class"], ["path", "track"], true, false],
         paint: { "line-color": ENC.chemin, "line-dasharray": [2, 1.5],
                  "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.5, 17, 2] } },
+      // v0.2.121 : le double trait des routes signées. Posé SOUS les
+      // routes, plus large : halo lumineux (line-blur) ou épaisseur de
+      // gravure selon l'atlas, couleur fixée par son rendu
+      // (rendu["routes-casing"]), jamais par la palette de base.
+      // Invisible au parchemin : seul un atlas signé le dresse.
+      { id: "routes-casing", type: "line", source: "openmaptiles", "source-layer": "transportation",
+        filter: ["match", ["get", "class"], ["minor", "service", "tertiary", "secondary", "primary", "trunk", "motorway"], true, false],
+        layout: { visibility: "none", "line-cap": "round" },
+        paint: { "line-color": "#2E2618", "line-blur": 0,
+                 "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.4, 16, 3.4] } },
       { id: "routes-mineures", type: "line", source: "openmaptiles", "source-layer": "transportation",
         filter: ["match", ["get", "class"], ["minor", "service"], true, false],
         paint: { "line-color": ENC.route,
@@ -980,7 +1032,14 @@
       // de papier d'inexploré quand Capucine l'a vendu. Le voile se
       // peint APRÈS le rejeu de l'habillage, qui teinte le brouillard.
       if (carteExport.getLayer("brouillard")) {
-        if (hache) {
+        // v0.2.121 : la signature de l'atlas en usage voile déjà la
+        // feuille (le rejeu de l'habillage ci-dessus l'a posée) ; le
+        // papier-inexplorer vendu (v0.2.111) ne signe que les styles
+        // sans signature, le parchemin en tête.
+        var sigExport = (dernierDescripteur && dernierDescripteur.signature && dernierDescripteur.signature.brouillard) || null;
+        if (sigExport) {
+          // le motif vit dans le style rejoué : la feuille garde son voile signé
+        } else if (hache) {
           if (!carteExport.hasImage("inexplorer-hachures")) {
             carteExport.addImage("inexplorer-hachures", imageHachures(), { pixelRatio: 2 });
           }
@@ -2634,21 +2693,245 @@
     "eau": { "fill-outline-color": "rgba(0,0,0,0)" },
     "ombrage": { "hillshade-shadow-color": "#6B5C44", "hillshade-highlight-color": "#FFFDF4", "hillshade-accent-color": "#8A7A5B" },
     "contour-lines": { "line-color": "rgba(46,38,24,0.45)" },
-    "grille": { "line-color": "rgba(46,38,24,0.28)" }
+    "grille": { "line-color": "rgba(46,38,24,0.28)" },
+    // v0.2.121 : les retours propres des calques signés — le casing
+    // rentre dans le rang (invisible, encre de base) et les bâtiments
+    // reprennent leur aplat (le Plan du Mécanicien les passe en
+    // contours : son rendu recouvre ces valeurs).
+    "routes-casing": { "line-color": "#2E2618", "line-blur": 0 },
+    "batiments": { "fill-opacity": 0.9, "fill-outline-color": "rgba(46,38,24,0.15)" }
   };
   var RENDU_PROPRIETES_LAYOUT = { "text-letter-spacing": true, "text-transform": true, "text-size": true };
 
   function majRenduStyle(rendu) {
     if (!carte) return;
-    var conf = rendu || RENDU_DEFAUT;
-    for (var calque in conf) {
+    // v0.2.121 : chaque bascule repart de RENDU_DEFAUT puis
+    // recouvre. Avant, conf = rendu || RENDU_DEFAUT : un rendu qui
+    // se taisait sur un calque laissait vivre les réglages du style
+    // précédent (la grille or du Grand Maître survivait à un passage
+    // vers l'Atlas sidéral, qui n'en dit rien). Le recouvrement se
+    // fait calque par calque, propriété par propriété.
+    var conf = {}, calque, prop;
+    for (calque in RENDU_DEFAUT) {
+      if (!RENDU_DEFAUT.hasOwnProperty(calque)) continue;
+      conf[calque] = {};
+      for (prop in RENDU_DEFAUT[calque]) {
+        if (RENDU_DEFAUT[calque].hasOwnProperty(prop)) conf[calque][prop] = RENDU_DEFAUT[calque][prop];
+      }
+    }
+    if (rendu) {
+      for (calque in rendu) {
+        if (!rendu.hasOwnProperty(calque)) continue;
+        if (!conf[calque]) conf[calque] = {};
+        for (prop in rendu[calque]) {
+          if (rendu[calque].hasOwnProperty(prop)) conf[calque][prop] = rendu[calque][prop];
+        }
+      }
+    }
+    for (calque in conf) {
       if (!conf.hasOwnProperty(calque) || !carte.getLayer(calque)) continue;
       var props = conf[calque];
-      for (var prop in props) {
+      for (prop in props) {
         if (!props.hasOwnProperty(prop)) continue;
         if (RENDU_PROPRIETES_LAYOUT[prop]) carte.setLayoutProperty(calque, prop, props[prop]);
         else carte.setPaintProperty(calque, prop, props[prop]);
       }
+    }
+  }
+
+  // ---------- Les signatures des atlas (v0.2.121) ----------
+  // Chaque atlas signe sa carte d'une TECHNIQUE, pas seulement de
+  // teintes : trame du papier, grain des forêts, eau, double trait
+  // des routes, motif du voile. Les motifs se dessinent au runtime
+  // sur un canvas 24x24 (le patron du voile inexploré de la
+  // v0.2.111), cuisés depuis la palette composée, puis se posent en
+  // images de calque préfixées « sig- » (une par fente et par style).
+  // Sans canvas, la carte reste lisible : chaque pose est gardée et
+  // la fente silencieuse garde son aplat d'origine.
+  function hexVersRgba(hex, alpha) {
+    var h = String(hex || "#000000").replace("#", "");
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    if (isNaN(n)) return "rgba(0,0,0," + alpha + ")";
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
+  }
+
+  // Les neuf peintres. Chacun reçoit un contexte 24x24, un fond
+  // (null = transparent : la trame du papier se pose SUR la carte,
+  // encre diluée) et une couleur de trait déjà diluée.
+  function dessinerMotifSig(ctx, motif, fond, trait) {
+    var x, y;
+    if (fond) {
+      ctx.fillStyle = fond;
+      ctx.fillRect(0, 0, 24, 24);
+    } else {
+      ctx.clearRect(0, 0, 24, 24);
+    }
+    ctx.strokeStyle = trait;
+    ctx.fillStyle = trait;
+    if (motif === "scanlines") {
+      // Écran cathodique : des lignes horizontales serrées.
+      ctx.lineWidth = 1;
+      for (y = 1; y < 24; y += 3) {
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(24, y + 0.5);
+        ctx.stroke();
+      }
+    } else if (motif === "pixels") {
+      // Console 8 bits : des pixels 2x2 posés une rangée sur deux.
+      for (y = 0; y < 24; y += 4) {
+        for (x = (y / 4) % 2 === 0 ? 0 : 2; x < 24; x += 4) ctx.fillRect(x, y, 2, 2);
+      }
+    } else if (motif === "quadrillage") {
+      // Plan technique : des carreaux de 8.
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (x = 0; x <= 24; x += 8) {
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, 24);
+      }
+      for (y = 0; y <= 24; y += 8) {
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(24, y + 0.5);
+      }
+      ctx.stroke();
+    } else if (motif === "damier") {
+      // Damier : des cases de 4 posées une sur deux.
+      for (y = 0; y < 24; y += 4) {
+        for (x = 0; x < 24; x += 4) {
+          if (((x + y) / 4) % 2 === 0) ctx.fillRect(x, y, 4, 4);
+        }
+      }
+    } else if (motif === "hachures") {
+      // Eau-forte : des diagonales d'encre, patron du voile.
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (x = -24; x < 24; x += 6) {
+        ctx.moveTo(x, 24);
+        ctx.lineTo(x + 24, 0);
+      }
+      ctx.stroke();
+    } else if (motif === "lignes") {
+      // Eau de graveur : des lignes régulières.
+      ctx.lineWidth = 1;
+      for (y = 2; y < 24; y += 5) {
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(24, y + 0.5);
+        ctx.stroke();
+      }
+    } else if (motif === "points") {
+      // Pointillé de cartographe : un point sur la grille de 6.
+      for (y = 3; y < 24; y += 6) {
+        for (x = 3; x < 24; x += 6) {
+          ctx.beginPath();
+          ctx.arc(x, y, 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (motif === "camo") {
+      // Terrain de manœuvre : des taches posées, dessinées pour
+      // l'Atlas de campagne, jamais copiées d'un uniforme réel.
+      ctx.beginPath();
+      ctx.ellipse(6, 6, 4, 2.5, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(17, 9, 3.5, 5, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(9, 18, 5, 3, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(20, 20, 2.5, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (motif === "feuillage") {
+      // Sous-bois : des feuilles en arc, rangées décalées.
+      ctx.lineWidth = 1.2;
+      for (y = 2; y < 24; y += 6) {
+        for (x = 2 + ((y / 6) % 2 === 0 ? 0 : 3); x < 24; x += 6) {
+          ctx.beginPath();
+          ctx.arc(x, y, 2.4, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function imageMotifSig(motif, fond, trait) {
+    try {
+      var cv = document.createElement("canvas");
+      cv.width = 24;
+      cv.height = 24;
+      var c2 = cv.getContext && cv.getContext("2d");
+      if (!c2) return null;
+      dessinerMotifSig(c2, motif, fond, trait);
+      return c2.getImageData(0, 0, 24, 24);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function nomImageSig(styleId, fente) {
+    return "sig-" + styleId + "-" + fente;
+  }
+
+  function poserMotifSig(nom, motif, fond, trait) {
+    if (!carte || typeof carte.addImage !== "function") return false;
+    var img = imageMotifSig(motif, fond, trait);
+    if (!img) return false;
+    try {
+      if (carte.hasImage && carte.hasImage(nom)) carte.removeImage(nom);
+    } catch (err) {}
+    try {
+      carte.addImage(nom, img, { pixelRatio: 2 });
+      return true;
+    } catch (err2) {
+      return false;
+    }
+  }
+
+  // Couleurs d'une fente, cuisées depuis la palette composée : le
+  // papier se pose transparent (encre diluée à 0.1), forêt et eau
+  // gardent leur aplat et prennent un trait de trace, le voile se
+  // peint en papier vierge encré (le patron de la v0.2.111).
+  function couleursFenteSig(pal, fente) {
+    if (fente === "papier") return { fond: null, trait: hexVersRgba(pal.encre, 0.1) };
+    if (fente === "foret") return { fond: pal.foret, trait: hexVersRgba(pal.trace, 0.8) };
+    if (fente === "eau") return { fond: pal.eau, trait: hexVersRgba(pal.trace, 0.7) };
+    return { fond: pal.papierVierge, trait: pal.viergeTrait };
+  }
+
+  // La signature se pose APRÈS le rendu : le double trait lit sa
+  // couleur dans le rendu appliqué, les motifs cuisent la palette
+  // composée. Sans signature (parchemin, atlas non signé), chaque
+  // fente rend son aplat d'origine et le casing rentre dans le rang.
+  function majSignatureStyle(desc) {
+    if (!carte) return;
+    var sig = (desc && desc.signature) || null;
+    var pal = dernierePalette || ENC;
+    var styleId = (desc && desc.style) || "parchemin";
+    var fentes = ["papier", "foret", "eau", "brouillard"];
+    var calques = { papier: "motif-papier", foret: "foret", eau: "eau", brouillard: "brouillard" };
+    var i, fente, calque, couleurs, nom;
+    for (i = 0; i < fentes.length; i++) {
+      fente = fentes[i];
+      calque = calques[fente];
+      if (!carte.getLayer(calque)) continue;
+      if (sig && sig[fente]) {
+        couleurs = couleursFenteSig(pal, fente);
+        nom = nomImageSig(styleId, fente);
+        if (poserMotifSig(nom, sig[fente], couleurs.fond, couleurs.trait)) {
+          carte.setPaintProperty(calque, "fill-pattern", nom);
+          if (fente === "papier") carte.setLayoutProperty(calque, "visibility", "visible");
+        }
+      } else {
+        carte.setPaintProperty(calque, "fill-pattern", null);
+        if (fente === "papier") carte.setLayoutProperty(calque, "visibility", "none");
+      }
+    }
+    if (carte.getLayer("routes-casing")) {
+      carte.setLayoutProperty("routes-casing", "visibility", sig && sig.casing ? "visible" : "none");
     }
   }
 
@@ -2664,7 +2947,14 @@
     urbain: { trait: "#222222", fond: "#F0F0EA", epaisseur: 2.2, forme: "carre" },
     militaire: { trait: "#2A2E18", fond: "#E8E4D0", epaisseur: 3.4, forme: "carre" },
     western: { trait: "#3A2A18", fond: "#F0E4C8", epaisseur: 2.8, forme: "rond" },
-    nature: { trait: "#1F3A24", fond: "#EAF0E2", epaisseur: 2.2, forme: "rond" }
+    nature: { trait: "#1F3A24", fond: "#EAF0E2", epaisseur: 2.2, forme: "rond" },
+    // v0.2.121 : les quatre atlas signés posent leurs pictogrammes
+    // dans leur encres propres (phosphore sur nuit, encre console,
+    // filet cyan sur indigo, eau-forte sur ivoire).
+    radar: { trait: "#3EFA9E", fond: "#04120B", epaisseur: 1.6, forme: "carre" },
+    pixellia: { trait: "#1C1626", fond: "#F4EBC8", epaisseur: 2.6, forme: "carre" },
+    mecanicien: { trait: "#9FD8F2", fond: "#12203E", epaisseur: 1.4, forme: "carre" },
+    graveur: { trait: "#1A140C", fond: "#F1E9D2", epaisseur: 2.4, forme: "rond" }
   };
 
   function nomIconeEnseigne(style, famille) {
@@ -2812,6 +3102,18 @@
   function repondreImageManquante(e) {
     if (!e || !e.id || typeof carte.addImage !== "function") return;
     var nom = String(e.id);
+    // v0.2.121 : un motif de signature réclamé au rendu se repeint
+    // sur-le-champ depuis le descripteur vivant (palette composée et
+    // signature de l'atlas en usage), le temps de l'init n'importe pas.
+    if (nom.indexOf("sig-") === 0) {
+      var morceauxSig = nom.split("-");
+      var fenteSig = morceauxSig.length === 3 ? morceauxSig[2] : null;
+      var sigVivante = (dernierDescripteur && dernierDescripteur.signature) || null;
+      if (!fenteSig || !sigVivante || !sigVivante[fenteSig]) return;
+      var couleursSig = couleursFenteSig(dernierePalette || ENC, fenteSig);
+      poserMotifSig(nom, sigVivante[fenteSig], couleursSig.fond, couleursSig.trait);
+      return;
+    }
     if (nom.indexOf("ic-") !== 0) return;
     var morceaux = nom.split("-");
     if (morceaux.length !== 3) return;
@@ -2867,6 +3169,10 @@
     // v0.2.32 : la refonte du style (tirets, halos, espacements, eau,
     // courbes, ombrage) se pose après la création des calques de terrain
     majRenduStyle((desc && desc.rendu) || null);
+    // v0.2.121 : les signatures (trames, grains, double trait, voile)
+    // se posent après le rendu : le casing lit sa couleur dans le
+    // rendu appliqué, les motifs cuisent la palette composée.
+    majSignatureStyle(desc);
     dernierHabillage = {
       enseignes: (desc && desc.enseignes) || [],
       style: (desc && desc.style) || "parchemin",
@@ -2925,6 +3231,8 @@
       surClicCarte: surClicCarte,
       fixerCarte: function (c) { carte = c; },
       imageManquante: repondreImageManquante,
+      majSignatureStyle: majSignatureStyle, // v0.2.121 : le moteur de signatures, pour l'harnais
+      imageMotifSig: imageMotifSig, // v0.2.121 : les peintres de motifs, pour l'harnais
       surCap: surCap,
       inverserCapteur: inverserCapteur,
       capteurCapInverse: function () { return data.capteurCapInverse === true; },

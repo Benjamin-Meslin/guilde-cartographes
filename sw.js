@@ -114,8 +114,13 @@
    v0.2.120 : le nom change pour livrer la photo qui ne couvre plus
    le bouton Reconnaître : la barre d'actions se dresse au-dessus de
    la toile bornée à 40vh (naturaliste.js est servi à l'arpenteur,
-   la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-120";
+   la règle s'applique).
+   v0.2.121 : le nom change pour livrer les Signatures de Capucine :
+   les quatre atlas signés (Radar, Pixellia, Mécanicien, Graveur),
+   les six payants refondus et le moteur de motifs de la carte
+   (script.js et commissions.js sont servis à l'arpenteur, la règle
+   s'applique). */
+var CACHE = "guilde-cartographes-v0-2-121";
 var ASSETS = [
   "./",
   "./index.html",

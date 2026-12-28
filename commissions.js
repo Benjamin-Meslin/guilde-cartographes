@@ -127,6 +127,30 @@
  * avec la page du carnet (5e argument optionnel d'ajouterDessin),
  * majMarqueurs dessine les pastilles role "fresque", dédoublonnées
  * à 25 m (la plus récente reste).
+ * v0.2.121 : LES SIGNATURES DE CAPUCINE. Demande de Benjamin du
+ * 2026-12-28 : « Il faut des styles cartographiques vraiment
+ * originaux chez Capucines, un peu dans le style de carte de jeu
+ * vidéo, sans pour autant imiter à la perfection des styles de
+ * cartes de jeu vidéo déjà existants (pour éviter les problèmes
+ * juridiques). Il faut de l'originalité, une vraie différence entre
+ * les styles pas juste des variations de teintes. » Réponse : le
+ * catalogue gagne un champ `signature` par atlas (papier, foret,
+ * eau, casing, brouillard : des noms de motifs peints par le moteur
+ * de script.js), QUATRE atlas nouveaux — l'Atlas Radar (écran
+ * cathodique, scanlines, routes doublées d'un halo phosphore, 500
+ * fl ; la Volière Radar garde ses pigeons, l'atlas signe l'écran),
+ * l'Atlas Pixellia (console 8 bits, pixels et damier, 500 fl), le
+ * Plan du Mécanicien (blueprint, quadrillage, eau hachurée et
+ * bâtiments en contours, 450 fl) et la Carte du Graveur (eau-forte
+ * monochrome, hachures et lignes d'eau, un accent rouge seul,
+ * 450 fl) — et les six payants existants refondus avec le même
+ * moteur (signatures ajoutées, prix inchangés, rétrocompatibilité
+ * par calcul : qui possédait un atlas reçoit sa refonte sans
+ * re-payer). Le parchemin offert reste NU : le papier-inexplorer
+ * vendu garde sa valeur. descripteurBoutique transmet la
+ * signature à Core.appliquerHabillage. Juridique : pixels,
+ * scanlines, blueprint et eau-forte sont des GENRES libres ; aucun
+ * nom ni motif copié d'un jeu réel, aucun nom de jeu réel ici.
  */
 "use strict";
 
@@ -3521,7 +3545,8 @@ window.Commissions = (function () {
         "foret": { "fill-opacity": 0.7 },
         "eau": { "fill-outline-color": "#4A5F9E" },
         "ombrage": { "hillshade-shadow-color": "#5C4468", "hillshade-highlight-color": "#FFF4F8", "hillshade-accent-color": "#8A6A9A" },
-        "contour-lines": { "line-color": "rgba(74,42,106,0.45)" }
+        "contour-lines": { "line-color": "rgba(74,42,106,0.45)" },
+        "routes-casing": { "line-color": "#8A6A9A", "line-blur": 2 }
       },
       palette: { papier: "#F2E8F8", papierVierge: "#EDE0F0", viergeTrait: "#D8C6E0", encre: "#2A1F3D",
         foret: "#6B8F6B", herbe: "#9CC08A", parc: "#90B080", ferme: "#E8D8A8", residentiel: "#E4D8EC",
@@ -3529,7 +3554,11 @@ window.Commissions = (function () {
         rail: "#8A7A9A", batiment: "#DCC8E8", accent: "#7A3078", trace: "#1A0F24" },
       // v0.2.33 : l'atlas porte ses pictogrammes d'enseignes (l'identité du
       // style : posés dès qu'il est en usage, sans achat séparé).
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature féerique — forêt pointillée de
+      // cartographe, routes doublées d'un halo onirique, voile à
+      // hachures d'encre. Refonte offerte aux possesseurs.
+      signature: { foret: "points", casing: true, brouillard: "hachures" }
     },
     sf: {
       nom: "Atlas sidéral", prix: 500,
@@ -3545,13 +3574,17 @@ window.Commissions = (function () {
         "eau": { "fill-outline-color": "#22354E" },
         "ombrage": { "hillshade-shadow-color": "#1A2430", "hillshade-highlight-color": "#DEE9F2", "hillshade-accent-color": "#4A6A8A" },
         "contour-lines": { "line-color": "rgba(26,36,48,0.5)" },
-        "grille": { "line-color": "rgba(26,36,48,0.4)" }
+        "grille": { "line-color": "rgba(26,36,48,0.4)" },
+        "routes-casing": { "line-color": "#2A3A54", "line-blur": 0 }
       },
       palette: { papier: "#E8ECF2", papierVierge: "#DEE4EC", viergeTrait: "#C0C8D4", encre: "#1A2430",
         foret: "#4A6A5A", herbe: "#7A9A8A", parc: "#708E78", ferme: "#C8CCA8", residentiel: "#D4DCE4",
         eau: "#3A5A8C", route: "#7A8AA0", chemin: "#6A7A90", routeMajeure: "#4A5A74", autoroute: "#2A3A54",
         rail: "#6A7484", batiment: "#C8D0DC", accent: "#2A6A9A", trace: "#0A0E14" },
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature sidérale — le papier se quadrille
+      // de plan d'orbite, les routes doublées d'un trait franc.
+      signature: { papier: "quadrillage", casing: true, brouillard: "quadrillage" }
     },
     urbain: {
       nom: "Atlas des villes", prix: 400,
@@ -3565,13 +3598,17 @@ window.Commissions = (function () {
         "foret": { "fill-opacity": 0.5 },
         "eau": { "fill-outline-color": "#2E4A5E" },
         "ombrage": { "hillshade-shadow-color": "#3A3A3A", "hillshade-highlight-color": "#F2F2F0", "hillshade-accent-color": "#707070" },
-        "contour-lines": { "line-color": "rgba(34,34,34,0.5)" }
+        "contour-lines": { "line-color": "rgba(34,34,34,0.5)" },
+        "routes-casing": { "line-color": "#3A3A3A", "line-blur": 0 }
       },
       palette: { papier: "#F0F0EA", papierVierge: "#E6E6E0", viergeTrait: "#C8C8C0", encre: "#222222",
         foret: "#7A9A6A", herbe: "#A0B888", parc: "#98B078", ferme: "#E0D8B0", residentiel: "#E8E8E2",
         eau: "#5A8AA8", route: "#909090", chemin: "#808080", routeMajeure: "#5A5A5A", autoroute: "#3A3A3A",
         rail: "#707070", batiment: "#D8D8D2", accent: "#C0502A", trace: "#111111" },
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature des villes — pas de trame (le plan
+      // se lit sec), mais les routes doublées d'un trait d'asphalte.
+      signature: { casing: true }
     },
     militaire: {
       nom: "Atlas de campagne", prix: 450,
@@ -3591,7 +3628,11 @@ window.Commissions = (function () {
         foret: "#5A6E3A", herbe: "#8A9A50", parc: "#7E8E48", ferme: "#D0C080", residentiel: "#D8D4BE",
         eau: "#6A88A0", route: "#9A8A50", chemin: "#8A7A48", routeMajeure: "#6A5E38", autoroute: "#4A4428",
         rail: "#7A7458", batiment: "#C8C0A0", accent: "#7A2820", trace: "#14140A" },
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature de campagne — forêts en taches de
+      // manœuvre (dessinées pour l'atlas, jamais copiées), voile à
+      // hachures d'état-major.
+      signature: { foret: "camo", brouillard: "hachures" }
     },
     western: {
       nom: "Atlas des pionniers", prix: 450,
@@ -3605,13 +3646,17 @@ window.Commissions = (function () {
         "foret": { "fill-opacity": 0.5 },
         "eau": { "fill-outline-color": "#3A5A64" },
         "ombrage": { "hillshade-shadow-color": "#6A4E30", "hillshade-highlight-color": "#FFF6E2", "hillshade-accent-color": "#A07848" },
-        "contour-lines": { "line-color": "rgba(58,42,24,0.5)" }
+        "contour-lines": { "line-color": "rgba(58,42,24,0.5)" },
+        "routes-casing": { "line-color": "#6A3E14", "line-blur": 0 }
       },
       palette: { papier: "#F0E4C8", papierVierge: "#E6D8B4", viergeTrait: "#C8B48C", encre: "#3A2A18",
         foret: "#8A8A4A", herbe: "#D8B878", parc: "#CCB070", ferme: "#E8CC88", residentiel: "#EADDC0",
         eau: "#6A9AA8", route: "#B07838", chemin: "#A06830", routeMajeure: "#8A5420", autoroute: "#6A3E14",
         rail: "#8A6A48", batiment: "#DCC49A", accent: "#B03A20", trace: "#2A1A0A" },
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature des pionniers — forêts hachurées à
+      // l'eau-forte, routes doublées d'un trait de cuir.
+      signature: { foret: "hachures", casing: true }
     },
     nature: {
       nom: "Atlas des forêts", prix: 450,
@@ -3631,7 +3676,10 @@ window.Commissions = (function () {
         foret: "#3E7A46", herbe: "#8FBF6A", parc: "#6FA85A", ferme: "#D4D488", residentiel: "#DCE8CE",
         eau: "#3A8A8A", route: "#9A8A50", chemin: "#8A7A44", routeMajeure: "#7A6634", autoroute: "#5A4A24",
         rail: "#7A7A5A", batiment: "#C8D4B0", accent: "#2A7A4A", trace: "#12240E" },
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature des forêts — un feuillage peint en
+      // arcs décalés, la seule robe qu'il lui manquait.
+      signature: { foret: "feuillage" }
     },
     // v0.2.38 : l'Atlas du Grand Maître, rendu doré, offert au dernier rang
     // (jamais en vente, jamais au pool mystère : l'or ne l'achète pas, seul
@@ -3653,7 +3701,10 @@ window.Commissions = (function () {
         foret: "#6E7A3A", herbe: "#B8B060", parc: "#A8A050", ferme: "#E8D088", residentiel: "#EADFC0",
         eau: "#8FA8C9", route: "#B08A2E", chemin: "#A08A50", routeMajeure: "#8A6A1E", autoroute: "#6A5212",
         rail: "#9A8248", batiment: "#E8D8A8", accent: "#8A6A1E", trace: "#241C08" },
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature du Grand Maître — l'or n'achète
+      // pas une trame, mais l'inexploré se voile d'or aux hachures.
+      signature: { brouillard: "hachures" }
     },
     // v0.2.58 : l'Atlas du Cabinet, style du naturaliste, offert à la
     // fin du second livre (jamais en vente : seule la clôture du récit
@@ -3677,7 +3728,112 @@ window.Commissions = (function () {
         foret: "#4A7A4E", herbe: "#9AB86A", parc: "#7AA054", ferme: "#DCD494", residentiel: "#E4E8D0",
         eau: "#4A8A7A", route: "#A89A58", chemin: "#96884A", routeMajeure: "#7A6E3C", autoroute: "#5A5228",
         rail: "#8A8460", batiment: "#D8DCC0", accent: "#3A7A4A", trace: "#16241A" },
-      icones: true
+      icones: true,
+      // v0.2.121 : la signature du Cabinet — le voile de l'herbier
+      // se hachure d'encre de plante.
+      signature: { brouillard: "hachures" }
+    },
+    // v0.2.121 : LES QUATRE ATLAS SIGNÉS, première vague des styles
+    // « vraiment originaux » réclamés par Benjamin. Chacun signe
+    // l'écran d'une TECHNIQUE peinte au runtime (moteur de
+    // signatures de script.js), pas d'une teinte de plus. Des
+    // GENRES libres (cathodique, console 8 bits, blueprint,
+    // eau-forte) : aucun nom ni motif copié d'un jeu réel, aucun nom
+    // de jeu réel au catalogue.
+    radar: {
+      nom: "Atlas Radar", prix: 500,
+      // L'écran cathodique de la vigie : nuit de vert, phosphore en
+      // encre, routes doublées d'un halo, scanlines sur le monde et
+      // sur l'inexploré. (La Volière Radar garde ses pigeons : le
+      // mot « volière » nomme les oiseaux, l'atlas signe l'écran.)
+      rendu: {
+        "chemins": { "line-dasharray": [1, 1] },
+        "rails": { "line-dasharray": [2, 1] },
+        "frontieres": { "line-dasharray": [1, 1.5] },
+        "noms-lieux": { "text-letter-spacing": 0.12, "text-halo-width": 2, "text-transform": "uppercase", "text-size": 11 },
+        "foret": { "fill-opacity": 0.75 },
+        "eau": { "fill-outline-color": "#1E7A4C" },
+        "ombrage": { "hillshade-shadow-color": "#02100A", "hillshade-highlight-color": "#0A2418", "hillshade-accent-color": "#1E7A4C" },
+        "contour-lines": { "line-color": "rgba(62,250,158,0.35)" },
+        "grille": { "line-color": "rgba(62,250,158,0.4)" },
+        "routes-casing": { "line-color": "#1E7A4C", "line-blur": 2 }
+      },
+      palette: { papier: "#04120B", papierVierge: "#0A1F14", viergeTrait: "#1E5A3C", encre: "#3EFA9E",
+        foret: "#0A2E1A", herbe: "#123A24", parc: "#0F3320", ferme: "#1C4A2C", residentiel: "#0D2418",
+        eau: "#0A2438", route: "#2ECC84", chemin: "#26A06A", routeMajeure: "#52FFA8", autoroute: "#7FFFB8",
+        rail: "#1E7A4C", batiment: "#123826", accent: "#3EFA9E", trace: "#02100A" },
+      icones: true,
+      signature: { papier: "scanlines", casing: true, brouillard: "scanlines" }
+    },
+    pixellia: {
+      nom: "Atlas Pixellia", prix: 500,
+      // La cartouche de jeu : papier crème, encre violette, eaux en
+      // aplat franc, pixels sur le monde, damier dans les forêts.
+      rendu: {
+        "chemins": { "line-dasharray": [2, 2] },
+        "rails": { "line-dasharray": [3, 2] },
+        "frontieres": { "line-dasharray": [2, 1] },
+        "noms-lieux": { "text-letter-spacing": 0.15, "text-halo-width": 2, "text-transform": "uppercase", "text-size": 11.5 },
+        "foret": { "fill-opacity": 0.85 },
+        "eau": { "fill-outline-color": "#1A5A8A" },
+        "ombrage": { "hillshade-shadow-color": "#1C1626", "hillshade-highlight-color": "#FFF8DC", "hillshade-accent-color": "#E0A030" },
+        "contour-lines": { "line-color": "rgba(28,22,38,0.5)" },
+        "routes-casing": { "line-color": "#1C1626", "line-blur": 0 }
+      },
+      palette: { papier: "#F4EBC8", papierVierge: "#EAE0B0", viergeTrait: "#C8B880", encre: "#1C1626",
+        foret: "#2A5A2E", herbe: "#7AB048", parc: "#5A9A3A", ferme: "#E0C060", residentiel: "#E8DCA8",
+        eau: "#2E8FC9", route: "#C05828", chemin: "#9A6A3A", routeMajeure: "#E07838", autoroute: "#F09A48",
+        rail: "#6A5A8A", batiment: "#D8C088", accent: "#E04828", trace: "#0E0A18" },
+      icones: true,
+      signature: { papier: "pixels", foret: "damier", casing: true, brouillard: "pixels" }
+    },
+    mecanicien: {
+      nom: "Plan du Mécanicien", prix: 450,
+      // Le blueprint d'atelier : indigo, filets cyan, bâtiments en
+      // contours vides, carreaux de plan sur le monde, eau et
+      // forêts hachurées, capitales interlettrées.
+      rendu: {
+        "chemins": { "line-dasharray": [3, 2] },
+        "rails": { "line-dasharray": [4, 2] },
+        "frontieres": { "line-dasharray": [5, 2] },
+        "noms-lieux": { "text-letter-spacing": 0.2, "text-halo-width": 1, "text-transform": "uppercase", "text-size": 11 },
+        "foret": { "fill-opacity": 0.35 },
+        "eau": { "fill-outline-color": "#9FD8F2" },
+        "batiments": { "fill-opacity": 0.08, "fill-outline-color": "#9FD8F2" },
+        "ombrage": { "hillshade-shadow-color": "#0A1428", "hillshade-highlight-color": "#2A4A78", "hillshade-accent-color": "#5A8AB8" },
+        "contour-lines": { "line-color": "rgba(159,216,242,0.5)" },
+        "grille": { "line-color": "rgba(159,216,242,0.4)" },
+        "routes-casing": { "line-color": "#9FD8F2", "line-blur": 0 }
+      },
+      palette: { papier: "#12203E", papierVierge: "#1A2C50", viergeTrait: "#3A5A8C", encre: "#9FD8F2",
+        foret: "#1E3A5A", herbe: "#2A4A6A", parc: "#24405E", ferme: "#3A5A7A", residentiel: "#1E3450",
+        eau: "#1A3860", route: "#4A7AA0", chemin: "#3E6A90", routeMajeure: "#6A9AC0", autoroute: "#8FC0E0",
+        rail: "#5A8AA8", batiment: "#24446E", accent: "#E8B048", trace: "#0A1428" },
+      icones: true,
+      signature: { papier: "quadrillage", foret: "hachures", eau: "hachures", casing: true, brouillard: "quadrillage" }
+    },
+    graveur: {
+      nom: "Carte du Graveur", prix: 450,
+      // L'eau-forte monochrome : ivoire, tout au trait noir sauf un
+      // accent rouge, forêts hachurées, eaux en lignes régulières,
+      // routes doublées d'un trait de burin.
+      rendu: {
+        "chemins": { "line-dasharray": [2.5, 1] },
+        "rails": { "line-dasharray": [3, 1.5] },
+        "frontieres": { "line-dasharray": [1.5, 1.5] },
+        "noms-lieux": { "text-letter-spacing": 0.04, "text-halo-width": 1.6, "text-transform": "none", "text-size": 12.5 },
+        "foret": { "fill-opacity": 0.4 },
+        "eau": { "fill-outline-color": "#1A140C" },
+        "ombrage": { "hillshade-shadow-color": "#1A140C", "hillshade-highlight-color": "#F8F2E0", "hillshade-accent-color": "#6A5E48" },
+        "contour-lines": { "line-color": "rgba(26,20,12,0.6)" },
+        "routes-casing": { "line-color": "#1A140C", "line-blur": 0 }
+      },
+      palette: { papier: "#F1E9D2", papierVierge: "#E8DEC2", viergeTrait: "#C4B696", encre: "#1A140C",
+        foret: "#5A5242", herbe: "#8A8266", parc: "#7A7258", ferme: "#B8AC88", residentiel: "#C8BC9C",
+        eau: "#8C8468", route: "#1A140C", chemin: "#3A3226", routeMajeure: "#1A140C", autoroute: "#1A140C",
+        rail: "#4A4234", batiment: "#A89C7C", accent: "#A02818", trace: "#0E0A06" },
+      icones: true,
+      signature: { foret: "hachures", eau: "lignes", casing: true, brouillard: "hachures" }
     }
   };
 
@@ -3816,6 +3972,9 @@ window.Commissions = (function () {
       police: etat.boutique.police || "regular",
       style: etat.boutique.style,
       rendu: st.rendu || null,
+      // v0.2.121 : la signature de l'atlas en usage voyage au
+      // descripteur (les motifs, le casing, le voile signé).
+      signature: st.signature || null,
       icones: !!etat.boutique.icones && st.icones === true
     };
   }
