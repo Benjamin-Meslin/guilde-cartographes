@@ -1616,3 +1616,89 @@ html, body {
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
+
+/* ---------- v0.2.128 : le Tutoriel de la Guilde (accueil du premier voyage + projecteur de la visite) ---------- */
+
+#tuto-accueil {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(26, 20, 12, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.tuto-carton {
+  background: #FBF6E9;
+  color: #2E2618;
+  border: 2px solid #2E2618;
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 rgba(46, 38, 24, 0.35);
+  max-width: 580px;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 22px 24px;
+}
+
+#tuto-voile {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+#tuto-spot {
+  position: fixed;
+  z-index: 41;
+  border-radius: 10px;
+  border: 2px solid #FBF6E9;
+  box-shadow: 0 0 0 200vmax rgba(26, 20, 12, 0.78);
+  pointer-events: none;
+  transition: left 0.25s, top 0.25s, width 0.25s, height 0.25s;
+}
+
+#tuto-bulle {
+  position: fixed;
+  z-index: 42;
+  background: #FBF6E9;
+  color: #2E2618;
+  border: 2px solid #2E2618;
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 rgba(46, 38, 24, 0.35);
+  padding: 14px 16px;
+  max-width: 320px;
+}
+
+#tuto-bulle h3,
+#tuto-bulle p {
+  margin: 0 0 4px;
+}
+
+.tuto-progression {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.tuto-boutons {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.tuto-boutons button {
+  font-family: "Cinzel", serif;
+  font-size: 15px;
+  padding: 8px 14px;
+  border: 2px solid #2E2618;
+  border-radius: 8px;
+  background: #2E2618;
+  color: #FBF6E9;
+  cursor: pointer;
+}
+
+.tuto-boutons button.tuto-secondaire {
+  background: transparent;
+  color: #2E2618;
+}

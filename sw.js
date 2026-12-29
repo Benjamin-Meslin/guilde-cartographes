@@ -146,8 +146,14 @@
    nom, la détourre (île, tampon de chasse, règle de l'arpenteur)
    et la feuille revient proposer à l'alliance puis au Marché
    (cartotheque.html, cartotheque.js, script.js, commissions.js et
-   index.html sont servis à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-127";
+   index.html sont servis à l'arpenteur, la règle s'applique).
+   v0.2.128 : le nom change pour livrer le Tutoriel de la Guilde :
+   l'accueil du premier voyage explique le concept, la visite
+   guidée met chaque élément en surbrillance un par un et l'onglet
+   qui remplace le Guide la rejoue quand on veut (tutoriel.js,
+   script.js, style.css et index.html sont servis à l'arpenteur,
+   la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-128";
 var ASSETS = [
   "./",
   "./index.html",
@@ -156,7 +162,7 @@ var ASSETS = [
   "./histoire.js",
   "./mini-jeux.js",
   "./registre.js",
-  "./almanach.js",
+  "./tutoriel.js",
   "./naturaliste.js",
   "./carnet.js",
   "./alliance.js",

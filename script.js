@@ -230,6 +230,14 @@
  * feuille gravée revient à la Guilde (gc-feuille-composee) et
  * reprend le flux des propositions : alliance (v0.2.114) puis
  * Marché (v0.2.126).
+ * v0.2.128 : LE TUTORIEL DE LA GUILDE. Demande de Benjamin du
+ * 2026-12-29 : à la première ouverture, un accueil explique le
+ * concept de la Guilde (le monde réel est la carte, l'encre se
+ * pose en marchant) et propose la visite guidée ou de la passer ;
+ * le tutoriel interactif met en surbrillance chaque élément de
+ * l'appli, un par un (tutoriel.js, module autonome ES5), et
+ * l'onglet qui remplace le Guide la rejoue quand l'arpenteur
+ * veut.
  */
 "use strict";
 
@@ -4212,6 +4220,10 @@
     majHud();
     majTriangulation(); // les visées d'une sauvegarde chargée reprennent leur tracé
     reprendreFeuilleComposee(); // v0.2.127 : la feuille de l'atelier reprend son flux
+
+    if (window.TUTORIEL && typeof window.TUTORIEL.premierOuverture === "function") {
+      window.TUTORIEL.premierOuverture(); // v0.2.128 : l'accueil du premier voyage
+    }
   }
 
   if (document.readyState === "loading") {
