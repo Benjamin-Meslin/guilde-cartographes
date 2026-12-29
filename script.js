@@ -217,6 +217,19 @@
  * la proposition à l'alliance (titre, prix 1 à 10 000 fl) ; le
  * bouton 🖼 ouvre la Cartothèque : les trophées s'y exposent,
  * sinon la gravure reprend comme avant.
+ * v0.2.127 : L'ATELIER DE LA CARTOTHÈQUE. Demande de Benjamin du
+ * 2026-12-29 : plus de tracé au doigt pour la Cartothèque ; une vraie
+ * page de composition (cartotheque.html + cartotheque.js, patron
+ * QuestMap) choisit l'emprise d'un lieu par son nom (Nominatim),
+ * la détourre en île (contour du lieu, par défaut) ou en tampon de
+ * chasse et règle de l'arpenteur (ces deux détourés se vendent chez
+ * Capucine) ; le hors-emprise reste masqué et l'inexploré ne se
+ * révèle jamais (le brouillard du grand livre voile l'emprise).
+ * La mise en page se règle en direct : titre obligatoire, flèche du
+ * nord, barre d'échelle, légende, easter egg du serpent de mer. La
+ * feuille gravée revient à la Guilde (gc-feuille-composee) et
+ * reprend le flux des propositions : alliance (v0.2.114) puis
+ * Marché (v0.2.126).
  */
 "use strict";
 
@@ -1144,14 +1157,17 @@
   // Marché des arpenteurs s'y exposent avec leur téléchargement PNG ;
   // sans trophée (ou sans session), la gravure d'une feuille reprend
   // exactement comme avant.
+  // v0.2.127 : la Cartothèque ouvre l'atelier de composition (page
+  // soeur, patron QuestMap) au lieu de graver le cadre actuel ; la
+  // gravure reste le bouton de la vitrine, et le repli des trophées.
   function ouvrirCartotheque() {
     var module = null;
     try { module = window.VOLIERE; } catch (err) { module = null; }
-    if (!module || typeof module.mesTropheesCartes !== "function") { exporterCarte(); return; }
+    if (!module || typeof module.mesTropheesCartes !== "function") { ouvrirPageComposition(); return; }
     module.mesTropheesCartes().then(function (trophees) {
-      if (!trophees || trophees.length === 0) { exporterCarte(); return; }
+      if (!trophees || trophees.length === 0) { ouvrirPageComposition(); return; }
       peindreCartotheque(trophees);
-    })["catch"](function () { exporterCarte(); });
+    })["catch"](function () { ouvrirPageComposition(); });
   }
 
   // Le carton de célébration devient une vitrine : pas de veille de
@@ -1180,6 +1196,16 @@
       })(trophees[i]);
     }
     var bas = document.createElement("p");
+    // v0.2.127 : la vitrine ouvre aussi l'atelier de composition
+    // (l'emprise d'un lieu, son détouré, sa mise en page en direct).
+    var boutonComposer = document.createElement("button");
+    boutonComposer.type = "button";
+    boutonComposer.textContent = "Composer une feuille";
+    boutonComposer.addEventListener("click", function () {
+      refermerCartotheque();
+      ouvrirPageComposition();
+    });
+    bas.appendChild(boutonComposer);
     var boutonGraver = document.createElement("button");
     boutonGraver.type = "button";
     boutonGraver.textContent = "Graver une nouvelle feuille";
@@ -1210,6 +1236,207 @@
     el.classList.remove("celebration-ouverte");
     el.classList.remove("celebration-echec");
   }
+
+  // ---------- v0.2.127 : l'atelier de composition (page soeur) ----------
+  // La Cartothèque ouvre une nouvelle page (cartotheque.html, patron
+  // QuestMap) : l'emprise d'un lieu choisi par son nom s'y détourre
+  // (île, tampon de chasse, règle de l'arpenteur), la mise en page
+  // se règle en direct, et la feuille gravée revient ici pour les
+  // propositions. Le contexte voyage par localStorage : le style
+  // habillé (montage caché, rejeu de l'habillage, getStyle() FILTRÉ
+  // sur les calques de STYLE : les marqueurs POI vivants ne fuient
+  // jamais sur la feuille), les images motifs régénérées par le
+  // collecteur à capteur, la palette, le papier d'inexploré, les
+  // détourés possédés, et le centre de la carte.
+  function possedeDetoure(id) {
+    return !!(window.Commissions && typeof window.Commissions.possede === "function" && window.Commissions.possede(id));
+  }
+
+  function collecterNomsImages(style) {
+    var noms = {};
+    function visiter(valeur) {
+      if (!valeur) return;
+      if (typeof valeur === "string") {
+        if ((valeur.indexOf("sig-") === 0 || valeur.indexOf("ic-") === 0 || valeur === "inexplorer-hachures") && !noms[valeur]) {
+          noms[valeur] = true;
+        }
+        return;
+      }
+      if (Array.isArray(valeur)) {
+        for (var i = 0; i < valeur.length; i++) visiter(valeur[i]);
+        return;
+      }
+      if (typeof valeur === "object") {
+        for (var cle in valeur) {
+          if (Object.prototype.hasOwnProperty.call(valeur, cle)) visiter(valeur[cle]);
+        }
+      }
+    }
+    var calques = (style && style.layers) || [];
+    for (var c = 0; c < calques.length; c++) {
+      visiter(calques[c].paint);
+      visiter(calques[c].layout);
+    }
+    return Object.keys(noms);
+  }
+
+  function ouvrirPageComposition() {
+    if (!carte || !carte.getStyle || !carte.getStyle()) {
+      statut("La carte n'est pas encore montée : l'atelier attend.");
+      return;
+    }
+    if (exportEnCours) {
+      statut("La Cartothèque grave déjà une feuille : laisse l'encre sécher.");
+      return;
+    }
+    if (typeof maplibregl === "undefined" || !STYLE) {
+      statut("L'atelier ne trouve pas ses outils de gravure.");
+      return;
+    }
+    exportEnCours = true;
+    statut("L'atelier de la Cartothèque se prépare : le style voyage...");
+    var centre = carte.getCenter();
+    var conteneur = document.createElement("div");
+    conteneur.id = "atelier-contexte-cadre";
+    conteneur.style.position = "fixed";
+    conteneur.style.left = "-99999px";
+    conteneur.style.top = "0";
+    conteneur.style.width = "64px";
+    conteneur.style.height = "64px";
+    document.body.appendChild(conteneur);
+    var carteAtelier = new maplibregl.Map({
+      container: conteneur,
+      style: JSON.parse(JSON.stringify(STYLE)),
+      center: [centre.lng, centre.lat],
+      zoom: carte.getZoom(),
+      interactive: false,
+      attributionControl: false,
+      fadeDuration: 0
+    });
+    carteAtelier.on("styleimagemissing", repondreImageManquante);
+    var fini = false;
+    var gardeFou = null;
+    function cloturerAtelier(message) {
+      if (fini) return;
+      fini = true;
+      if (gardeFou) { clearTimeout(gardeFou); gardeFou = null; }
+      try { if (carteAtelier) carteAtelier.remove(); } catch (err) {}
+      if (conteneur.parentNode) conteneur.parentNode.removeChild(conteneur);
+      exportEnCours = false;
+      if (message) statut(message);
+    }
+    gardeFou = setTimeout(function () {
+      cloturerAtelier("L'atelier n'a pas vu le style arriver : vérifie la connexion et réessaie.");
+    }, 20000);
+    carteAtelier.on("load", function () {
+      var vraieCarte = carte;
+      // Le rejeu de l'habillage sur la carte cachée (permutation
+      // synchrone, patron exporterCarte) : le style capté est
+      // exactement celui que la carte vivante porte.
+      carte = carteAtelier;
+      try {
+        appliquerHabillage(dernierDescripteur);
+      } catch (err) {} finally {
+        carte = vraieCarte;
+      }
+      // Le collecteur d'images : un capteur reçoit les images que
+      // repondreImageManquante pose pendant la permutation ; les
+      // motifs de signature et les hachures voyagent en dataURL.
+      var images = {};
+      var capteur = {
+        addImage: function (nom, donnees) {
+          images[nom] = donnees;
+        }
+      };
+      var noms = collecterNomsImages(carteAtelier.getStyle());
+      carte = capteur;
+      try {
+        for (var i = 0; i < noms.length; i++) {
+          if (noms[i] === "inexplorer-hachures") {
+            capteur.addImage("inexplorer-hachures", imageHachures());
+          } else {
+            try { repondreImageManquante({ id: noms[i] }); } catch (err) {}
+          }
+        }
+      } finally {
+        carte = vraieCarte;
+      }
+      var imagesVoyage = {};
+      for (var nomImage in images) {
+        if (!Object.prototype.hasOwnProperty.call(images, nomImage)) continue;
+        try {
+          var d = images[nomImage];
+          var largeur = d && d.width, hauteur = d && d.height;
+          if (!largeur || !hauteur || !d.data) continue;
+          var cv = document.createElement("canvas");
+          cv.width = largeur;
+          cv.height = hauteur;
+          var c2v = cv.getContext("2d");
+          var pixels = null;
+          if (typeof ImageData !== "undefined" && d instanceof ImageData) {
+            pixels = d;
+          } else {
+            pixels = new ImageData(new Uint8ClampedArray(d.data), largeur, hauteur);
+          }
+          c2v.putImageData(pixels, 0, 0);
+          imagesVoyage[nomImage] = cv.toDataURL("image/png");
+        } catch (err) {}
+      }
+      // Le style filtré : seuls les calques de STYLE voyagent, les
+      // marqueurs POI vivants (commissions, rencontres, trace) restent
+      // sur la carte de la Guilde.
+      var styleBrut = carteAtelier.getStyle();
+      var idsStyle = {};
+      for (var s = 0; s < STYLE.layers.length; s++) idsStyle[STYLE.layers[s].id] = true;
+      var calquesGardes = [];
+      var sourcesUtilisees = {};
+      for (var l = 0; l < styleBrut.layers.length; l++) {
+        var calque = styleBrut.layers[l];
+        if (idsStyle[calque.id]) {
+          calquesGardes.push(calque);
+          if (calque.source) sourcesUtilisees[calque.source] = true;
+        }
+      }
+      var sourcesGardes = {};
+      for (var nomSource in sourcesUtilisees) {
+        if (Object.prototype.hasOwnProperty.call(styleBrut.sources || {}, nomSource)) {
+          sourcesGardes[nomSource] = styleBrut.sources[nomSource];
+        }
+      }
+      var contexte = {
+        version: "v0-2-127",
+        style: {
+          version: styleBrut.version,
+          glyphs: styleBrut.glyphs,
+          sprite: styleBrut.sprite,
+          layers: calquesGardes,
+          sources: sourcesGardes
+        },
+        images: imagesVoyage,
+        palette: dernierePalette || null,
+        papier: possedePapierInexplorer(),
+        detoures: {
+          tampon: possedeDetoure("detourage-tampon"),
+          rectangle: possedeDetoure("detourage-rectangle")
+        },
+        centre: [centre.lat, centre.lng],
+        zoom: carte.getZoom()
+      };
+      var erreurQuota = false;
+      try {
+        localStorage.setItem("gc-composition-contexte", JSON.stringify(contexte));
+      } catch (err) {
+        erreurQuota = true;
+      }
+      if (erreurQuota) {
+        cloturerAtelier("Le style de l'atelier est trop lourd pour voyager : réessaie, ou grave le cadre actuel.");
+        return;
+      }
+      cloturerAtelier(null);
+      location.href = "cartotheque.html";
+    });
+  }
+
 
   function graverCartouche(donneesPng, hache, cloturer) {
     var img = new Image();
@@ -1283,16 +1510,12 @@
     c2.restore();
   }
 
-  function deposerFeuille(cv, nom, hache, cloturer) {
-    var leBlob = null;   // v0.2.114 : la feuille gravée peut rejoindre la Cartothèque de l'alliance
-    function conclure() {
-      var excuse = hache
-        ? " (terres inconnues en papier d'inexploré)"
-        : " (terres inconnues en blanc : le papier d'inexploré de Capucine, 120 fl, les hachure)";
-      cloturer("La Cartothèque a gravé la feuille : " + nom + excuse);
-      proposerFeuilleAlliance();
-      proposerFeuilleMarche();
-    }
+  // v0.2.127 : les propositions détachées de la gravure. La fonction
+  // sert la feuille gravée du cadre actuel (deposerFeuille) comme la
+  // feuille composée revenue de l'atelier (la reprise au boot) ; les
+  // libellés des prompts ne bougent pas (le titre d'alliance, v0.2.114,
+  // et celui du Marché, v0.2.126).
+  function proposerFeuilleDeposee(leBlob, nom) {
     // v0.2.114 : la proposition à la Cartothèque de l'alliance suit
     // la gravure (partage ou téléchargement) : le module Alliance
     // dépose le PNG au bucket puis le RPC proposer_carte grave la
@@ -1381,6 +1604,38 @@
         }
         statut("La mise en vente attend (réseau, session ou grand livre) : la feuille reste gravée, retente.");
       });
+    }
+    proposerFeuilleAlliance();
+    proposerFeuilleMarche();
+  }
+
+  // v0.2.127 : la feuille composée à l'atelier revient : elle reprend
+  // le flux des propositions (alliance puis Marché), une seule fois
+  // par venue : la clé est purgée avant tout, un refus ne re-propose
+  // jamais deux fois la même feuille.
+  function reprendreFeuilleComposee() {
+    var stock = null;
+    try { stock = localStorage.getItem("gc-feuille-composee"); } catch (err) { stock = null; }
+    if (!stock) return;
+    try { localStorage.removeItem("gc-feuille-composee"); } catch (err) {}
+    var feuille = null;
+    try { feuille = JSON.parse(stock); } catch (err) { feuille = null; }
+    if (!feuille || !feuille.png || !feuille.nom) return;
+    var blobFeuille = null;
+    try { blobFeuille = dataURLVersBlob(feuille.png); } catch (err) { blobFeuille = null; }
+    if (!blobFeuille) return;
+    statut("La feuille " + feuille.nom + " revient de l'atelier : la Cartothèque attend tes propositions.");
+    proposerFeuilleDeposee(blobFeuille, feuille.nom);
+  }
+
+  function deposerFeuille(cv, nom, hache, cloturer) {
+    var leBlob = null;   // v0.2.114 : la feuille gravée peut rejoindre la Cartothèque de l'alliance
+    function conclure() {
+      var excuse = hache
+        ? " (terres inconnues en papier d'inexploré)"
+        : " (terres inconnues en blanc : le papier d'inexploré de Capucine, 120 fl, les hachure)";
+      cloturer("La Cartothèque a gravé la feuille : " + nom + excuse);
+      proposerFeuilleDeposee(leBlob, nom);
     }
     function telecharger(blob) {
       leBlob = blob;
@@ -3956,6 +4211,7 @@
     demarrerGps();
     majHud();
     majTriangulation(); // les visées d'une sauvegarde chargée reprennent leur tracé
+    reprendreFeuilleComposee(); // v0.2.127 : la feuille de l'atelier reprend son flux
   }
 
   if (document.readyState === "loading") {

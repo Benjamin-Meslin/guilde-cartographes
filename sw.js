@@ -140,8 +140,14 @@
    v0.2.126 : le nom change pour livrer le Marché qui vend des
    cartes (la vente individuelle entre amis liés, la Cartothèque
    des trophées au bouton 🖼 ; script.js et voliere.js sont
-   servis à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-126";
+   servis à l'arpenteur, la règle s'applique).
+   v0.2.127 : le nom change pour livrer l'atelier de la Cartothèque :
+   la page de composition pose l'emprise d'un lieu choisi par son
+   nom, la détourre (île, tampon de chasse, règle de l'arpenteur)
+   et la feuille revient proposer à l'alliance puis au Marché
+   (cartotheque.html, cartotheque.js, script.js, commissions.js et
+   index.html sont servis à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-127";
 var ASSETS = [
   "./",
   "./index.html",
@@ -161,6 +167,8 @@ var ASSETS = [
   "./rencontre.js",
   "./roue.js",
   "./commissions.js",
+  "./cartotheque.html",
+  "./cartotheque.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-192.png",

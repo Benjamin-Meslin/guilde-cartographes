@@ -280,6 +280,8 @@ window.Commissions = (function () {
   var PLACES_PAR_EXTENSION = 4;
   var PRIX_EXTENSION_SAC = 80;
   var PRIX_PAPIER_INEXPLORER = 120; // v0.2.111 : le papier d'inexploré de la Cartothèque
+  var PRIX_DETOURE_TAMPON = 150;    // v0.2.127 : le tampon de chasse de l'atelier de composition
+  var PRIX_DETOURE_RECTANGLE = 80;  // v0.2.127 : la règle de l'arpenteur de l'atelier de composition
 
   var etat = {
     actives: [],
@@ -4150,6 +4152,35 @@ window.Commissions = (function () {
       Core.statut("Capucine Rey : « Le papier d'inexploré, voilà une belle fourniture : tes terres inconnues hachureront avec fierté. » −" + PRIX_PAPIER_INEXPLORER + " fl. La Cartothèque 🖼 suivra.");
       return true;
     }
+    // v0.2.127 : les détourés de l'atelier de composition (la page
+    // Cartothèque découpe l'emprise du lieu choisi) : le tampon de
+    // chasse arrondit à bord organique, la règle cadre en rectangle.
+    if (idArticle === "detourage-tampon") {
+      if (possedeArticle(idArticle)) return false;
+      if (Core.data.florins < PRIX_DETOURE_TAMPON) {
+        Core.statut("Capucine soupire : « Le tampon de chasse coûte " + PRIX_DETOURE_TAMPON + " fl, arpenteur. Les coffres des chemins t'attendent. »");
+        return false;
+      }
+      Core.ajouterFlorins(-PRIX_DETOURE_TAMPON);
+      etat.boutique.achats.push("detourage-tampon");
+      Core.sauver();
+      majBoutique();
+      Core.statut("Capucine Rey : « Le tampon de chasse, voilà l'outil des vrais bords : ton emprise de l'atelier se découpera en rond organique. » −" + PRIX_DETOURE_TAMPON + " fl. La Cartothèque 🖼 suivra.");
+      return true;
+    }
+    if (idArticle === "detourage-rectangle") {
+      if (possedeArticle(idArticle)) return false;
+      if (Core.data.florins < PRIX_DETOURE_RECTANGLE) {
+        Core.statut("Capucine soupire : « La règle de l'arpenteur coûte " + PRIX_DETOURE_RECTANGLE + " fl, arpenteur. Les coffres des chemins t'attendent. »");
+        return false;
+      }
+      Core.ajouterFlorins(-PRIX_DETOURE_RECTANGLE);
+      etat.boutique.achats.push("detourage-rectangle");
+      Core.sauver();
+      majBoutique();
+      Core.statut("Capucine Rey : « La règle de l'arpenteur, nette et franche : ton emprise de l'atelier se cadrera en rectangle. » −" + PRIX_DETOURE_RECTANGLE + " fl. La Cartothèque 🖼 suivra.");
+      return true;
+    }
     var article = null, famille = "";
     if (STYLES_CARTO[idArticle] && idArticle !== "parchemin") { article = STYLES_CARTO[idArticle]; famille = "style"; }
     else {
@@ -4941,6 +4972,32 @@ window.Commissions = (function () {
         boutonsPapier.push(gPapier);
       }
       fournitures.appendChild(ligneBoutique("Papier d'inexploré (Cartothèque) · hachure les terres non découvertes de tes feuilles PNG" + (possedePapier ? "" : " · " + PRIX_PAPIER_INEXPLORER + " fl"), boutonsPapier));
+    })();
+    (function () {
+      var possedeTampon = possedeArticle("detourage-tampon");
+      var boutonsTampon = [];
+      if (!possedeTampon) {
+        boutonsTampon.push(boutonBoutique("Acheter (" + PRIX_DETOURE_TAMPON + " fl)", function () { acheterArticle("detourage-tampon"); }));
+      } else {
+        var gTampon = document.createElement("span");
+        gTampon.className = "sac-valeur";
+        gTampon.textContent = "possédé";
+        boutonsTampon.push(gTampon);
+      }
+      fournitures.appendChild(ligneBoutique("Tampon de chasse (Cartothèque de l'atelier) · découpe l'emprise de la feuille composée en rond à bord organique" + (possedeTampon ? "" : " · " + PRIX_DETOURE_TAMPON + " fl"), boutonsTampon));
+    })();
+    (function () {
+      var possedeRegle = possedeArticle("detourage-rectangle");
+      var boutonsRegle = [];
+      if (!possedeRegle) {
+        boutonsRegle.push(boutonBoutique("Acheter (" + PRIX_DETOURE_RECTANGLE + " fl)", function () { acheterArticle("detourage-rectangle"); }));
+      } else {
+        var gRegle = document.createElement("span");
+        gRegle.className = "sac-valeur";
+        gRegle.textContent = "possédé";
+        boutonsRegle.push(gRegle);
+      }
+      fournitures.appendChild(ligneBoutique("Règle de l'arpenteur (Cartothèque de l'atelier) · cadre l'emprise de la feuille composée en rectangle net" + (possedeRegle ? "" : " · " + PRIX_DETOURE_RECTANGLE + " fl"), boutonsRegle));
     })();
     fournitures.appendChild(texteBloc("Le sac de l'arpenteur offre une place par type d'objet : le ×N regroupé n'en prend qu'une. Huit places au départ ; chaque agrafe en ajoute quatre, sans limite. Le coffre aux trésors (trouvailles et fiches), lui, ne compte jamais."));
     corps.appendChild(fournitures);

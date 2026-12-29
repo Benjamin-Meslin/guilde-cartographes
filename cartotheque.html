@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>L'atelier de la Cartothèque</title>
+  <meta name="theme-color" content="#2E2618">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <style>
+    /* L'atelier de la Cartothèque : la page soeur de la carte, papier et encre. */
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #FBF6E9;
+      color: #2E2618;
+      font-family: Georgia, serif;
+    }
+    #gc-carte {
+      position: fixed;
+      inset: 0;
+    }
+    #gc-entete {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      z-index: 5;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      background: rgba(251, 246, 233, 0.95);
+      border: 2px solid #2E2618;
+      border-radius: 8px;
+      padding: 8px;
+      box-shadow: 0 2px 10px rgba(46, 38, 24, 0.35);
+    }
+    #gc-entete strong {
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      margin-right: 4px;
+    }
+    #gc-retour {
+      font-family: Georgia, serif;
+      font-size: 13px;
+      background: #2E2618;
+      color: #FBF6E9;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    #gc-barre {
+      display: flex;
+      gap: 6px;
+      flex: 1 1 240px;
+    }
+    #gc-recherche {
+      flex: 1;
+      font-family: Georgia, serif;
+      font-size: 14px;
+      padding: 6px 8px;
+      border: 1px solid #2E2618;
+      border-radius: 6px;
+      background: #FFFDF6;
+      color: #2E2618;
+    }
+    #gc-chercher {
+      font-family: Georgia, serif;
+      font-size: 13px;
+      background: #F3E6C8;
+      border: 1px solid #2E2618;
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    #gc-resultats {
+      position: fixed;
+      top: 74px;
+      left: 8px;
+      width: min(340px, calc(100% - 16px));
+      max-height: 40vh;
+      overflow-y: auto;
+      z-index: 4;
+      background: rgba(251, 246, 233, 0.97);
+      border: 2px solid #2E2618;
+      border-radius: 8px;
+      padding: 6px;
+      display: none;
+    }
+    #gc-resultats p {
+      margin: 4px 2px;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    #gc-resultats p:hover, #gc-resultats p.gc-choisi {
+      background: #F3E6C8;
+    }
+    #gc-composition {
+      position: fixed;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      z-index: 5;
+      background: rgba(251, 246, 233, 0.95);
+      border: 2px solid #2E2618;
+      border-radius: 8px;
+      padding: 8px;
+      box-shadow: 0 -2px 10px rgba(46, 38, 24, 0.35);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+    }
+    .gc-groupe {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      align-items: center;
+    }
+    .gc-groupe label {
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    #gc-titre {
+      flex: 1 1 200px;
+      font-family: Georgia, serif;
+      font-size: 14px;
+      padding: 6px 8px;
+      border: 1px solid #2E2618;
+      border-radius: 6px;
+      background: #FFFDF6;
+      color: #2E2618;
+    }
+    #gc-graver {
+      font-family: Georgia, serif;
+      font-size: 14px;
+      background: #2E2618;
+      color: #FBF6E9;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      cursor: pointer;
+    }
+    #gc-graver:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    #gc-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex-basis: 100%;
+    }
+    #gc-actions button, #gc-actions a {
+      font-family: Georgia, serif;
+      font-size: 13px;
+      background: #F3E6C8;
+      border: 1px solid #2E2618;
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+      color: #2E2618;
+      text-decoration: none;
+    }
+    #gc-statut {
+      flex-basis: 100%;
+      font-style: italic;
+      font-size: 12px;
+      min-height: 14px;
+    }
+    #gc-apercu {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+    }
+    #gc-apercu .gc-elem {
+      position: absolute;
+      color: #2E2618;
+      text-shadow: 0 0 3px rgba(251, 246, 233, 0.9);
+    }
+    .gc-off {
+      display: none;
+    }
+    #apercu-titre {
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 20px;
+      font-weight: bold;
+      letter-spacing: 0.06em;
+      max-width: 80%;
+      text-align: center;
+    }
+    #apercu-nord {
+      top: 100px;
+      right: 26px;
+    }
+    #apercu-legende {
+      left: 18px;
+      bottom: 170px;
+      background: rgba(251, 246, 233, 0.88);
+      border: 1px solid #2E2618;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    #apercu-echelle {
+      left: 18px;
+      bottom: 140px;
+      font-size: 12px;
+    }
+    #apercu-echelle .gc-trait {
+      display: inline-block;
+      border-bottom: 3px solid #2E2618;
+      border-left: 2px solid #2E2618;
+      border-right: 2px solid #2E2618;
+      height: 6px;
+      margin-right: 5px;
+      vertical-align: bottom;
+    }
+    #apercu-serpent {
+      right: 22px;
+      bottom: 150px;
+      font-style: italic;
+      font-size: 12px;
+      text-align: right;
+      max-width: 220px;
+    }
+    #apercu-serpent .gc-vagues {
+      letter-spacing: 3px;
+    }
+  </style>
+  <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script defer src="cartotheque.js"></script>
+</head>
+<body>
+  <div id="gc-carte" aria-label="Carte de l'atelier"></div>
+  <header id="gc-entete">
+    <button id="gc-retour" type="button">← La Guilde</button>
+    <strong>L'atelier de la Cartothèque</strong>
+    <div id="gc-barre">
+      <input id="gc-recherche" type="text" placeholder="Un lieu pour l'emprise : commune, île, quartier..." autocomplete="off">
+      <button id="gc-chercher" type="button">Chercher</button>
+    </div>
+  </header>
+  <div id="gc-resultats"></div>
+  <aside id="gc-composition">
+    <div class="gc-groupe" id="gc-detoures">
+      <label><input type="radio" name="gc-detoure" value="ile" checked> Île</label>
+      <label><input type="radio" name="gc-detoure" value="tampon"> Tampon</label>
+      <label><input type="radio" name="gc-detoure" value="rectangle"> Rectangle</label>
+    </div>
+    <label id="gc-taille">Taille <input type="range" id="gc-rayon" min="2" max="60" value="12"></label>
+    <input id="gc-titre" type="text" placeholder="Titre de la feuille (obligatoire)">
+    <div class="gc-groupe">
+      <label><input type="checkbox" id="gc-nord" checked> Flèche du nord</label>
+      <label><input type="checkbox" id="gc-echelle" checked> Barre d'échelle</label>
+      <label><input type="checkbox" id="gc-legende" checked> Légende</label>
+      <label><input type="checkbox" id="gc-serpent"> Easter egg : le Grand Serpent</label>
+    </div>
+    <button id="gc-graver" type="button" disabled>Graver la feuille</button>
+    <div id="gc-actions"></div>
+    <div id="gc-statut"></div>
+  </aside>
+  <div id="gc-apercu">
+    <div class="gc-elem gc-off" id="apercu-titre"></div>
+    <div class="gc-elem gc-off" id="apercu-nord"><canvas id="apercu-rose" width="44" height="44"></canvas></div>
+    <div class="gc-elem gc-off" id="apercu-legende"></div>
+    <div class="gc-elem gc-off" id="apercu-echelle"></div>
+    <div class="gc-elem gc-off" id="apercu-serpent"><span class="gc-vagues">≋≋≋</span> Le Grand Serpent veille par ici, dit-on.</div>
+  </div>
+</body>
+</html>
