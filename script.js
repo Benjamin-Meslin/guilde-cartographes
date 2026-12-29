@@ -191,6 +191,23 @@
  * trace (le noir : un background-pattern peut couvrir la couleur
  * du calque, le noir voyage avec ses étoiles) et les étoiles
  * brillent au papier de la palette.
+ * v0.2.125 : LA NUIT SANS COUTURE. Demande de Benjamin du
+ * 2026-12-29 : « il faut que les points étoilés soient que sur
+ * le fond noir et soient plus aléatoire, pas la répétition
+ * d'un schéma ». La v0.2.124 semait quinze étoiles à la main
+ * sur un carreau 24x24 : le carreau revenait tous les 24 pixels
+ * (12 à l'écran), l'oeil lisait le schéma. Le peintre etoiles
+ * passe à un GRAND carreau 512x512 semé d'environ 350 étoiles
+ * par un générateur déterministe (LCG seedé en dur, jamais
+ * Math.random : la nuit est aléatoire pour l'oeil, identique
+ * pour tous les arpenteurs et rejouable par le harnais), les
+ * rayons (0.4 à 1.7) et les éclats (0.35 à 1) varient à chaque
+ * étoile : la répétition tous les 512 pixels (256 à l'écran)
+ * devient indétectable, aucun schéma ne se lit. Les autres
+ * peintres gardent leur carreau 24x24 ; le peintre reste
+ * réservé à la fente fond de la signature sidérale (le seul
+ * atlas à la référencer), le carreau reste OPAQUE au trace et
+ * le fond noir #0A0E14 reste le secours sans canvas.
  */
 "use strict";
 
@@ -2801,16 +2818,21 @@
     return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
   }
 
-  // Les quatorze peintres. Chacun reçoit un contexte 24x24, un fond
-  // (null = transparent : la trame du papier se pose SUR la carte,
-  // encre diluée) et une couleur de trait déjà diluée.
+  // Les quatorze peintres. Chacun reçoit un contexte carré (24x24,
+  // sauf le ciel de la v0.2.125 : 512x512), un fond (null =
+  // transparent : la trame du papier se pose SUR la carte, encre
+  // diluée) et une couleur de trait déjà diluée.
   function dessinerMotifSig(ctx, motif, fond, trait) {
     var x, y;
+    // v0.2.125 : le côté du carreau se lit sur le canvas (le ciel
+    // vit sur 512, les autres peintres sur 24), le fond opaque
+    // couvre TOUTE la surface du carreau.
+    var cote = ctx.canvas && ctx.canvas.width ? ctx.canvas.width : 24;
     if (fond) {
       ctx.fillStyle = fond;
-      ctx.fillRect(0, 0, 24, 24);
+      ctx.fillRect(0, 0, cote, cote);
     } else {
-      ctx.clearRect(0, 0, 24, 24);
+      ctx.clearRect(0, 0, cote, cote);
     }
     ctx.strokeStyle = trait;
     ctx.fillStyle = trait;
@@ -2956,32 +2978,48 @@
       }
       ctx.stroke();
     } else if (motif === "etoiles") {
-      // v0.2.124, Atlas sidéral : le ciel du fond — des points de
-      // phosphore posés à la main (coordonnées FIXES, jamais
-      // aléatoires : le patron doit se répéter sans couture sur le
-      // ciel, l'irrégularité d'une nuit étoilée se peint à la
-      // main), tailles variées pour la profondeur.
-      var etoiles = [[2, 3, 0.7], [7, 1, 0.5], [13, 4, 1.1], [19, 2, 0.6],
-        [22, 7, 0.8], [4, 9, 0.9], [10, 11, 0.6], [16, 8, 1.3],
-        [1, 15, 0.7], [8, 17, 1.0], [14, 20, 0.6], [21, 14, 0.9],
-        [18, 21, 0.5], [6, 22, 0.8], [11, 13, 0.4]];
-      for (x = 0; x < etoiles.length; x++) {
+      // v0.2.125, Atlas sidéral : la nuit sans couture. La v0.2.124
+      // semait quinze étoiles à la main sur un carreau 24x24 : le
+      // schéma revenait tous les 24 pixels (12 à l'écran). Le ciel
+      // se sème maintenant sur un GRAND carreau 512x512 par un
+      // générateur déterministe (LCG seedé en dur, jamais
+      // Math.random : la nuit est aléatoire pour l'oeil, identique
+      // pour tous les arpenteurs et rejouable par le harnais),
+      // positions, rayons (0.4 à 1.7) et éclats (0.35 à 1) variés
+      // à chaque étoile : la répétition tous les 512 pixels (256
+      // à l'écran) devient indétectable, aucun schéma ne se lit.
+      var graine = 20261229;
+      for (x = 0; x < 350; x++) {
+        graine = (graine * 1664525 + 1013904223) % 4294967296;
+        var posA = (graine / 4294967296) * cote;
+        graine = (graine * 1664525 + 1013904223) % 4294967296;
+        var posB = (graine / 4294967296) * cote;
+        graine = (graine * 1664525 + 1013904223) % 4294967296;
+        var rayonE = 0.4 + (graine / 4294967296) * 1.3;
+        graine = (graine * 1664525 + 1013904223) % 4294967296;
+        var eclatE = 0.35 + (graine / 4294967296) * 0.65;
+        ctx.globalAlpha = eclatE;
         ctx.beginPath();
-        ctx.arc(etoiles[x][0], etoiles[x][1], etoiles[x][2], 0, Math.PI * 2);
+        ctx.arc(posA, posB, rayonE, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.globalAlpha = 1;
     }
   }
 
   function imageMotifSig(motif, fond, trait) {
     try {
       var cv = document.createElement("canvas");
-      cv.width = 24;
-      cv.height = 24;
+      // v0.2.125 : le ciel de l'Atlas sidéral vit sur un grand
+      // carreau 512x512 (la répétition d'un carreau 24x24 se lit
+      // à l'oeil), les autres peintres gardent leur 24x24.
+      var t = motif === "etoiles" ? 512 : 24;
+      cv.width = t;
+      cv.height = t;
       var c2 = cv.getContext && cv.getContext("2d");
       if (!c2) return null;
       dessinerMotifSig(c2, motif, fond, trait);
-      return c2.getImageData(0, 0, 24, 24);
+      return c2.getImageData(0, 0, t, t);
     } catch (err) {
       return null;
     }

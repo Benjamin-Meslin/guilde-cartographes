@@ -132,8 +132,12 @@
    v0.2.124 : le nom change pour livrer le ciel étoilé de l'Atlas
    sidéral (la signature sf gagne sa fente fond, le peintre etoiles
    vit dans le moteur de script.js ; script.js et commissions.js
-   sont servis à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-124";
+   sont servis à l'arpenteur, la règle s'applique).
+   v0.2.125 : le nom change pour livrer la nuit sans couture (le
+   peintre etoiles sème 350 étoiles sur un grand carreau 512x512,
+   le schéma du carreau 24x24 ne se lit plus ; script.js est
+   servi à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-125";
 var ASSETS = [
   "./",
   "./index.html",
