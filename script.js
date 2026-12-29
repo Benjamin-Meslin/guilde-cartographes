@@ -208,6 +208,15 @@
  * réservé à la fente fond de la signature sidérale (le seul
  * atlas à la référencer), le carreau reste OPAQUE au trace et
  * le fond noir #0A0E14 reste le secours sans canvas.
+ * v0.2.126 : LE MARCHÉ VEND DES CARTES. Demande de Benjamin du
+ * 2026-12-29 : « passons à la suite », arbitrée le même jour :
+ * la vente individuelle d'arpenteur à arpenteur, entre AMIS LIÉS
+ * seulement, et la carte achetée devient un TROPHÉE exposé dans
+ * la Cartothèque de la Guilde de l'acheteur, téléchargeable en
+ * PNG. La gravure d'une feuille propose la mise en vente après
+ * la proposition à l'alliance (titre, prix 1 à 10 000 fl) ; le
+ * bouton 🖼 ouvre la Cartothèque : les trophées s'y exposent,
+ * sinon la gravure reprend comme avant.
  */
 "use strict";
 
@@ -1130,6 +1139,78 @@
     });
   }
 
+  // ---------- v0.2.126 : la Cartothèque de la Guilde (les trophées du Marché) ----------
+  // Le bouton 🖼 ouvre la Cartothèque : les cartes achetées au
+  // Marché des arpenteurs s'y exposent avec leur téléchargement PNG ;
+  // sans trophée (ou sans session), la gravure d'une feuille reprend
+  // exactement comme avant.
+  function ouvrirCartotheque() {
+    var module = null;
+    try { module = window.VOLIERE; } catch (err) { module = null; }
+    if (!module || typeof module.mesTropheesCartes !== "function") { exporterCarte(); return; }
+    module.mesTropheesCartes().then(function (trophees) {
+      if (!trophees || trophees.length === 0) { exporterCarte(); return; }
+      peindreCartotheque(trophees);
+    })["catch"](function () { exporterCarte(); });
+  }
+
+  // Le carton de célébration devient une vitrine : pas de veille de
+  // 4200 ms, l'arpenteur feuillette ses trophées, télécharge, puis
+  // grave une nouvelle feuille ou referme.
+  function peindreCartotheque(trophees) {
+    var el = $("celebration");
+    if (!el) { exporterCarte(); return; }
+    el.textContent = "";
+    var fort = document.createElement("strong");
+    fort.className = "celebration-titre";
+    fort.textContent = "La Cartothèque de la Guilde";
+    el.appendChild(fort);
+    var p = document.createElement("p");
+    p.textContent = "Tes cartes achetées au Marché : " + trophees.length + " trophée(s).";
+    el.appendChild(p);
+    for (var i = 0; i < trophees.length; i++) {
+      (function (t) {
+        var bloc = document.createElement("p");
+        var lien = document.createElement("a");
+        lien.href = t.url;
+        lien.download = (t.titre || "carte") + ".png";
+        lien.textContent = "« " + (t.titre || "une carte") + " », par " + (t.par || "?") + " — Télécharger le PNG";
+        bloc.appendChild(lien);
+        el.appendChild(bloc);
+      })(trophees[i]);
+    }
+    var bas = document.createElement("p");
+    var boutonGraver = document.createElement("button");
+    boutonGraver.type = "button";
+    boutonGraver.textContent = "Graver une nouvelle feuille";
+    boutonGraver.addEventListener("click", function () {
+      refermerCartotheque();
+      exporterCarte();
+    });
+    var boutonFermer = document.createElement("button");
+    boutonFermer.type = "button";
+    boutonFermer.textContent = "Fermer";
+    boutonFermer.addEventListener("click", refermerCartotheque);
+    bas.appendChild(boutonGraver);
+    bas.appendChild(boutonFermer);
+    el.appendChild(bas);
+    // la vitrine reste ouverte : aucune veille ne la referme.
+    if (veilleCelebration) { clearTimeout(veilleCelebration); veilleCelebration = null; }
+    el.classList.remove("cache");
+    el.classList.remove("celebration-ouverte");
+    el.classList.remove("celebration-echec");
+    void el.offsetWidth; // force le recalcul : l'animation rejoue
+    el.classList.add("celebration-ouverte");
+  }
+
+  function refermerCartotheque() {
+    var el = $("celebration");
+    if (!el) return;
+    el.classList.add("cache");
+    el.classList.remove("celebration-ouverte");
+    el.classList.remove("celebration-echec");
+  }
+
   function graverCartouche(donneesPng, hache, cloturer) {
     var img = new Image();
     img.onload = function () {
@@ -1210,6 +1291,7 @@
         : " (terres inconnues en blanc : le papier d'inexploré de Capucine, 120 fl, les hachure)";
       cloturer("La Cartothèque a gravé la feuille : " + nom + excuse);
       proposerFeuilleAlliance();
+      proposerFeuilleMarche();
     }
     // v0.2.114 : la proposition à la Cartothèque de l'alliance suit
     // la gravure (partage ou téléchargement) : le module Alliance
@@ -1248,6 +1330,56 @@
           return;
         }
         statut("La proposition attend (réseau, session ou grand livre) : la feuille reste gravée, retente.");
+      });
+    }
+    // v0.2.126 : la mise en vente au Marché des arpenteurs suit la
+    // proposition à l'alliance. Vente individuelle, entre amis liés
+    // (voliere.js porte le Marché, son bucket et ses RPC) ; la
+    // bourse de l'acheteur paie chez lui, l'arpenteur encaisse à son
+    // prochain passage.
+    function proposerFeuilleMarche() {
+      if (!leBlob) return;
+      var module = null;
+      try { module = window.VOLIERE; } catch (err) { module = null; }
+      if (!module || typeof module.vendreCarte !== "function") return;
+      var vouloir = false;
+      try {
+        vouloir = window.confirm("Mettre cette feuille en vente au Marché des arpenteurs ?");
+      } catch (err) { vouloir = false; }
+      if (!vouloir) return;
+      var titreDefaut = String(nom || "").replace(/\.png$/, "");
+      var demande = null;
+      try { demande = window.prompt("Titre de la carte à vendre :", titreDefaut); } catch (err) { demande = titreDefaut; }
+      if (!demande) return;
+      var titreMarche = String(demande).trim();
+      var prixDemande = null;
+      try { prixDemande = window.prompt("Prix de vente en florins (1 à 10000) :", "100"); } catch (err) { prixDemande = "100"; }
+      if (!prixDemande) return;
+      var prixMarche = parseInt(prixDemande, 10);
+      if (isNaN(prixMarche) || prixMarche < 1 || prixMarche > 10000) prixMarche = 100;
+      module.vendreCarte(leBlob, titreMarche, prixMarche).then(function (verdict) {
+        if (verdict === "posee") {
+          statut("La feuille rejoint le Marché des arpenteurs : tes amis liés verront la vente à leur prochain passage.");
+        } else if (verdict === "pleine") {
+          statut("Ton étal du Marché est plein (10 cartes) : retire une carte de la vente d'abord.");
+        } else {
+          statut("Le Marché répond : " + verdict);
+        }
+      })["catch"](function (e) {
+        var m = (e && typeof e.message === "string") ? e.message : "";
+        if (m === "trop_lourde") {
+          statut("La feuille dépasse les 2 Mo du bucket : grave un cadre plus petit.");
+          return;
+        }
+        if (m === "hors_session") {
+          statut("La mise en vente demande une session ouverte : la feuille reste gravée.");
+          return;
+        }
+        if (m === "titre_invalide" || m === "prix_invalide") {
+          statut("Le Marché refuse la mise en vente (" + m + ") : la feuille reste gravée.");
+          return;
+        }
+        statut("La mise en vente attend (réseau, session ou grand livre) : la feuille reste gravée, retente.");
       });
     }
     function telecharger(blob) {
@@ -3819,7 +3951,7 @@
     $("btn-export").addEventListener("click", exporter);
     $("btn-import").addEventListener("click", importerSauvegarde);
     var boutonCartotheque = $("btn-carte");
-    if (boutonCartotheque) boutonCartotheque.addEventListener("click", exporterCarte);
+    if (boutonCartotheque) boutonCartotheque.addEventListener("click", ouvrirCartotheque);
 
     demarrerGps();
     majHud();

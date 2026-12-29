@@ -3658,6 +3658,251 @@ begin
 end;
 $$;
 
+-- ---------- 6undecies. Le Marché vend des cartes (v0.2.126) ----------
+-- Arbitré avec Benjamin le 2026-12-29 : la vente devient INDIVIDUELLE,
+-- d'arpenteur à arpenteur, entre AMIS LIÉS (le patron du Marché des
+-- arpenteurs de la 6quinquies) ; la carte achetée devient un TROPHÉE
+-- que l'acheteur expose dans sa Cartothèque de la Guilde et
+-- télécharge en PNG. Le PNG vit dans le bucket public « cartes »,
+-- dossier cartes/marche/<arpenteur>/ (le vendeur seul y dépose) ; la
+-- table et les RPC sont ses greffes : poser, retirer, acheter, lire.
+-- Les bourses ne montent JAMAIS ici : l'acheteur paie de sa bourse
+-- LOCALE au verdict « vendue », le vendeur encaisse à son prochain
+-- passage (le registre localStorage côté client garde l'idempotence).
+
+-- Le dépôt : un arpenteur authentifié pose sa feuille dans SON
+-- dossier du Marché (cartes/marche/<arpenteur>/<feuille>.png).
+drop policy if exists cartes_du_marche on storage.objects;
+create policy cartes_du_marche
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'cartes'
+    and (storage.foldername(name))[1] = 'cartes'
+    and (storage.foldername(name))[2] = 'marche'
+    and (storage.foldername(name))[3] = auth.uid()::text
+  );
+
+-- La table : une carte vivante (vendue_a null) ou vendue (le trophée
+-- de l'acheteur). Le prix (1 à 10 000 florins) est fixé par le
+-- vendeur qui pose la feuille.
+create table if not exists public.cartes_marche (
+  id bigint generated always as identity primary key,
+  vendeur uuid not null references public.profils (id) on delete cascade,
+  titre text not null default '',
+  fichier text not null,
+  prix integer not null,
+  posee_le timestamptz not null default now(),
+  vendue_a uuid references public.profils (id) on delete set null,
+  vendue_le timestamptz,
+  constraint cartes_marche_prix_juste check (prix >= 1 and prix <= 10000)
+);
+
+comment on table public.cartes_marche is
+  'Le Marché des arpenteurs : les cartes que les arpenteurs liés se vendent entre eux, de bourse à bourse.';
+
+alter table public.cartes_marche enable row level security;
+
+-- La lecture : le vendeur voit toute sa vente, l'acheteur ses
+-- trophées, et les AMIS LIÉS du vendeur voient ses cartes vivantes
+-- (c'est le Marché). Aucune écriture directe : tout passe par RPC.
+drop policy if exists cartes_marche_visibles on public.cartes_marche;
+create policy cartes_marche_visibles
+  on public.cartes_marche for select to authenticated
+  using (
+    cartes_marche.vendeur = auth.uid()
+    or cartes_marche.vendue_a = auth.uid()
+    or (
+      cartes_marche.vendue_a is null
+      and exists (
+        select 1 from public.amis a
+        where a.statut = 'accepte'
+          and (
+            (a.demandeur = auth.uid() and a.destinataire = cartes_marche.vendeur)
+            or (a.demandeur = cartes_marche.vendeur and a.destinataire = auth.uid())
+          )
+      )
+    )
+  );
+
+-- Poser sa feuille en vente : la feuille doit vivre dans SON dossier
+-- du Marché, l'étal plafonne à 10 cartes vivantes.
+create or replace function public.poser_carte_marche(titre text, prix integer, fichier text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  le_titre text;
+  le_chemin text;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  le_titre := trim(coalesce(titre, ''));
+  if le_titre = '' or length(le_titre) > 80 then
+    return 'titre_invalide';
+  end if;
+  if prix is null or prix < 1 or prix > 10000 then
+    return 'prix_invalide';
+  end if;
+  le_chemin := trim(coalesce(fichier, ''));
+  if le_chemin not like 'cartes/marche/' || moi || '/%' then
+    return 'fichier_invalide';
+  end if;
+  if (select count(*) from public.cartes_marche
+      where vendeur = moi and vendue_a is null) >= 10 then
+    return 'pleine';
+  end if;
+  insert into public.cartes_marche (vendeur, titre, fichier, prix)
+    values (moi, le_titre, le_chemin, prix);
+  return 'posee';
+end;
+$$;
+
+-- Retirer sa carte de la vente : le vendeur seul, jamais une carte
+-- déjà vendue (le trophée de l'acheteur ne se reprend pas). La LIGNE
+-- disparaît, l'objet du bucket reste (le Dashboard le balaie).
+create or replace function public.retirer_carte_marche(id_carte bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  la_carte public.cartes_marche%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into la_carte from public.cartes_marche where id = id_carte;
+  if la_carte.id is null then
+    return 'inconnue';
+  end if;
+  if la_carte.vendeur <> moi then
+    return 'interdit';
+  end if;
+  if la_carte.vendue_a is not null then
+    return 'deja_vendue';
+  end if;
+  delete from public.cartes_marche where id = la_carte.id;
+  return 'retiree';
+end;
+$$;
+
+-- Acheter la carte d'un ami : l'amitié ACCEPTÉE avec le vendeur est
+-- exigée, jamais sa propre carte, jamais deux fois. Le prix ne passe
+-- pas ici : chaque bourse est locale à son arpenteur, l'acheteur
+-- paie au verdict « vendue », le vendeur encaisse à son prochain
+-- passage.
+create or replace function public.acheter_carte_marche(id_carte bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+  la_carte public.cartes_marche%rowtype;
+begin
+  if moi is null then
+    return 'hors_session';
+  end if;
+  select * into la_carte from public.cartes_marche where id = id_carte;
+  if la_carte.id is null then
+    return 'inconnue';
+  end if;
+  if la_carte.vendeur = moi then
+    return 'soi_meme';
+  end if;
+  if la_carte.vendue_a is not null then
+    return 'deja_vendue';
+  end if;
+  if not exists (
+    select 1 from public.amis a
+    where a.statut = 'accepte'
+      and (
+        (a.demandeur = moi and a.destinataire = la_carte.vendeur)
+        or (a.demandeur = la_carte.vendeur and a.destinataire = moi)
+      )
+  ) then
+    return 'pas_ami';
+  end if;
+  update public.cartes_marche set vendue_a = moi, vendue_le = now()
+    where id = la_carte.id;
+  return 'vendue';
+end;
+$$;
+
+-- Le Marché en un regard : mes cartes (vendues ou en vente), mes
+-- trophées (les cartes achetées) et les cartes vivantes de mes amis
+-- liés, du moins cher au plus cher.
+create or replace function public.mes_cartes_marche()
+returns json
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  moi uuid := auth.uid();
+begin
+  if moi is null then
+    return null;
+  end if;
+  return json_build_object(
+    'miennes', coalesce((
+      select json_agg(json_build_object(
+        'id', c.id,
+        'titre', c.titre,
+        'prix', c.prix,
+        'vendue', c.vendue_a is not null,
+        'acheteur_pseudo', p.pseudo,
+        'vendue_le', c.vendue_le
+      ) order by c.id)
+      from public.cartes_marche c
+        left join public.profils p on p.id = c.vendue_a
+      where c.vendeur = moi
+    ), '[]'::json),
+    'achetees', coalesce((
+      select json_agg(json_build_object(
+        'id', c.id,
+        'titre', c.titre,
+        'fichier', c.fichier,
+        'vendeur_pseudo', p.pseudo,
+        'vendue_le', c.vendue_le
+      ) order by c.vendue_le desc)
+      from public.cartes_marche c
+        join public.profils p on p.id = c.vendeur
+      where c.vendue_a = moi
+    ), '[]'::json),
+    'en_vente', coalesce((
+      select json_agg(json_build_object(
+        'id', c.id,
+        'titre', c.titre,
+        'fichier', c.fichier,
+        'prix', c.prix,
+        'vendeur_pseudo', p.pseudo,
+        'posee_le', c.posee_le
+      ) order by c.prix asc)
+      from public.cartes_marche c
+        join public.profils p on p.id = c.vendeur
+      where c.vendue_a is null
+        and c.vendeur <> moi
+        and exists (
+          select 1 from public.amis a
+          where a.statut = 'accepte'
+            and (
+              (a.demandeur = moi and a.destinataire = c.vendeur)
+              or (a.demandeur = c.vendeur and a.destinataire = moi)
+            )
+        )
+    ), '[]'::json)
+  );
+end;
+$$;
+
 -- ---------- 7. Le Nuage : la sauvegarde de compte (v0.2.73) ----------
 -- Incident du 2026-12-26 : « Effacer et réinitialiser » du site emporte
 -- la sauvegarde locale (localStorage) avec le cache. Le Nuage corrige le

@@ -136,8 +136,12 @@
    v0.2.125 : le nom change pour livrer la nuit sans couture (le
    peintre etoiles sème 350 étoiles sur un grand carreau 512x512,
    le schéma du carreau 24x24 ne se lit plus ; script.js est
-   servi à l'arpenteur, la règle s'applique). */
-var CACHE = "guilde-cartographes-v0-2-125";
+   servi à l'arpenteur, la règle s'applique).
+   v0.2.126 : le nom change pour livrer le Marché qui vend des
+   cartes (la vente individuelle entre amis liés, la Cartothèque
+   des trophées au bouton 🖼 ; script.js et voliere.js sont
+   servis à l'arpenteur, la règle s'applique). */
+var CACHE = "guilde-cartographes-v0-2-126";
 var ASSETS = [
   "./",
   "./index.html",

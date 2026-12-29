@@ -119,7 +119,20 @@
    clair), JAMAIS la bourse. Le Marché propose alors un déroulant
    « Je demande » nourri du sac de l'ami choisi, avec l'option
    « Autre objet (tape son nom exact ci-dessous) » ; le scellé lit
-   le déroulant d'abord, le champ texte ensuite. */
+   le déroulant d'abord, le champ texte ensuite.
+   v0.2.126 : LE MARCHÉ VEND DES CARTES (demande de Benjamin du
+   2026-12-29 : « passons à la suite », arbitrée le même jour : la
+   vente individuelle d'arpenteur à arpenteur, entre AMIS LIÉS
+   seulement, et la carte achetée devient un TROPHÉE exposé dans la
+   Cartothèque de la Guilde de l'acheteur, téléchargeable en PNG).
+   Le carton « Les cartes du Marché » vit sous les propositions du
+   Marché : mes cartes en vente (bouton « Retirer de la vente ») et
+   celles des amis liés (bouton « Acheter »). Le PNG part au bucket
+   public cartes/marche/<arpenteur>/, les RPC du schéma 6undecies
+   posent, retirent et vendent ; les bourses restent LOCALES :
+   l'acheteur paie de sa sienne au verdict « vendue », le vendeur
+   encaisse à son prochain passage (registre localStorage
+   gc-cartes-marche-creditees, patron du scellé v0.2.88). */
 (function () {
   "use strict";
 
@@ -725,6 +738,12 @@
     }).then(function (rep) {
       if (rep && rep.error) throw rep.error;
       etat.echanges = rep && rep.data ? rep.data : [];
+      // v0.2.126 : les cartes du Marché (les miennes, mes trophées,
+      // les vivantes des amis liés) chargent avec le reste.
+      return c.rpc("mes_cartes_marche");
+    }).then(function (rep) {
+      if (rep && rep.error) throw rep.error;
+      etat.cartesMarche = rep && rep.data ? rep.data : null;
       return null;
     });
   }
@@ -889,6 +908,220 @@
   var CLE_MARCHE = "gc-marche-appliques";
   var MARCHE_FLORINS_MAX = 10000; // miroir du schéma (patron Caisse commune)
   var MARCHE_TAILLE_OBJET = 40;   // miroir du schéma
+
+  // ---------- v0.2.126 : le Marché vend des cartes ----------
+  // La vente individuelle d'arpenteur à arpenteur, entre amis liés
+  // (arbitré avec Benjamin le 2026-12-29 : le patron du Marché des
+  // arpenteurs, et la carte achetée devient un trophée téléchargeable
+  // en PNG dans la Cartothèque de la Guilde de l'acheteur). Le PNG
+  // vit dans le bucket public « cartes », dossier du vendeur ; les
+  // bourses restent LOCALES : l'acheteur paie chez lui au verdict
+  // « vendue », le vendeur encaisse à son prochain passage.
+  var CARTE_MARCHE_MAX = 2 * 1024 * 1024; // miroir du bucket : 2 Mo par feuille
+  var CLE_VENTES_CARTES = "gc-cartes-marche-creditees"; // l'encaissement ne se paie qu'une fois
+
+  function ventesCartesAppliquees() {
+    try {
+      var t = window.localStorage.getItem(CLE_VENTES_CARTES);
+      var liste = t ? JSON.parse(t) : [];
+      return Array.isArray(liste) ? liste : [];
+    } catch (e) { return []; }
+  }
+
+  function ventesCartesNoter(id) {
+    var liste = ventesCartesAppliquees();
+    if (liste.indexOf(id) === -1) liste.push(id);
+    try { window.localStorage.setItem(CLE_VENTES_CARTES, JSON.stringify(liste)); } catch (e) { /* sans registre, l'encaissement réessaiera */ }
+  }
+
+  function urlCarteMarche(fichier) {
+    return SUPABASE_URL + "/storage/v1/object/public/cartes/" + String(fichier);
+  }
+
+  function vendreCarte(blob, titre, prix) {
+    return new Promise(function (resoudre, rejeter) {
+      if (!blob || typeof blob.size !== "number" || blob.size < 1) {
+        rejeter(new Error("feuille_vide"));
+        return;
+      }
+      if (blob.size > CARTE_MARCHE_MAX) {
+        rejeter(new Error("trop_lourde"));
+        return;
+      }
+      var le_titre = String(titre || "").trim();
+      if (!le_titre || le_titre.length > 80) {
+        rejeter(new Error("titre_invalide"));
+        return;
+      }
+      var le_prix = parseInt(prix, 10);
+      if (isNaN(le_prix) || le_prix < 1 || le_prix > MARCHE_FLORINS_MAX) {
+        rejeter(new Error("prix_invalide"));
+        return;
+      }
+      clientSupabase().then(function (c) {
+        return c.auth.getSession().then(function (rep) {
+          var session = rep && rep.data && rep.data.session ? rep.data.session : null;
+          var uid = session && session.user ? session.user.id : null;
+          if (!uid) throw new Error("hors_session");
+          var chemin = "cartes/marche/" + uid + "/" + String(Date.now()) + "-" +
+            String(Math.floor(Math.random() * 1000000000)) + ".png";
+          return c.storage.from("cartes").upload(chemin, blob, {
+            contentType: "image/png",
+            upsert: false
+          }).then(function (rep2) {
+            if (rep2 && rep2.error) throw new Error("depot");
+            return c.rpc("poser_carte_marche", { titre: le_titre, prix: le_prix, fichier: chemin });
+          });
+        });
+      }).then(function (rep) {
+        if (rep && rep.error) throw new Error("rpc");
+        resoudre(rep && rep.data);
+      })["catch"](rejeter);
+    });
+  }
+
+  // L'encaissement du vendeur : chaque carte vendue se paie UNE SEULE
+  // FOIS (registre localStorage), au prochain passage de vendeur.
+  function appliquerVentesCartes(donnees, dire) {
+    var miennes = (donnees && Array.isArray(donnees.miennes)) ? donnees.miennes : [];
+    var deja = ventesCartesAppliquees();
+    for (var i = 0; i < miennes.length; i++) {
+      var v = miennes[i];
+      if (!v || !v.vendue) continue;
+      if (v.id && deja.indexOf(v.id) !== -1) continue;
+      ventesCartesNoter(v.id);
+      if (crediter(v.prix)) {
+        dire("Ta carte « " + (v.titre || "sans titre") + " » s'est vendue : " + v.prix + " fl de " + (v.acheteur_pseudo || "un arpenteur") + " rejoignent ta bourse.");
+      } else {
+        dire("Ta carte « " + (v.titre || "sans titre") + " » s'est vendue (" + v.prix + " fl) : la bourse les prendra au prochain passage.");
+      }
+    }
+  }
+
+  function vignetteCarteMarche(v) {
+    var img = document.createElement("img");
+    img.src = urlCarteMarche(v.fichier);
+    img.alt = v.titre || "feuille";
+    img.style.maxWidth = "240px";
+    img.style.maxHeight = "140px";
+    img.style.border = "1px solid #7a6a4f";
+    return img;
+  }
+
+  function rendreCartesMarche(corps, dire) {
+    var c = carte();
+    c.appendChild(titre("Les cartes du Marché"));
+    var donnees = etat.cartesMarche;
+    appliquerVentesCartes(donnees, dire);
+    var miennes = (donnees && Array.isArray(donnees.miennes)) ? donnees.miennes : [];
+    var enVente = [];
+    for (var i = 0; i < miennes.length; i++) {
+      if (miennes[i] && !miennes[i].vendue) enVente.push(miennes[i]);
+    }
+    if (enVente.length === 0) {
+      c.appendChild(paragraphe("Aucune carte à toi en vente : grave une feuille 🖼, le Marché la proposera."));
+    } else {
+      for (var j = 0; j < enVente.length; j++) {
+        peindreMaCarteMarche(enVente[j], c, dire);
+      }
+    }
+    var desAmis = (donnees && Array.isArray(donnees.en_vente)) ? donnees.en_vente : [];
+    if (desAmis.length === 0) {
+      c.appendChild(paragraphe("Aucun ami lié n'a de carte en vente pour l'instant."));
+    } else {
+      for (var k = 0; k < desAmis.length; k++) {
+        peindreCarteAmiMarche(desAmis[k], c, dire);
+      }
+    }
+    c.appendChild(paragraphe("Une carte achetée devient un trophée : la Cartothèque 🖼 l'expose."));
+    corps.appendChild(c);
+  }
+
+  function peindreMaCarteMarche(v, c, dire) {
+    var ligne = document.createElement("div");
+    ligne.className = "voliere-pigeon";
+    ligne.appendChild(vignetteCarteMarche(v));
+    ligne.appendChild(paragraphe("« " + (v.titre || "sans titre") + " » — " + v.prix + " fl"));
+    ligne.appendChild(bouton("Retirer de la vente", function () { retirerCarteMarche(v, dire); }));
+    c.appendChild(ligne);
+  }
+
+  function peindreCarteAmiMarche(v, c, dire) {
+    var ligne = document.createElement("div");
+    ligne.className = "voliere-pigeon";
+    ligne.appendChild(vignetteCarteMarche(v));
+    ligne.appendChild(paragraphe("« " + (v.titre || "sans titre") + " », par " + (v.vendeur_pseudo || "?") + " — " + v.prix + " fl"));
+    ligne.appendChild(bouton("Acheter (" + v.prix + " fl)", function () { acheterCarteMarche(v, dire); }));
+    c.appendChild(ligne);
+  }
+
+  function acheterCarteMarche(v, dire) {
+    var oui = false;
+    try {
+      oui = window.confirm("Ta bourse paiera " + v.prix + " fl pour « " + (v.titre || "cette carte") + " » de " + (v.vendeur_pseudo || "ton ami") + ".");
+    } catch (err) { oui = false; }
+    if (!oui) return;
+    clientSupabase().then(function (c) {
+      return c.rpc("acheter_carte_marche", { id_carte: v.id }).then(function (rep) {
+        if (rep && rep.error) throw rep.error;
+        var verdict = rep && rep.data;
+        if (verdict === "vendue") {
+          debiter(v.prix);
+          return synchroniser().then(function () {
+            dire("La carte rejoint tes trophées : la Cartothèque 🖼 l'expose.");
+            return null;
+          });
+        }
+        if (verdict === "deja_vendue") { dire("Un autre arpenteur a été plus rapide : la carte est déjà vendue."); return null; }
+        if (verdict === "pas_ami") { dire("Le Marché ne vend qu'entre amis liés : le lien a dû se défaire."); return null; }
+        if (verdict === "soi_meme") { dire("On n'achète pas sa propre carte."); return null; }
+        dire("Le Marché répond : " + verdict);
+        return null;
+      });
+    }).catch(function (e) { dire(erreurTexte(e)); });
+  }
+
+  function retirerCarteMarche(v, dire) {
+    var oui = false;
+    try {
+      oui = window.confirm("Retirer « " + (v.titre || "cette carte") + " » de la vente ? Elle restera gravée dans ta Cartothèque.");
+    } catch (err) { oui = false; }
+    if (!oui) return;
+    clientSupabase().then(function (c) {
+      return c.rpc("retirer_carte_marche", { id_carte: v.id }).then(function (rep) {
+        if (rep && rep.error) throw rep.error;
+        var verdict = rep && rep.data;
+        if (verdict === "retiree") {
+          return synchroniser().then(function () {
+            dire("La carte quitte le Marché : elle reste gravée dans ta Cartothèque.");
+            return null;
+          });
+        }
+        if (verdict === "deja_vendue") { dire("Trop tard : un arpenteur l'a déjà achetée, le trophée ne se reprend pas."); return null; }
+        dire("Le Marché répond : " + verdict);
+        return null;
+      });
+    }).catch(function (e) { dire(erreurTexte(e)); });
+  }
+
+  // Les trophées de l'acheteur, demandés par script.js au bouton 🖼.
+  // Jamais bloquant : sans session ou sans réseau, la gravure reprend.
+  function mesTropheesCartes() {
+    return new Promise(function (resoudre) {
+      clientSupabase().then(function (c) {
+        return c.rpc("mes_cartes_marche");
+      }).then(function (rep) {
+        var achetees = (rep && rep.data && Array.isArray(rep.data.achetees)) ? rep.data.achetees : [];
+        var trophees = [];
+        for (var i = 0; i < achetees.length; i++) {
+          var a = achetees[i];
+          if (!a || !a.fichier) continue;
+          trophees.push({ titre: a.titre || "une carte", par: a.vendeur_pseudo || "?", le: a.vendue_le || null, url: urlCarteMarche(a.fichier) });
+        }
+        resoudre(trophees);
+      })["catch"](function () { resoudre([]); });
+    });
+  }
 
   function crediter(n) {
     try {
@@ -1140,6 +1373,9 @@
     }
     corps.appendChild(c);
     rendreEchanges(corps, direMarche);
+    // v0.2.126 : le Marché vend aussi des cartes, le carton suit les
+    // propositions (il partage la zone de message du Marché).
+    rendreCartesMarche(corps, direMarche);
   }
 
   function proposerMarche(dire) {
@@ -1565,6 +1801,8 @@
     configurer: configurer,
     session: function () { return etat.session; },
     pigeons: function () { return etat.pigeons; },
-    url: function () { return SUPABASE_URL; }
+    url: function () { return SUPABASE_URL; },
+    vendreCarte: vendreCarte, // v0.2.126 : la gravure propose la mise en vente
+    mesTropheesCartes: mesTropheesCartes // v0.2.126 : la Cartothèque expose les trophées
   };
 })();
